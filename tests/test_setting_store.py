@@ -799,19 +799,19 @@ class TestConfigBackwardCompatibility(unittest.TestCase):
                     100,
                     [""],
                     on_empty_data="error",
-                    pause_on_focus_loss=True,
+                    stop_on_user_input=True,
                     notify_on_finish=True,
                     hardware_key_step_delay_ms=75,
                 )
                 setting_store._active = None
                 loaded = setting_store.load_settings()
             self.assertEqual(loaded.on_empty_data, "error")
-            self.assertTrue(loaded.pause_on_focus_loss)
+            self.assertTrue(loaded.stop_on_user_input)
             self.assertTrue(loaded.notify_on_finish)
             self.assertEqual(loaded.hardware_key_step_delay_ms, 75)
             data = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(data["on_empty_data"], "error")
-            self.assertTrue(data["pause_on_focus_loss"])
+            self.assertTrue(data["stop_on_user_input"])
             self.assertTrue(data["notify_on_finish"])
             self.assertEqual(data["hardware_key_step_delay_ms"], 75)
 
@@ -829,7 +829,7 @@ class TestConfigBackwardCompatibility(unittest.TestCase):
                 setting_store.reset_cache()
                 loaded = setting_store.load_settings()
             self.assertEqual(loaded.on_empty_data, "skip")
-            self.assertFalse(loaded.pause_on_focus_loss)
+            self.assertFalse(loaded.stop_on_user_input)
             self.assertFalse(loaded.notify_on_finish)
             self.assertEqual(loaded.hardware_key_step_delay_ms, 50)
 

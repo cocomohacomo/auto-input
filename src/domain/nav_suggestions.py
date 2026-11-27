@@ -112,13 +112,15 @@ def _matches(item: NavCommandSuggestion, fragment: str) -> bool:
 
 
 def _image_suggestions() -> list[NavCommandSuggestion]:
-    from src.domain.nav_parse import lookup_image_label
+    from src.domain.nav_parse import _image_label_field, lookup_image_label
 
     items: list[NavCommandSuggestion] = []
     for template in image_templates():
         label = lookup_image_label(template.template_id) or template.label
-        if label:
-            token = f"[Image:{template.template_id},{label}]"
+        label_field = _image_label_field(label) if label else ""
+        if label_field:
+            # ラベルが right / 100 などの指定と同じ字面なら引用符で囲む。
+            token = f"[Image:{template.template_id},{label_field}]"
         else:
             token = f"[Image:{template.template_id}]"
         items.append(

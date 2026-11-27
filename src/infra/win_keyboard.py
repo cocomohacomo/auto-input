@@ -8,6 +8,8 @@ import time
 from collections.abc import Callable
 from ctypes import wintypes
 
+from src.domain import key_names
+from src.domain.key_chord import KeyChord
 from src.infra.debug_log import debug_log
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -47,6 +49,7 @@ VK_HOME = 0x24
 VK_END = 0x23
 VK_BACK = 0x08
 VK_DELETE = 0x2E
+VK_INSERT = 0x2D
 VK_PRIOR = 0x21
 VK_NEXT = 0x22
 VK_SNAPSHOT = 0x2C
@@ -77,34 +80,19 @@ STUCK_MODIFIER_VKS: tuple[int, ...] = (
     VK_RWIN,
 )
 
-TOKEN_TO_VK: dict[str, int] = {
-    "tab": VK_TAB,
-    "space": VK_SPACE,
-    "enter": VK_RETURN,
-    "up": VK_UP,
-    "down": VK_DOWN,
-    "left": VK_LEFT,
-    "right": VK_RIGHT,
-    "esc": VK_ESCAPE,
-    "home": VK_HOME,
-    "end": VK_END,
-    "backspace": VK_BACK,
-    "delete": VK_DELETE,
-    "pageup": VK_PRIOR,
-    "pagedown": VK_NEXT,
-    "prtsc": VK_SNAPSHOT,
-    "shift": VK_SHIFT,
-    "ctrl": VK_LCONTROL,
-    "alt": VK_LMENU,
-    "win": VK_LWIN,
-}
-
-EXTENDED_KEYS = frozenset(
+# 名前で書くキー → 仮想キーコード。キー名の表（domain/key_names.py）から作る。
+TOKEN_TO_VK: dict[str, int] = {key.name: key.vk for key in key_names.NAMED_KEYS}
+# 修飾キーを単独で押すとき（[Shift] 等）。Shift は左右を区別しない VK_SHIFT。
+TOKEN_TO_VK.update(
     {
-        "up", "down", "left", "right", "home", "end", "prtsc",
-        "pageup", "pagedown", "delete",
+        "shift": VK_SHIFT,
+        "ctrl": VK_LCONTROL,
+        "alt": VK_LMENU,
+        "win": VK_LWIN,
     }
 )
+
+EXTENDED_KEYS = frozenset(key.name for key in key_names.NAMED_KEYS if key.extended)
 
 HOTKEY_MOD_MAP: dict[str, int] = {
     "ctrl": VK_LCONTROL,
@@ -186,6 +174,8 @@ user32.SendInput.argtypes = [
     ctypes.c_int,
 ]
 user32.SendInput.restype = wintypes.UINT
+user32.VkKeyScanW.argtypes = [wintypes.WCHAR]
+user32.VkKeyScanW.restype = ctypes.c_short
 user32.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
 user32.MapVirtualKeyW.restype = wintypes.UINT
 user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
@@ -200,6 +190,19 @@ def _check_failsafe() -> None:
         return
     if point.x <= 1 and point.y <= 1:
         raise FailSafeError("FAILSAFE")
+
+
+VK_LBUTTON = 0x01
+VK_RBUTTON = 0x02
+VK_MBUTTON = 0x04
+
+
+def mouse_button_down() -> bool:
+    """マウスのボタンが押されているか（実行中の利用者操作の検知用）。"""
+    return any(
+        user32.GetAsyncKeyState(vk) & 0x8000
+        for vk in (VK_LBUTTON, VK_RBUTTON, VK_MBUTTON)
+    )
 
 
 def check_failsafe() -> None:
@@ -432,22 +435,22 @@ def virtual_desktop_nav_direction(spec: str) -> str | None:
     return key
 
 
-def virtual_desktop_from_hold_token(token: str) -> tuple[str, int] | None:
-    """hold:ctrl+win|right|right から VD 移動 (方向, 回数)。"""
+def virtual_desktop_from_chord_token(token: str) -> tuple[str, int] | None:
+    """chord:ctrl+win|right|right から VD 移動 (方向, 回数)。"""
     from src.infra.win_command import (
         WinCommandKind,
-        plan_from_hold_token,
+        plan_from_chord_token,
     )
 
-    plan = plan_from_hold_token(token)
+    plan = plan_from_chord_token(token)
     if plan is None or plan.kind != WinCommandKind.VIRTUAL_DESKTOP:
         return None
     assert plan.vd_direction is not None
     return plan.vd_direction, plan.vd_count
 
 
-def is_system_hotkey_hold_token(token: str) -> bool:
-    """UI スレッド経由の特殊処理が必要な hold トークンか。"""
+def is_system_hotkey_chord_token(token: str) -> bool:
+    """UI スレッド経由の特殊処理が必要なキー組み合わせトークンか。"""
     from src.services.input_router import requires_ui_thread_for_token
 
     return requires_ui_thread_for_token(token)
@@ -564,13 +567,122 @@ def _send_unicode_unit(code_unit: int) -> None:
     _send_unicode_units([code_unit])
 
 
-def type_text(text: str) -> None:
-    """Unicode 文字列を 1 文字ずつ送信する。サロゲートペアは分割しない。"""
+def _char_step_delay_sec() -> float:
+    """1 文字ごとの間隔（キー打鍵間隔）。"""
+    from src.infra.hardware_keyboard import configured_step_delay_sec
+
+    return configured_step_delay_sec()
+
+
+def _press_between(between: str | None, delay: float) -> None:
+    """1 文字ごとのキー（each=）を押し、キー打鍵間隔を空ける。"""
+    if between is None:
+        return
+    _check_failsafe()
+    press_token(between)
+    if delay > 0:
+        time.sleep(delay)
+
+
+def _check_between_key(between: str | None) -> None:
+    """each= のキーが押せるか、送り始める前に確かめる。"""
+    if between is None:
+        return
+    if _resolve_key_vk(between) is None:
+        raise KeyboardError(f"each= のキーを押せません: {between}")
+
+
+def type_text(text: str, *, between: str | None = None) -> None:
+    """Unicode 文字列を 1 文字ずつ送信する（送信モード type）。
+
+    サロゲートペアは分割しない。文字と文字の間にキー打鍵間隔を空ける。
+    1 文字 1 欄で入力のたびに次の欄へ移る UI（ワンタイムコード等）が、
+    移動を終える前に次の文字を受け取って取りこぼさないようにするため。
+
+    between: 1 文字ごとに押すキー（each=。例: tab）。最後の文字のあとには押さない。
+    """
     if not text:
         return
-    for chunk in _chunk_utf16_units(_utf16_units(text), _UNICODE_CHUNK):
+    _check_between_key(between)
+    chunks = _chunk_utf16_units(_utf16_units(text), _UNICODE_CHUNK)
+    delay = _char_step_delay_sec()
+    for index, chunk in enumerate(chunks):
         _check_failsafe()
         _send_unicode_units(chunk)
+        if index < len(chunks) - 1:
+            if delay > 0:
+                time.sleep(delay)
+            _press_between(between, delay)
+
+
+# VkKeyScanW の上位バイト（必要な修飾キー）
+_VKSCAN_SHIFT = 0x01
+_VKSCAN_CTRL = 0x02
+_VKSCAN_ALT = 0x04
+_VKSCAN_UNSUPPORTED = 0x38  # Hankaku 等の特殊シフト状態
+
+
+def _key_stroke_for_char(char: str) -> tuple[list[int], int] | None:
+    """1 文字を (押したままにする修飾 VK, 文字キー VK) にする。打てなければ None。"""
+    if char == "\n":
+        return [], VK_RETURN
+    if char == "\t":
+        return [], VK_TAB
+    if len(char) != 1 or ord(char) > 0xFFFF:
+        return None
+    result = int(user32.VkKeyScanW(char))
+    if result == -1:
+        return None
+    vk = result & 0xFF
+    shift_state = (result >> 8) & 0xFF
+    if vk in (0, 0xFF) or shift_state & _VKSCAN_UNSUPPORTED:
+        return None
+    modifiers: list[int] = []
+    if shift_state & _VKSCAN_CTRL:
+        modifiers.append(VK_LCONTROL)
+    if shift_state & _VKSCAN_ALT:
+        modifiers.append(VK_LMENU)
+    if shift_state & _VKSCAN_SHIFT:
+        modifiers.append(VK_LSHIFT)
+    return modifiers, vk
+
+
+def plan_key_strokes(text: str) -> list[tuple[list[int], int]]:
+    """文字列全体を打鍵列にする。打てない文字があれば 1 キーも送らずに失敗する。"""
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    strokes: list[tuple[list[int], int]] = []
+    for char in normalized:
+        stroke = _key_stroke_for_char(char)
+        if stroke is None:
+            raise KeyboardError(
+                f"キー入力（key）で打てない文字があります: {char!r}。"
+                "type または paste を使ってください。",
+            )
+        strokes.append(stroke)
+    return strokes
+
+
+def type_keys(text: str, *, between: str | None = None) -> None:
+    """文字列を、現在のキー配列の実キーで 1 文字ずつ打鍵する（送信モード key）。
+
+    キーダウン／キーアップで入力を判定する欄（1 文字 1 欄のワンタイムコード、
+    リモートデスクトップ、一部の Java / ゲーム等、Unicode 直接入力を受け付けない入力先）向け。
+    IME がオンだと変換対象になるため、英数入力の状態で使う。
+    """
+    if not text:
+        return
+    from src.infra.hardware_keyboard import send_chord_hold
+
+    strokes = plan_key_strokes(text)
+    _check_between_key(between)
+    delay = _char_step_delay_sec()
+    for index, (modifiers, vk) in enumerate(strokes):
+        _check_failsafe()
+        # キーダウン・キーアップそれぞれの後にキー打鍵間隔を空ける。
+        send_chord_hold(modifiers, [vk], step_delay_sec=delay)
+        if index < len(strokes) - 1:
+            # 欄が自動で次へ移らない 1 文字 1 欄の UI 向けに、文字の間でキーを押す。
+            _press_between(between, delay)
 
 
 def press_token(token: str) -> None:
@@ -588,7 +700,7 @@ def press_token(token: str) -> None:
         return
     vk = TOKEN_TO_VK.get(lowered)
     if vk is None:
-        if len(token) == 1:
+        if len(token) == 1 and token.isascii() and token.isalnum():
             vk = ord(token.upper())
         elif re.fullmatch(r"f\d{1,2}", token, re.IGNORECASE):
             number = int(token[1:])
@@ -605,7 +717,7 @@ def _resolve_key_vk(key: str) -> int | None:
     vk = TOKEN_TO_VK.get(lowered)
     if vk is not None:
         return vk
-    if len(key) == 1 and key.isalnum():
+    if len(key) == 1 and key.isascii() and key.isalnum():
         return ord(key.upper())
     match = re.fullmatch(r"f(\d{1,2})", lowered)
     if match:
@@ -659,66 +771,27 @@ def _send_vk_hardware(
         on_event(vk, key_up)
 
 
-def press_win_hold_spec(hold_names: list[str], action_keys: list[str]) -> None:
-    """Win を含む hold をハードウェアレベル SendInput で送る。"""
+def press_chord(chord: KeyChord) -> None:
+    """キー組み合わせをハードウェアレベル SendInput で送る。
+
+    Win の特別扱い（スタート・配置 API・仮想デスクトップ）はしない。
+    それは input_router / win_command が振り分ける。
+    """
     from src.infra.hardware_keyboard import send_chord_from_names
 
-    send_chord_from_names(hold_names, action_keys)
+    send_chord_from_names(list(chord.hold), list(chord.actions))
 
 
-def press_hold_spec_plain(hold_spec: str, action_keys: list[str]) -> None:
-    """Win を含まない hold をハードウェアレベル SendInput で送る。"""
-    from src.infra.hardware_keyboard import send_chord_from_names
-
-    hold_names = [
-        part.strip().casefold()
-        for part in hold_spec.split("+")
-        if part.strip()
-    ]
-    send_chord_from_names(hold_names, action_keys)
-
-
-def press_hotkey_spec_plain(spec: str, *, repeat: int = 1) -> None:
-    """Win を含まないホットキーをハードウェアレベル SendInput で送る。"""
-    from src.infra.hardware_keyboard import send_chord_from_names
-
-    if repeat < 1:
-        raise KeyboardError("ホットキーの繰り返し回数が不正です")
-    parts = [part.strip().casefold() for part in spec.split("+") if part.strip()]
-    if len(parts) < 2:
-        raise KeyboardError("ホットキー指定が不正です")
-    send_chord_from_names(parts[:-1], [parts[-1]], repeat=repeat)
-
-
-def press_hold_spec(hold_spec: str, action_keys: list[str]) -> None:
-    """修飾キー長押し＋順次キーを送信する。"""
-    if not action_keys:
-        raise KeyboardError("長押し後のキーがありません")
-    from src.domain.nav_parse import _build_hold_token
-
-    hold_names = [
-        part.strip().casefold()
-        for part in hold_spec.split("+")
-        if part.strip()
-    ]
+def press_chord_keys(hold: list[str], action_keys: list[str]) -> None:
+    """押下キーとアクション列を、通常のトークン実行経路で送る。"""
+    from src.domain.key_chord import KeyChordError, chord_token
     from src.services.input_router import execute_token
 
-    execute_token(_build_hold_token(hold_names, action_keys))
-
-
-def press_hotkey_spec(spec: str, *, repeat: int = 1) -> None:
-    """ctrl+shift+c 形式のホットキーを送信する。"""
-    if repeat < 1:
-        raise KeyboardError("ホットキーの繰り返し回数が不正です")
-    parts = [part.strip().casefold() for part in spec.split("+") if part.strip()]
-    if len(parts) < 2:
-        raise KeyboardError("ホットキー指定が不正です")
-    from src.domain.nav_parse import _build_hotkey_token
-    from src.services.input_router import execute_token
-
-    execute_token(
-        _build_hotkey_token(parts[:-1], parts[-1], repeat=repeat),
-    )
+    try:
+        token = chord_token(hold, action_keys)
+    except KeyChordError as exc:
+        raise KeyboardError(str(exc)) from exc
+    execute_token(token)
 
 
 def press_system_hotkey_token(
@@ -726,23 +799,13 @@ def press_system_hotkey_token(
     *,
     restore_hwnd: int | None = None,
 ) -> None:
-    """Win 系 OS ショートカットをデスクトップフォーカスで送信する。"""
+    """Win 系 OS ショートカットを入力先ウィンドウ付きで送信する。"""
     from src.services.input_router import RouterContext, execute_token
 
     execute_token(
         token,
         RouterContext(restore_hwnd=restore_hwnd, target_hwnd=restore_hwnd),
     )
-
-
-def press_hold_token(token: str) -> None:
-    """hold: トークンを送信する。"""
-    from src.domain.nav_parse import is_hold_token
-    from src.services.input_router import execute_token
-
-    if not is_hold_token(token):
-        return
-    execute_token(token)
 
 
 def press_nav_token(token: str) -> None:

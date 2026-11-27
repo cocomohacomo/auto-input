@@ -37,16 +37,20 @@ from src.domain.scope import (
     active_commands,
     build_flow_steps,
     calc_execution_flow_count,
+    find_invalid_command,
     flow_requires_cell_data,
     flow_requires_column_data,
+    flow_requires_current_row,
     flow_requires_current_sheet,
     header_name_to_data_id,
+    invalid_command_orders,
     referenced_data_ids,
     referenced_data_sheets,
 )
 from src.domain.trigger_parse import (
     DEFAULT_HOTKEY,
     hotkey_description,
+    hotkey_error,
     parse_hotkey,
 )
 from src.infra import setting_store, win_keyboard, win_window
@@ -61,9 +65,11 @@ from src.messages import (
     FAILSAFE_STOPPED,
     FINISH_NOTIFY_COMPLETE_DEFAULT,
     FINISH_NOTIFY_COMPLETE_TITLE,
+    FINISH_NOTIFY_ENDED_TITLE,
     FINISH_NOTIFY_ERROR_TITLE,
     FINISH_NOTIFY_STOPPED_DEFAULT,
     FINISH_NOTIFY_STOPPED_TITLE,
+    HOTKEY_PREVIOUS_STILL_RUNNING,
     HOTKEY_REGISTER_FAILED,
     INPUT_COMPLETE_LAST_ROW,
     NO_EXECUTION_TARGET,
@@ -72,6 +78,8 @@ from src.messages import (
     NO_HEADER,
     NOT_INPUT_READY,
     TARGET_NOT_FOUND,
+    invalid_command_message,
+    invalid_commands_loaded_message,
     invalid_sheet_name_message,
     missing_data_id_message,
     missing_sheet_message,
@@ -92,6 +100,7 @@ class AppController:
         self.state = AppState()
         self._engine = InputEngine(
             on_complete=self._on_input_complete,
+            on_ended=self._on_input_ended,
             on_error=self._on_input_error,
             on_stopped=self._on_input_stopped,
             on_progress=self._on_input_progress,
@@ -104,6 +113,10 @@ class AppController:
         self._main_thread_runner: Callable[[Callable[[], None]], None] | None = None
         self._closing = False
         self._sheet_grid_cache: dict[str, SheetGrid] = {}
+        # 停止を要求したが終わらなかったホットキー監視（Q-19）。
+        self._stale_hotkey_listeners: list[HotkeyListener] = []
+        # 完了時にカレント行を自動で次へ進めるか（実行開始時に決める）。
+        self._auto_advance_row = True
         self._load_settings()
         self._hotkey_listener = HotkeyListener(
             parse_hotkey(self.state.trigger_command),
@@ -155,6 +168,7 @@ class AppController:
         self.state.excel_path = settings.data_file
         self.state.trigger_command = settings.trigger_command or DEFAULT_HOTKEY
         self.state.command_interval_ms = settings.command_interval_ms
+        self.state.flow_interval_ms = settings.flow_interval_ms
         self.state.max_skip_count = settings.max_skip_count
         self.state.clear_clipboard_per_flow = settings.clear_clipboard_per_flow
         self.state.always_on_top = settings.always_on_top
@@ -166,7 +180,7 @@ class AppController:
         self.state.scenario_name = settings.scenario_name
         self.state.log_level = settings.log_level
         self.state.on_empty_data = settings.on_empty_data
-        self.state.pause_on_focus_loss = settings.pause_on_focus_loss
+        self.state.stop_on_user_input = settings.stop_on_user_input
         self.state.notify_on_finish = settings.notify_on_finish
         self.state.hardware_key_step_delay_ms = (
             settings.hardware_key_step_delay_ms
@@ -181,9 +195,15 @@ class AppController:
             len(self.state.commands),
         )
         nav_lists.ensure_length(self.state.flow_labels, len(self.state.commands), "")
+        notices: list[str] = []
         warning = setting_store.consume_load_warning()
         if warning:
-            self.pending_error = warning
+            notices.append(warning)
+        invalid_orders = invalid_command_orders(self.state.commands)
+        if invalid_orders:
+            notices.append(invalid_commands_loaded_message(invalid_orders))
+        if notices:
+            self.pending_error = "\n\n".join(notices)
 
     def set_self_hwnd(self, hwnd: int) -> None:
         """自ウィンドウ HWND を登録する。"""
@@ -250,6 +270,7 @@ class AppController:
         """終了時処理（入力停止・ホットキー停止・必要なら保存）。"""
         self._closing = True
         self._hotkey_listener.stop()
+        self._stop_stale_hotkey_listeners()
         self._engine.stop()
         self._engine.join(timeout=UI_INVOKE_TIMEOUT_SEC + 1.0)
         self._release_excel()
@@ -288,11 +309,12 @@ class AppController:
                 scenario_name=self.state.scenario_name,
                 log_level=self.state.log_level,
                 on_empty_data=self.state.on_empty_data,
-                pause_on_focus_loss=self.state.pause_on_focus_loss,
+                stop_on_user_input=self.state.stop_on_user_input,
                 notify_on_finish=self.state.notify_on_finish,
                 hardware_key_step_delay_ms=(
                     self.state.hardware_key_step_delay_ms
                 ),
+                flow_interval_ms=self.state.flow_interval_ms,
             )
             return None
         except OSError as exc:
@@ -317,10 +339,15 @@ class AppController:
         return self._engine.is_running
 
     def _restart_hotkey_listener(self) -> str | None:
-        """ホットキーを再登録する。失敗時は説明を返す。"""
-        was_running = self._hotkey_listener.is_running
-        if was_running:
-            self._hotkey_listener.stop()
+        """ホットキーを再登録する。失敗時は説明を返す。
+
+        古い監視が終わりきらない場合は参照を残し、次の再登録・終了時に
+        もう一度止める（そのスレッドが登録を持ったままだと新しい登録は失敗する）。
+        """
+        previous = self._hotkey_listener
+        if previous.is_running and not previous.stop():
+            self._stale_hotkey_listeners.append(previous)
+        self._stop_stale_hotkey_listeners()
         self._hotkey_listener = HotkeyListener(
             parse_hotkey(self.state.trigger_command),
             self._on_hotkey_fired,
@@ -330,7 +357,17 @@ class AppController:
             return None
         if self._hotkey_listener.start():
             return None
+        if self._stale_hotkey_listeners:
+            return HOTKEY_PREVIOUS_STILL_RUNNING
         return HOTKEY_REGISTER_FAILED
+
+    def _stop_stale_hotkey_listeners(self, timeout: float = 0.5) -> None:
+        """終わりきらなかった古い監視を、もう一度止める。"""
+        self._stale_hotkey_listeners = [
+            listener
+            for listener in self._stale_hotkey_listeners
+            if not listener.stop(timeout=timeout)
+        ]
 
     def _note_hotkey_error(self, error: str | None) -> None:
         """登録失敗をダイアログ表示用に残す。"""
@@ -441,9 +478,10 @@ class AppController:
         log_level: str | None = None,
         *,
         on_empty_data: str | None = None,
-        pause_on_focus_loss: bool | None = None,
+        stop_on_user_input: bool | None = None,
         notify_on_finish: bool | None = None,
         hardware_key_step_delay_ms: int | None = None,
+        flow_interval_ms: int | None = None,
     ) -> str | None:
         """設定ダイアログからの適用。シナリオ名が不正ならメッセージ。"""
         from src.domain.empty_data_policy import normalize_on_empty_data
@@ -455,10 +493,9 @@ class AppController:
 
         if self.state.is_inputting:
             return "実行中は設定を変更できません。"
-        try:
-            parse_hotkey(trigger_command.strip() or DEFAULT_HOTKEY)
-        except ValueError as exc:
-            return str(exc)
+        trigger_error = hotkey_error(trigger_command.strip() or DEFAULT_HOTKEY)
+        if trigger_error:
+            return trigger_error
         error = setting_store.scenario_name_error(scenario_name)
         if error:
             return error
@@ -472,10 +509,12 @@ class AppController:
         self.state.log_level = normalize_log_level(chosen)
         if on_empty_data is not None:
             self.state.on_empty_data = normalize_on_empty_data(on_empty_data)
-        if pause_on_focus_loss is not None:
-            self.state.pause_on_focus_loss = bool(pause_on_focus_loss)
+        if stop_on_user_input is not None:
+            self.state.stop_on_user_input = bool(stop_on_user_input)
         if notify_on_finish is not None:
             self.state.notify_on_finish = bool(notify_on_finish)
+        if flow_interval_ms is not None:
+            self.state.flow_interval_ms = max(0, int(flow_interval_ms))
         if hardware_key_step_delay_ms is not None:
             self.state.hardware_key_step_delay_ms = normalize_step_delay_ms(
                 hardware_key_step_delay_ms,
@@ -551,7 +590,7 @@ class AppController:
         self.state.migration_fields.insert(insert_at, "")
         text = command.strip()
         if text:
-            self.state.commands[insert_at] = normalize_nav_line(text)
+            self.state.commands[insert_at] = self._normalized_or_raw(text)
         label_text = label.strip()
         if label_text:
             nav_lists.set_at(
@@ -811,12 +850,21 @@ class AppController:
         nav_lists.set_at(
             self.state.commands,
             row_index,
-            normalize_nav_line(text) if text else "",
+            self._normalized_or_raw(text) if text else "",
             fill="",
         )
         self._recalc_scope()
         self._autosave()
         self.notify_change()
+
+    @staticmethod
+    def _normalized_or_raw(text: str) -> str:
+        """正規化した行。解釈できない行は消さずに原文のまま残す。
+
+        空にすると、そこが実行対象の終わりになり後続フローが黙って実行されなくなる。
+        原文を残し、実行前チェック（input_block_reason）で止める。
+        """
+        return normalize_nav_line(text) or text
 
     def set_label(self, row_index: int, value: str) -> None:
         """ラベル列を更新する。"""
@@ -915,10 +963,12 @@ class AppController:
             clear_clipboard_per_flow=self.state.clear_clipboard_per_flow,
             image_match_full_desktop=self.state.image_match_full_desktop,
             on_empty_data=self.state.on_empty_data,
-            pause_on_focus_loss=self.state.pause_on_focus_loss,
+            stop_on_user_input=self.state.stop_on_user_input,
             hardware_key_step_delay_ms=(
                 self.state.hardware_key_step_delay_ms
             ),
+            flow_interval_ms=self.state.flow_interval_ms,
+            self_hwnd=int(self._self_hwnd or 0),
         )
 
     def prev_row(self) -> None:
@@ -1067,9 +1117,16 @@ class AppController:
         commands = self._active_commands()
         if not commands:
             return COMMAND_NOT_SET
+        invalid = find_invalid_command(commands)
+        if invalid is not None:
+            order, result = invalid
+            return invalid_command_message(order, result)
         needs_column = flow_requires_column_data(commands)
         needs_cell = flow_requires_cell_data(commands)
         excel = self.state.excel
+        if flow_requires_current_row(commands):
+            if excel is None or not excel.rows:
+                return DATA_NOT_READY
         if needs_column or needs_cell:
             if excel is None:
                 return DATA_NOT_READY
@@ -1113,11 +1170,14 @@ class AppController:
             debug_log("controller.start_input.invalid_target", hwnd=int(hwnd))
             return TARGET_NOT_FOUND
 
-        steps = build_flow_steps(
-            self.state.commands,
-            self.state.flow_controls,
-            exec_count=self.state.execution_flow_count,
-        )
+        try:
+            steps = build_flow_steps(
+                self.state.commands,
+                self.state.flow_controls,
+                exec_count=self.state.execution_flow_count,
+            )
+        except ValueError as exc:
+            return str(exc)
         if not steps:
             return NO_EXECUTION_TARGET
 
@@ -1131,6 +1191,11 @@ class AppController:
             return str(exc)
 
         self.state.flow_sent_data = [""] * len(self.state.commands)
+        # 行操作（[CurrentRow…]）を使うシナリオは、行の移動をシナリオ自身が
+        # 受け持つ。完了時の自動行送りを重ねると、処理していない行を飛ばす。
+        self._auto_advance_row = not flow_requires_current_row(
+            self._active_commands(),
+        )
         self.state.is_inputting = True
         self.state.processing_flow_order = steps[0].order
         self.state.status_message = "実行中..."
@@ -1224,6 +1289,13 @@ class AppController:
         self.pending_finish_notice = (title, text, kind)
 
     def _on_input_complete(self, message: str | None = None) -> None:
+        """完了: 全フローを最後まで実行した。
+
+        message 付きで呼ばれたときは「終了」として扱う（旧インターフェース互換）。
+        """
+        if message:
+            self._on_input_ended(message)
+            return
         from src.infra.app_log import write
 
         write("info", "scenario.complete")
@@ -1231,24 +1303,22 @@ class AppController:
         def apply() -> None:
             self.state.is_inputting = False
             self.state.processing_flow_order = 0
-            is_last_row = False
-            if self.state.excel and self.state.excel.rows:
-                is_last_row = (
-                    self.state.current_row_index >= len(self.state.excel.rows) - 1
-                )
-            if (
-                self.state.excel
-                and self.state.current_row_index < len(self.state.excel.rows) - 1
-                and message is None
-            ):
-                self.state.current_row_index += 1
-            if message:
-                self.state.status_message = message
-                notice = message
+            excel = self.state.excel
+            is_last_row = bool(
+                excel
+                and excel.rows
+                and self.state.current_row_index >= len(excel.rows) - 1
+            )
+            if not self._auto_advance_row:
+                # 行操作を含むシナリオ: 行の移動はシナリオが受け持つ（§5.3）
+                self.state.status_message = self._waiting_status_message()
+                notice = FINISH_NOTIFY_COMPLETE_DEFAULT
             elif is_last_row:
                 self.state.status_message = INPUT_COMPLETE_LAST_ROW
                 notice = INPUT_COMPLETE_LAST_ROW
             else:
+                if excel and excel.rows:
+                    self.state.current_row_index += 1
                 self.state.status_message = self._waiting_status_message()
                 notice = FINISH_NOTIFY_COMPLETE_DEFAULT
             self._queue_finish_notice(
@@ -1256,6 +1326,26 @@ class AppController:
                 notice,
                 "info",
             )
+            self.notify_change()
+
+        self._schedule_main(apply)
+
+    def _on_input_ended(self, reason: str) -> None:
+        """終了: シナリオの指示で途中で終えた（[Stop] / フロー制御 / 行の端）。
+
+        予定どおりの終わり方なのでエラーにはしないが、「完了」とは区別する。
+        カレント行は進めない（終了した行、または行操作で動かした行のまま）。
+        """
+        from src.infra.app_log import write
+
+        text = (reason or "").strip() or FINISH_NOTIFY_ENDED_TITLE
+        write("info", "scenario.ended", reason=text)
+
+        def apply() -> None:
+            self.state.is_inputting = False
+            self.state.processing_flow_order = 0
+            self.state.status_message = text
+            self._queue_finish_notice(FINISH_NOTIFY_ENDED_TITLE, text, "info")
             self.notify_change()
 
         self._schedule_main(apply)

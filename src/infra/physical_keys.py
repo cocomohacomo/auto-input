@@ -10,6 +10,8 @@ from src.infra.debug_log import debug_log
 
 WH_KEYBOARD_LL = 13
 LLKHF_UP = 0x0080
+# SendInput などで注入されたキー（Auto-Input 自身の送信を含む）。人の操作ではない。
+LLKHF_INJECTED = 0x0010
 
 VK_SHIFT = 0x10
 VK_CONTROL = 0x11
@@ -54,6 +56,8 @@ user32.UnhookWindowsHookEx.restype = wintypes.BOOL
 
 _lock = threading.Lock()
 _down: set[int] = set()
+# 人がキーを押した回数（注入されたキーは数えない）。実行中の利用者操作の検知に使う。
+_user_key_downs = 0
 _hook: int | None = None
 _proc: object | None = None
 
@@ -78,6 +82,19 @@ def note_key(vk: int, *, is_up: bool) -> None:
             _down.discard(code)
             return
         _down.add(code)
+
+
+def note_user_key_down() -> None:
+    """人がキーを押したことを記録する。"""
+    global _user_key_downs
+    with _lock:
+        _user_key_downs += 1
+
+
+def user_key_down_count() -> int:
+    """これまでに人がキーを押した回数（注入キーを除く）。"""
+    with _lock:
+        return _user_key_downs
 
 
 def is_down(vk: int) -> bool:
@@ -106,7 +123,10 @@ def _on_hook(n_code: int, w_param: int, l_param: int) -> int:
                 l_param,
                 ctypes.POINTER(KBDLLHOOKSTRUCT),
             ).contents
-            note_key(int(info.vkCode), is_up=bool(info.flags & LLKHF_UP))
+            is_up = bool(info.flags & LLKHF_UP)
+            note_key(int(info.vkCode), is_up=is_up)
+            if not is_up and not info.flags & LLKHF_INJECTED:
+                note_user_key_down()
         except Exception as exc:
             debug_log(
                 "physical_keys.hook_callback_failed",

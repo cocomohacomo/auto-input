@@ -21,7 +21,9 @@ _SPECIFIERS: tuple[tuple[str, Callable[[datetime], str]], ...] = (
     ("H", lambda when: str(when.hour)),
 )
 
-DEFAULT_NOW_FORMAT = "00"
+# 旧版でシート欄の書式なし [Now] が意味していた書式（日の 2 桁）。読込時の書き換えに使う。
+LEGACY_SHEET_NOW_FORMAT = "00"
+DEFAULT_NOW_FORMAT = LEGACY_SHEET_NOW_FORMAT
 # 単独 [Now] 用。yyyy=年, MM=月, dd=日, HH=0-23時, mm=分。
 STANDALONE_NOW_FORMAT = "yyyy/MM/dd HH:mm"
 MAX_NOW_FORMAT_LEN = 64

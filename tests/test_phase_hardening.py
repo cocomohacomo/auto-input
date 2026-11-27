@@ -87,6 +87,8 @@ class TestEmptyDataPolicy(unittest.TestCase):
             on_empty_data=ON_EMPTY_ERROR,
         )
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         mock_window.window_exists.return_value = True
         engine.start(steps, WindowTarget(1, "Test"), 10, context)
         engine._thread.join(timeout=2)
@@ -117,6 +119,8 @@ class TestEmptyDataPolicy(unittest.TestCase):
             on_empty_data="skip",
         )
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         mock_window.window_exists.return_value = True
         engine.start(steps, WindowTarget(1, "Test"), 10, context)
         engine._thread.join(timeout=2)
@@ -151,6 +155,8 @@ class TestEmptyDataPolicy(unittest.TestCase):
             on_empty_data=ON_EMPTY_WARN,
         )
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         mock_window.window_exists.return_value = True
         engine.start(steps, WindowTarget(1, "Test"), 10, context)
         engine._thread.join(timeout=2)

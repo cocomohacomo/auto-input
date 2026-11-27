@@ -10,7 +10,7 @@ from src.infra.win_command import (
     execute_token_with_focus_restore,
     execute_win_command,
     is_win_command_token,
-    plan_from_hold_token,
+    plan_from_chord_token,
     requires_ui_thread,
     split_hold_before_win,
     token_plan,
@@ -43,7 +43,7 @@ class TestWinCommandClassify(unittest.TestCase):
 
     def test_hold_token_ctrl_win_right(self) -> None:
         token = parse_nav_line("[(Ctrl+Win)+Right*2]")[0]
-        plan = plan_from_hold_token(token)
+        plan = plan_from_chord_token(token)
         self.assertIsNotNone(plan)
         assert plan is not None
         self.assertEqual(plan.kind, WinCommandKind.VIRTUAL_DESKTOP)
@@ -51,7 +51,7 @@ class TestWinCommandClassify(unittest.TestCase):
 
     def test_hold_token_shift_win_s_not_ui_thread(self) -> None:
         token = parse_nav_line("[(Shift+Win)+S]")[0]
-        plan = plan_from_hold_token(token)
+        plan = plan_from_chord_token(token)
         self.assertIsNotNone(plan)
         assert plan is not None
         self.assertEqual(plan.kind, WinCommandKind.KEYBOARD)
@@ -59,7 +59,7 @@ class TestWinCommandClassify(unittest.TestCase):
 
     def test_hold_token_win_up_not_ui_thread(self) -> None:
         token = parse_nav_line("[(Win)+Up]")[0]
-        plan = plan_from_hold_token(token)
+        plan = plan_from_chord_token(token)
         self.assertIsNotNone(plan)
         assert plan is not None
         self.assertFalse(requires_ui_thread(plan))

@@ -35,6 +35,7 @@ infra/        Win32・永続化（setting_store, win_*）
 | `input_engine.py` | トークン実行、クリップボードライフサイクル、フロー制御 |
 | `input_router.py` | トークン種別ごとの送信入口 |
 | `nav_parse.py` | コマンドパース・正規化（単独キー `*N` とホットキー `*N` を含む） |
+| `key_names.py` | キー名の表（正式名・別名・表示名・仮想キーコード・拡張キー）。コマンドの解析・開始ホットキー（`trigger_parse`）・キー送信（`win_keyboard`）が共通で使う |
 | `nav_suggestions.py` | 候補。`[Tab]` は `[tabl` まで `[Table]` と衝突しない |
 | `cell_value.py` | 値型 date / datetime / time / serial / text |
 | `scope.py` | 実行対象フロー数、`[Table:N]` / `[Data:sheet,A1]` 解決 |
@@ -67,7 +68,8 @@ infra/        Win32・永続化（setting_store, win_*）
 - `flows[].label` … 任意ラベル
 - `data_view_mode` … `table` / `sheet`（旧 `row` は読込時 `table`）
 - `clear_clipboard_per_flow` … フロー終了時にクリップボードを空にする（既定 false）
-- `pause_on_focus_loss` … 対象ウィンドウが前面でなくなったら停止（既定 false）
+- `stop_on_user_input` … 実行中に人のキーボード・マウス操作を検知したら停止（既定 false。旧 `pause_on_focus_loss` も読む）
+- `flow_interval_ms` … フローとフローの間の待機（既定 0）。`command_interval_ms` はフロー内のコマンド間
 - `notify_on_finish` … シナリオ完了・中断・エラー後に messagebox（既定 false）
 - `max_skip_count` … `[Skip]` / `skip_to` の成功回数上限（既定 10。`null` は上限なし）
 - `always_on_top` … メインウィンドウ最前面固定
@@ -81,21 +83,22 @@ infra/        Win32・永続化（setting_store, win_*）
 
 - **メイン**: Tkinter UI、`root.after` 経由のコールバック
 - **ワーカー**: `InputEngine` による SendInput シーケンス
-- **ホットキー**: 登録失敗は画面へ通知する。コールバック例外では監視を止めない。停止用の `WM_QUIT` は、そのスレッドのメッセージキューを作ってから送る
+- **ホットキー**: 登録失敗は画面へ通知する。コールバック例外では監視を止めない。停止用の `WM_QUIT` は、そのスレッドのメッセージキューを作ってから送り、届くまで送り直す。`UnregisterHotKey` は登録した監視スレッド自身だけが呼ぶ（別スレッドからは解除できない）。時間内に終わらない監視は、停止要求後のホットキーを無視し、コントローラが次の再登録・終了時にもう一度止める
 - **実行中の画面**: エラー／終了通知ダイアログは実行が終わってから出す。右ペインは表示内容が変わらない限り作り直さない
-- **終了通知**: `notify_on_finish` がオンのとき、完了（info）・中断（warning）・エラー（error）を `pending_finish_notice` 経由で表示する
+- **終了通知**: `notify_on_finish` がオンのとき、完了（info）・終了（info。`[Stop]` / フロー制御 / 行の端で途中で終えた。行は進めない）・中断（warning）・エラー（error）を `pending_finish_notice` 経由で表示する
 
 ## キーボード注入アーキテクチャ（ハードウェアレベル送信）
 
-トークン実行の本番入口は `input_router.execute_token`。Win 以外のキー／ホットキー／hold は
-`hardware_keyboard.send_chord_from_names` に集約する。
+トークン実行の本番入口は `input_router.execute_token`。キー組み合わせは記法によらず
+`KeyChord`（`domain/key_chord.py`、内部トークン `chord:<押下キー>|<アクション>...`）1 形式で表し、
+Win 以外のキー組み合わせは `hardware_keyboard.send_chord_from_names` に集約する。
 
 ### 送信アルゴリズム（現行）
 
 ```
 input_router.execute_token
-    ├─ KEY / HOTKEY / HOLD（Win 非含有）
-    │       └─ send_chord_from_names
+    ├─ KEY（単独キー）     → win_keyboard.press_token
+    ├─ CHORD（Win 非含有） → win_keyboard.press_chord → send_chord_from_names
     └─ WIN
             ├─ WIN_TAP         → win_key（スタートメニュー）
             ├─ WINDOW_SNAP     → win_window_snap API
@@ -111,8 +114,9 @@ input_router.execute_token
 | Win 修飾かつアクション 1 個 | `send_chord_shell`（全部 DOWN → 逆順 UP。Home 等は EXTENDEDKEY） | `[Shift+Win+S]`, `[Win+Home]` |
 | それ以外（複数アクション含む） | `send_chord_hold`（修飾長押し＋順次タップ） | `[(Win)+Tab,Left]` |
 
-各 SendInput の前後で FAILSAFE（マウス左上）を確認する。間隔は 50ms 固定
-（`hardware_key_step_delay_ms` の設定化は将来）。
+押下キーは、修飾キーを Win → Ctrl → Alt → Shift の順に押し、続けて修飾キー以外（`[A+B+C]` の A・B）を記述順に押す。
+
+各 SendInput の前後で FAILSAFE（マウス左上）を確認する。間隔は `hardware_key_step_delay_ms`（既定 50ms）。
 
 ### API 例外（キーボード送信しない）
 

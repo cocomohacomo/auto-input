@@ -23,6 +23,7 @@ from src.infra.image_match.pillow_engine import (
 from src.infra.image_match.win32_capture import (
     clamp_bbox,
     grab_virtual_screen,
+    mask_boxes,
     match_click_screen_xy,
     virtual_screen_rect,
 )
@@ -33,6 +34,28 @@ from src.infra.image_match.runner import (
     run_locate,
 )
 from src.paths import app_dir
+
+
+class ImageClickBlocked(Exception):
+    """クリック位置に Auto-Input 自身の画面があるため、クリックしなかった。"""
+
+
+IMAGE_CLICK_BLOCKED = (
+    "クリック位置に Auto-Input の画面が重なっているため停止しました。"
+    "Auto-Input を入力先と重ならない位置へ移してください。"
+)
+
+
+def _own_window_boxes(scale) -> list[tuple[int, int, int, int]]:
+    """スクリーンショット上の、Auto-Input 自身のウィンドウの範囲。"""
+    from src.infra import win_window
+
+    try:
+        rects = win_window.own_process_window_rects()
+    except Exception as exc:  # 取得できなくても検索は続ける
+        debug_log("image_click.own_rects_failed", error=repr(exc))
+        return []
+    return [scale.screen_to_image_bbox(rect) for rect in rects]
 
 
 class ImageMatchInterrupted(Exception):
@@ -180,6 +203,8 @@ def _locate_image_token(
             screen = None
             grab_image = None
             grab_image, scale = grab_virtual_screen()
+            # 最前面固定の Auto-Input が重なっていても、自分の画面には一致させない。
+            grab_image = mask_boxes(grab_image, _own_window_boxes(scale))
             search_rect = _search_rect(
                 window_rect,
                 target_hwnd=target_hwnd,
@@ -318,6 +343,11 @@ def press_image_token(
             )
             button = "right" if click == "right" else "left"
             double = click == "double"
+            from src.infra import win_window
+
+            if win_window.is_own_process_window_at(click_x, click_y):
+                # Auto-Input のボタンやグリッドを押してしまわないよう、クリックしない。
+                raise ImageClickBlocked(IMAGE_CLICK_BLOCKED)
             win_keyboard.click_at(
                 click_x,
                 click_y,

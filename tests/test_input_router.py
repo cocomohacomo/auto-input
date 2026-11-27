@@ -23,7 +23,7 @@ class TestPlanToken(unittest.TestCase):
     def test_hold_alt_tab_repeat(self) -> None:
         token = parse_nav_line("[Alt+Tab*3]")[0]
         plan = plan_token(token)
-        self.assertEqual(plan.route, TokenRoute.HOLD)
+        self.assertEqual(plan.route, TokenRoute.CHORD)
         self.assertFalse(plan.run_on_ui_thread)
 
     def test_win_snap_not_ui_thread(self) -> None:

@@ -98,7 +98,7 @@ class TestAppControllerHotkeyExecution(unittest.TestCase):
         pressed = [call.args[0] for call in mock_execute.call_args_list]
         self.assertEqual(
             pressed,
-            ["tab", "hold:alt|tab|tab", "hold:ctrl+win|right|right"],
+            ["tab", "chord:alt|tab|tab", "chord:ctrl+win|right|right"],
         )
 
     @patch("src.app_controller.win_window.get_foreground_hwnd", return_value=None)
@@ -166,7 +166,7 @@ class TestHotkeyCommandSendInput(unittest.TestCase):
         restore: MagicMock,
     ) -> None:
         win_keyboard.press_system_hotkey_token(
-            "hotkey:ctrl+win+right*2",
+            "chord:ctrl+win|right|right",
             restore_hwnd=0xBEEF,
         )
         restore.assert_not_called()
@@ -244,6 +244,8 @@ class TestInputEngineHotkeyFlow(unittest.TestCase):
         tokens = parse_nav_line("[Tab],[Alt+Tab*2]")
         steps = [InputStep(order=1, tokens=tokens)]
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(steps, WindowTarget(1, "Test"), 0)
         engine._thread.join(timeout=5)
         self.assertEqual(
@@ -271,6 +273,8 @@ class TestInputEngineHotkeyFlow(unittest.TestCase):
         steps = [InputStep(order=1, tokens=tokens)]
         target = WindowTarget(99, "Test")
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 99
         engine.start(steps, target, 0)
         engine._thread.join(timeout=5)
         mock_execute.assert_called_once()
@@ -306,6 +310,8 @@ class TestInputEngineHotkeyFlow(unittest.TestCase):
         steps = [InputStep(order=1, tokens=tokens)]
         target = WindowTarget(99, "Test")
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         with patch.object(
             input_router,
             "execute_token",

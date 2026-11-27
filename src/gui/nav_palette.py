@@ -6,10 +6,10 @@ import re
 import tkinter as tk
 from collections.abc import Callable
 from dataclasses import dataclass
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 from src.domain.nav_catalog import NAV_COMMAND_CATALOG
-from src.domain.nav_parse import DISPLAY_LABELS, _format_hotkey_token, _format_token
+from src.domain.nav_parse import DISPLAY_LABELS, _format_token
 from src.domain.nav_suggestions import data_column_count, data_sheet_names, image_templates
 
 PALETTE_CATEGORY_COLUMNS: dict[str, int] = {
@@ -111,6 +111,7 @@ def _palette_key_rows() -> PaletteKeyRows:
         "enter",
         "backspace",
         "delete",
+        "insert",
         "home",
         "end",
         "pageup",
@@ -476,17 +477,10 @@ class MiniNavPalette(tk.Toplevel):
         if self._win.get():
             modifiers.append("win")
         if not modifiers:
-            if key.isdigit():
-                messagebox.showinfo(
-                    "修飾キー付き",
-                    "0〜9 は待機 [N] と区別されるため、\n"
-                    "Ctrl / Alt 等の修飾キーと組み合わせて使ってください。",
-                    parent=self,
-                )
-                return
+            # 数字キーは [1]（待機）と区別して [Key:1] になる。
             token = _format_token(key)
         else:
-            from src.domain.nav_parse import _build_hotkey_token
+            from src.domain.nav_parse import chord_token
 
-            token = _format_hotkey_token(_build_hotkey_token(modifiers, key))
+            token = _format_token(chord_token(modifiers, [key]))
         self._insert_token(token)

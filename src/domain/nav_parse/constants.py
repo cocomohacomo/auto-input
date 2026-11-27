@@ -8,6 +8,14 @@ from src.domain.cell_value import (
     VALUE_KIND_DISPLAY,
     VALUE_KINDS,
 )
+from src.domain import key_names
+from src.domain.key_chord import MODIFIER_KEYS
+
+# キャレット記法では略記（d=Down, e=Enter, l=Left …）の並びとぶつかる別名。
+# ブラケット内（[Del]）でだけ受け付ける。例: キャレットの del は Down,Enter,Left のまま。
+BRACKET_ONLY_KEY_ALIASES = frozenset({"del"})
+# 数字キーを単独で押すための記法 [Key:1]（[1] は 1ms 待機になるため）。
+KEY_BRACKET_PREFIX = "key:"
 
 HOTKEY_REPEAT_SUFFIX_RE = re.compile(r"^\*(?P<repeat>\d+)$")
 
@@ -18,12 +26,9 @@ CARET_TO_MOD: dict[str, str] = {
     "!": "alt",
     "#": "win",
 }
-MODIFIER_ORDER = ("ctrl", "alt", "shift", "win")
+MODIFIER_ORDER = MODIFIER_KEYS  # 表示・正規化の並び（key_chord と共通）
 MODIFIER_LABELS: dict[str, str] = {
-    "ctrl": "Ctrl",
-    "alt": "Alt",
-    "shift": "Shift",
-    "win": "Win",
+    key.name: key.label for key in key_names.MODIFIER_KEYS
 }
 
 ABBREV_TO_TOKEN: dict[str, str] = {
@@ -36,62 +41,19 @@ ABBREV_TO_TOKEN: dict[str, str] = {
     "r": "right",
 }
 
+# キー名の読み取り表。src/domain/key_names.py から作る（コマンドと開始ホットキーで共通）。
+# 長い書き方から照合する（"pagedown" を "pg…" より先に読む等）。
 KEY_ALIASES: tuple[tuple[str, str], ...] = tuple(
     sorted(
-        (
-            ("printscreen", "prtsc"),
-            ("prtsc", "prtsc"),
-            ("space", "space"),
-            ("enter", "enter"),
-            ("escape", "esc"),
-            ("tab", "tab"),
-            ("home", "home"),
-            ("right", "right"),
-            ("left", "left"),
-            ("down", "down"),
-            ("up", "up"),
-            ("end", "end"),
-            ("esc", "esc"),
-            ("backspace", "backspace"),
-            ("delete", "delete"),
-            ("pageup", "pageup"),
-            ("pagedown", "pagedown"),
-        ),
+        key_names.named_key_spellings(),
         key=lambda item: len(item[0]),
         reverse=True,
     )
 )
 
-DISPLAY_LABELS: dict[str, str] = {
-    "tab": "Tab",
-    "space": "Space",
-    "enter": "Enter",
-    "up": "Up",
-    "down": "Down",
-    "left": "Left",
-    "right": "Right",
-    "esc": "Esc",
-    "home": "Home",
-    "end": "End",
-    "prtsc": "PrtSc",
-    "backspace": "Backspace",
-    "delete": "Delete",
-    "pageup": "PageUp",
-    "pagedown": "PageDown",
-    "shift": "Shift",
-    "ctrl": "Ctrl",
-    "alt": "Alt",
-    "win": "Win",
-}
+DISPLAY_LABELS: dict[str, str] = key_names.display_labels()
 
-MODIFIER_ALIASES: dict[str, str] = {
-    "ctrl": "ctrl",
-    "control": "ctrl",
-    "alt": "alt",
-    "shift": "shift",
-    "win": "win",
-    "windows": "win",
-}
+MODIFIER_ALIASES: dict[str, str] = key_names.modifier_spellings()
 STANDALONE_MODIFIER_TOKENS = frozenset(MODIFIER_ALIASES.values())
 MODIFIER_NAME_ALIASES: tuple[tuple[str, str], ...] = tuple(
     sorted(
@@ -102,8 +64,6 @@ MODIFIER_NAME_ALIASES: tuple[tuple[str, str], ...] = tuple(
 )
 
 DELAY_PREFIX = "delay:"
-HOTKEY_PREFIX = "hotkey:"
-HOLD_PREFIX = "hold:"
 LEGACY_HOLD_SEP = "→"
 TEXT_PREFIX = "text:"
 IMAGE_PREFIX = "image:"
@@ -120,7 +80,19 @@ STOP_TOKEN = "stop"
 REPEAT_START_PREFIX = "repeat:"
 REPEAT_END_TOKEN = "endrepeat"
 MAX_COMMAND_REPEAT = 999
-DATA_MODES = frozenset({"type", "append", "paste"})
+# 値を送る方法（送信モード）。値コマンド（文字列・日時・シート名・表・セル）で共通。
+#   paste: クリップボード経由で貼り付け（Ctrl+V）
+#   type : Unicode で 1 文字ずつ直接入力（VK_PACKET）
+#   key  : 現在のキー配列の実キーで 1 文字ずつ打鍵（VkKeyScan）
+SEND_MODE_PASTE = "paste"
+SEND_MODE_TYPE = "type"
+SEND_MODE_KEY = "key"
+SEND_MODES = frozenset({SEND_MODE_PASTE, SEND_MODE_TYPE, SEND_MODE_KEY})
+# 表・セルは旧 append（= type）も受け付ける。
+DATA_MODES = frozenset(SEND_MODES | {"append"})
+# 文字列・日時・シート名に既定以外の送信モードを付けた内部トークン:
+#   send:<mode>:<元の値トークン>   例: send:key:text:123456 / send:paste:now:
+SEND_PREFIX = "send:"
 DATA_VALUE_KINDS = VALUE_KINDS
 DATA_VALUE_KIND_DISPLAY = VALUE_KIND_DISPLAY
 IMAGE_CLICK_MODES = frozenset({"left", "right", "double"})

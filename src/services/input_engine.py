@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+from dataclasses import dataclass
 from typing import Callable, Literal
 
 from src.domain.flow_control import (
@@ -28,7 +29,6 @@ from src.domain.nav_parse import (
     current_row_token_amount,
     data_token_address,
     data_token_index,
-    data_token_mode,
     data_token_sheet,
     data_token_value_kind,
     is_current_row_token,
@@ -55,6 +55,7 @@ from src.domain.nav_parse import (
 from src.domain.scope import resolve_cell_value, resolve_data_value
 from src.infra import win_clipboard, win_keyboard, win_window
 from src.infra.image_click import (
+    ImageClickBlocked,
     ImageMatchInterrupted,
     press_image_token,
     wait_image_token,
@@ -77,8 +78,14 @@ from src.messages import (
     IMAGE_MISS_SKIPPED,
     INPUT_ABORTED,
     MODIFIER_RELEASE_FAILED,
-    TARGET_CLOSED,
-    TARGET_FOCUS_LOST,
+    NO_FOREGROUND_WINDOW,
+    TARGET_IS_SELF,
+    USER_INPUT_STOPPED,
+    target_switched_message,
+    current_row_end_message,
+    ended_by_flow_control_message,
+    ended_by_stop_message,
+    skip_notice_message,
     invalid_cell_address_message,
     invalid_sheet_name_message,
     missing_data_id_message,
@@ -91,7 +98,8 @@ from src.infra.ui_invoke import (
     invoke_sync,
 )
 
-FlowAction = Literal["continue", "abort", "skip"]
+# continue: 次へ / end: シナリオの指示で終了 / skip: 指定フローへジャンプ
+FlowAction = Literal["continue", "end", "skip"]
 CLIPBOARD_SYNC_POLL_MS = 40
 CLIPBOARD_SYNC_TIMEOUT_MS = 400
 UI_INVOKE_TIMEOUT_SEC = DEFAULT_UI_INVOKE_TIMEOUT_SEC
@@ -103,6 +111,15 @@ def _exception_text(exc: BaseException) -> str:
     if detail:
         return detail
     return type(exc).__name__
+
+
+# 前面ウィンドウが一時的に無い（ウィンドウの切り替え途中など）ときに待つ上限。
+FOREGROUND_SETTLE_TIMEOUT_MS = 1000
+FOREGROUND_POLL_MS = 50
+
+
+class SafetyStop(Exception):
+    """誤入力を防ぐための停止（中断として扱う）。"""
 
 
 def _log_fault(
@@ -122,12 +139,52 @@ def _log_fault(
     )
 
 
+@dataclass
+class _TokenGap:
+    """1 フロー内の、操作と操作の間の待機（全トークン共通の規則）。
+
+    - 操作の後には既定の間隔（フロー間隔 command_interval_ms）を置く
+    - [N] は次の操作までの間隔を N ms に置き換える（続けて書いた [N] は足し合わせる）
+    - 先頭の操作の前には置かない（[N] で始まる行は N ms 待ってから始める）
+    - 最後が [N] で終わる行は、その N ms を待ってからフローを終える
+    - [Repeat] / [EndRepeat] は操作ではないので、間隔に影響しない
+    """
+
+    default_ms: int
+    pending_ms: int = 0
+    from_delay: bool = False
+
+    def add_delay(self, ms: int) -> None:
+        if self.from_delay:
+            self.pending_ms += max(0, ms)
+        else:
+            self.pending_ms = max(0, ms)
+        self.from_delay = True
+
+    def before_action(self, sleep_ms: Callable[[int], None]) -> None:
+        if self.pending_ms > 0:
+            sleep_ms(self.pending_ms)
+        self.pending_ms = 0
+        self.from_delay = False
+
+    def after_action(self) -> None:
+        self.pending_ms = self.default_ms
+        self.from_delay = False
+
+    def flush_trailing_delay(self, sleep_ms: Callable[[int], None]) -> None:
+        if self.from_delay and self.pending_ms > 0:
+            sleep_ms(self.pending_ms)
+        self.pending_ms = 0
+        self.from_delay = False
+
+
 class InputEngine:
     """カレント行を Win32 API で順次入力する。"""
 
     def __init__(
         self,
         on_complete: Callable[[str | None], None] | None = None,
+        on_ended: Callable[[str], None] | None = None,
         on_error: Callable[[str], None] | None = None,
         on_stopped: Callable[[str | None], None] | None = None,
         on_progress: Callable[[int], None] | None = None,
@@ -137,6 +194,8 @@ class InputEngine:
         on_current_row: Callable[[int], None] | None = None,
     ) -> None:
         self._on_complete = on_complete
+        # 終了（シナリオの指示で途中で終えた）。未指定なら on_complete(理由) へ渡す。
+        self._on_ended = on_ended
         self._on_error = on_error
         self._on_stopped = on_stopped
         self._on_progress = on_progress
@@ -149,8 +208,10 @@ class InputEngine:
         self._stop = threading.Event()
         self._ui_thread_invoke: Callable[[Callable[[], None]], None] | None = None
         self._release_vks: list[int] = []
-        self._watch_target_hwnd = 0
-        self._pause_on_focus_loss = False
+        # 入力先 = いま前面にあるウィンドウ。実行中に切り替わったら追従する。
+        self._current_hwnd = 0
+        self._stop_on_user_input = False
+        self._user_key_baseline = 0
 
     def set_ui_thread_invoke(
         self,
@@ -244,20 +305,55 @@ class InputEngine:
             remaining -= step
 
     def _abort_check(self) -> None:
-        """FAILSAFE・停止要求・対象ウィンドウを確認する。"""
+        """FAILSAFE・停止要求・利用者の操作を確認する。
+
+        入力先ウィンドウの切り替え・終了はシナリオの想定内として止めない
+        （_follow_foreground で追従する）。
+        """
         win_keyboard.check_failsafe()
         if self._stop.is_set():
             raise ImageMatchInterrupted()
-        if self._watch_target_hwnd and not win_window.window_exists(
-            self._watch_target_hwnd,
-        ):
-            raise WindowError(TARGET_CLOSED)
-        if (
-            self._pause_on_focus_loss
-            and self._watch_target_hwnd
-            and not win_window.is_foreground(self._watch_target_hwnd)
-        ):
-            raise WindowError(TARGET_FOCUS_LOST)
+        if self._stop_on_user_input and self._user_input_detected():
+            raise SafetyStop(USER_INPUT_STOPPED)
+
+    def _user_input_detected(self) -> bool:
+        """実行開始後に、人がキーを押したかマウスのボタンを押しているか。
+
+        Auto-Input が SendInput で送ったキーは数えない（注入フラグで区別）。
+        """
+        from src.infra.physical_keys import user_key_down_count
+
+        if user_key_down_count() != self._user_key_baseline:
+            return True
+        return bool(win_keyboard.mouse_button_down())
+
+    def _follow_foreground(self) -> int:
+        """各操作の直前に、入力先を「いまの前面ウィンドウ」に合わせる。
+
+        - 切り替わっていればそれを新しい入力先にする（ステータスに通知）
+        - 前面が一時的に無いときは少し待つ（切り替え途中のことが多い）
+        - 前面が Auto-Input 自身なら停止する（シナリオ自体を書き換えてしまうため）
+        """
+        hwnd = win_window.get_foreground_hwnd()
+        waited = 0
+        while not hwnd and waited < FOREGROUND_SETTLE_TIMEOUT_MS:
+            self._sleep_ms(FOREGROUND_POLL_MS)
+            waited += FOREGROUND_POLL_MS
+            hwnd = win_window.get_foreground_hwnd()
+        if not hwnd:
+            raise SafetyStop(NO_FOREGROUND_WINDOW)
+        if win_window.is_own_process_window(hwnd):
+            raise SafetyStop(TARGET_IS_SELF)
+        if hwnd != self._current_hwnd:
+            previous = self._current_hwnd
+            self._current_hwnd = hwnd
+            from src.infra.win_window_snap import set_snap_target_hwnd
+
+            set_snap_target_hwnd(hwnd)
+            debug_log("engine.target_switched", previous=previous, hwnd=hwnd)
+            if previous:
+                self._notice(target_switched_message(win_window.window_title(hwnd)))
+        return hwnd
 
     @staticmethod
     def _find_step_index(steps: list[InputStep], target_flow: int) -> int | None:
@@ -340,9 +436,9 @@ class InputEngine:
         item = control.normalized()
         if item.on_match != ON_MATCH_SKIP_TO:
             return (
-                "abort",
+                "end",
                 None,
-                f"完了（フロー{steps[pc].order}: フロー制御で中止）",
+                ended_by_flow_control_message(steps[pc].order),
             )
         target_index = self._find_step_index(steps, item.target_flow)
         if target_index is None or target_index == pc:
@@ -355,9 +451,9 @@ class InputEngine:
         return (
             "skip",
             target_index,
-            (
-                f"完了（フロー{steps[pc].order}: "
-                f"フロー{steps[target_index].order}へスキップ）"
+            skip_notice_message(
+                steps[pc].order,
+                steps[target_index].order,
             ),
         )
 
@@ -478,6 +574,10 @@ class InputEngine:
                 return actual
             self._sleep_ms(CLIPBOARD_SYNC_POLL_MS)
 
+    def _target_hwnd(self, target: WindowTarget) -> int:
+        """いまの入力先。実行前（直接呼び出し）なら開始時のウィンドウ。"""
+        return self._current_hwnd or target.hwnd
+
     def _match_rect(
         self,
         target: WindowTarget,
@@ -485,6 +585,8 @@ class InputEngine:
     ) -> tuple[int, int, int, int]:
         if context.image_match_full_desktop:
             return virtual_screen_rect()
+        if self._current_hwnd and self._current_hwnd != target.hwnd:
+            return win_window.get_window_rect(self._current_hwnd)
         return target.rect
 
     def _run_image_token(
@@ -499,7 +601,7 @@ class InputEngine:
         templates: dict[str, ImageTemplate] = context.image_templates
         match_rect = self._match_rect(target, context)
         full_desktop = context.image_match_full_desktop
-        target_hwnd = None if full_desktop else target.hwnd
+        target_hwnd = None if full_desktop else self._target_hwnd(target)
         if is_wait_image_token(token):
             template_id = wait_image_token(
                 token,
@@ -547,11 +649,12 @@ class InputEngine:
             return self._run_image_token(token, target=target, context=context)
         from src.services.input_router import RouterContext, execute_token
 
+        hwnd = self._target_hwnd(target)
         execute_token(
             token,
             RouterContext(
-                target_hwnd=target.hwnd,
-                restore_hwnd=target.hwnd,
+                target_hwnd=hwnd,
+                restore_hwnd=hwnd,
                 current_sheet_name=context.current_sheet_name,
             ),
             ui_invoke=self._invoke_ui,
@@ -576,12 +679,16 @@ class InputEngine:
 
     def _transmit_data_value(self, token: str, value: str) -> None:
         """解決済みの値を入力先へ送る。"""
-        mode = data_token_mode(token)
-        if mode in ("type", "append"):
-            win_keyboard.type_text(value)
-            return
-        win_clipboard.set_text(value)
-        win_keyboard.hotkey_ctrl_v()
+        from src.domain.nav_parse import value_send_each, value_send_mode
+        from src.services.input_router import send_text
+
+        send_text(
+            value,
+            value_send_mode(token) or "paste",
+            each=value_send_each(token),
+            clipboard=win_clipboard,
+            keyboard=win_keyboard,
+        )
 
     def _resolve_column_data_value(
         self,
@@ -645,8 +752,13 @@ class InputEngine:
         self,
         token: str,
         context: ExecutionContext,
-    ) -> None:
-        """カレント行を Up / Down / Set する。"""
+    ) -> bool:
+        """カレント行を Up / Down / Set する。
+
+        Up / Down でデータの端を越えるときは行を動かさず False を返す
+        （呼び出し側が実行を終える）。端で止めて同じ行を何度も送らないため。
+        Set の範囲外とデータ行なしは設定の誤りとして ValueError。
+        """
         if context.excel is None or not context.excel.rows:
             raise ValueError(CURRENT_ROW_NO_DATA)
         row_count = len(context.excel.rows)
@@ -654,19 +766,23 @@ class InputEngine:
         action = current_row_token_action(token)
         current = context.current_row_index
         if action == "up":
-            next_index = max(0, current - amount)
+            next_index = current - amount
+            if next_index < 0:
+                return False
         elif action == "down":
-            next_index = min(row_count - 1, current + amount)
+            next_index = current + amount
+            if next_index >= row_count:
+                return False
         else:
             target = amount - 1
             if target < 0 or target >= row_count:
                 raise ValueError(CURRENT_ROW_SET_OUT_OF_RANGE)
             next_index = target
         if next_index == current:
-            return
+            return True
         context.current_row_index = next_index
         if self._on_current_row is None:
-            return
+            return True
         try:
             self._on_current_row(next_index)
         except Exception as exc:
@@ -674,6 +790,7 @@ class InputEngine:
                 "engine.current_row_callback_failed",
                 error=repr(exc),
             )
+        return True
 
     def _find_repeat_end(self, tokens: list[str], start: int) -> int | None:
         depth = 1
@@ -701,161 +818,180 @@ class InputEngine:
         pc: int,
         control: FlowControl | None,
     ) -> tuple[FlowAction, int | None, str | None]:
-        """tokens[start:end] を順次実行する。"""
-        default_ms = max(0, default_interval_ms)
+        """tokens[start:end] を順次実行する。
+
+        待機は「操作と操作の間」に 1 か所で決める（_TokenGap）。
+        [Repeat] / [EndRepeat] は操作ではなく範囲の印なので、繰り返しの境目や
+        直後にも通常どおりの間隔が入る。
+        """
+        gap = _TokenGap(default_ms=max(0, default_interval_ms))
+        # 繰り返し中の段: [本体の先頭, EndRepeat の位置, 残り回数]
+        repeats: list[list[int]] = []
         index = start
-        while index < end:
-            self._abort_check()
-            if (
-                self._watch_target_hwnd
-                and not win_window.window_exists(self._watch_target_hwnd)
-            ):
-                raise WindowError(TARGET_CLOSED)
-            if (
-                context.pause_on_focus_loss
-                and self._watch_target_hwnd
-                and not win_window.is_foreground(self._watch_target_hwnd)
-            ):
-                raise WindowError(TARGET_FOCUS_LOST)
+        while True:
+            if repeats and index == repeats[-1][1]:
+                frame = repeats[-1]
+                frame[2] -= 1
+                if frame[2] > 0:
+                    index = frame[0]
+                else:
+                    repeats.pop()
+                    index = frame[1] + 1
+                continue
+            if index >= end:
+                break
             token = tokens[index]
             if is_delay_token(token):
-                self._sleep_ms(delay_token_ms(token))
+                gap.add_delay(delay_token_ms(token))
                 index += 1
-                continue
-            if is_stop_token(token):
-                return (
-                    "abort",
-                    None,
-                    f"完了（フロー{steps[pc].order}: [Stop]）",
-                )
-            if is_skip_token(token):
-                target_flow = skip_token_flow(token)
-                target_index = self._find_step_index(steps, target_flow)
-                if target_index is not None and target_index != pc:
-                    return (
-                        "skip",
-                        target_index,
-                        (
-                            f"完了（フロー{steps[pc].order}: "
-                            f"フロー{target_flow}へスキップ）"
-                        ),
-                    )
-                self._warn_invalid_skip_target(
-                    target_flow=target_flow,
-                    current_flow=steps[pc].order,
-                    target_index=target_index,
-                )
-                index += 1
-                continue
-            if is_current_row_token(token):
-                self._apply_current_row_token(token, context)
-                index += 1
-                if index < end:
-                    self._sleep_ms(default_ms)
                 continue
             if is_repeat_start_token(token):
-                repeat_count = repeat_token_count(token)
+                count = repeat_token_count(token)
                 end_repeat = self._find_repeat_end(tokens, index)
-                if end_repeat is None:
+                if end_repeat is None or end_repeat >= end:
                     raise ValueError("[Repeat] に対応する [EndRepeat] がありません")
-                for _ in range(repeat_count):
-                    action, skip_index, message = self._execute_token_block(
-                        tokens,
-                        index + 1,
-                        end_repeat,
-                        default_interval_ms,
-                        target=target,
-                        context=context,
-                        steps=steps,
-                        pc=pc,
-                        control=control,
-                    )
-                    if action != "continue":
-                        return action, skip_index, message
-                index = end_repeat + 1
+                if count == 0:
+                    index = end_repeat + 1
+                else:
+                    repeats.append([index + 1, end_repeat, count])
+                    index += 1
                 continue
             if is_repeat_end_token(token):
                 raise ValueError(
                     "[EndRepeat] に対応する [Repeat] がありません",
                 )
-            image_template_id: str | None = None
-            flow_order = steps[pc].order
-            if is_data_token(token):
-                pending = self._resolve_data_token_value(token, context)
-                if pending is None:
-                    policy = normalize_on_empty_data(context.on_empty_data)
-                    if policy == ON_EMPTY_ERROR:
-                        raise ValueError(empty_data_error(flow_order))
-                    if policy == ON_EMPTY_WARN:
-                        warn = empty_data_warn(flow_order)
-                        if self._on_warning is not None:
-                            self._notice(warn)
-                        self._warn(warn)
-                    else:
-                        self._notice(empty_data_notice(flow_order))
-                    action, skip_index, message = "continue", None, None
-                else:
-                    self._notify_sent_data(flow_order, pending)
-                    action, skip_index, message = self._evaluate_flow_control(
-                        control,
-                        clipboard_updated=True,
-                        image_template_id=None,
-                        steps=steps,
-                        pc=pc,
-                        clipboard_text=pending,
-                    )
-                    if action == "continue":
-                        self._transmit_data_value(token, pending)
-            else:
-                image_template_id = None
-                clipboard_before = ""
-                clipboard_seq = 0
-                if is_clipboard_update_hotkey(token):
-                    clipboard_before = win_clipboard.get_text()
-                    clipboard_seq = win_clipboard.get_sequence_number()
-                repeat = key_token_repeat(token)
-                base = key_token_base(token)
-                for tap_index in range(repeat):
-                    image_template_id = self._press_token(
-                        base,
-                        target=target,
-                        context=context,
-                    )
-                    if tap_index < repeat - 1:
-                        self._sleep_ms(default_ms)
-                if is_clipboard_update_hotkey(token):
-                    action, skip_index, message = (
-                        self._check_flow_control_after_clipboard(
-                            control,
-                            steps=steps,
-                            pc=pc,
-                            flow_order=flow_order,
-                            previous=clipboard_before,
-                            timeout_ms=(
-                                context.clipboard_sync_timeout_ms
-                            ),
-                            previous_sequence=clipboard_seq,
-                        )
-                    )
-                else:
-                    action, skip_index, message = self._evaluate_flow_control(
-                        control,
-                        clipboard_updated=False,
-                        image_template_id=image_template_id,
-                        steps=steps,
-                        pc=pc,
-                    )
+            gap.before_action(self._sleep_ms)
+            self._abort_check()
+            if self._current_hwnd:
+                self._follow_foreground()
+            action, skip_index, message = self._run_action(
+                token,
+                gap.default_ms,
+                target=target,
+                context=context,
+                steps=steps,
+                pc=pc,
+                control=control,
+            )
             if action != "continue":
                 return action, skip_index, message
+            gap.after_action()
             index += 1
-            if index >= end:
-                break
-            if is_delay_token(tokens[index]):
-                self._sleep_ms(delay_token_ms(tokens[index]))
-                index += 1
-            else:
-                self._sleep_ms(default_ms)
+        gap.flush_trailing_delay(self._sleep_ms)
         return "continue", None, None
+
+    def _run_action(
+        self,
+        token: str,
+        default_ms: int,
+        *,
+        target: WindowTarget,
+        context: ExecutionContext,
+        steps: list[InputStep],
+        pc: int,
+        control: FlowControl | None,
+    ) -> tuple[FlowAction, int | None, str | None]:
+        """操作トークン 1 つを実行する（待機・繰り返しの印は扱わない）。"""
+        if is_stop_token(token):
+            return (
+                "end",
+                None,
+                ended_by_stop_message(steps[pc].order),
+            )
+        if is_skip_token(token):
+            target_flow = skip_token_flow(token)
+            target_index = self._find_step_index(steps, target_flow)
+            if target_index is not None and target_index != pc:
+                return (
+                    "skip",
+                    target_index,
+                    skip_notice_message(steps[pc].order, target_flow),
+                )
+            self._warn_invalid_skip_target(
+                target_flow=target_flow,
+                current_flow=steps[pc].order,
+                target_index=target_index,
+            )
+            return "continue", None, None
+        if is_current_row_token(token):
+            if self._apply_current_row_token(token, context):
+                return "continue", None, None
+            return (
+                "end",
+                None,
+                current_row_end_message(
+                    steps[pc].order,
+                    forward=current_row_token_action(token) == "down",
+                ),
+            )
+        image_template_id: str | None = None
+        flow_order = steps[pc].order
+        if is_data_token(token):
+            pending = self._resolve_data_token_value(token, context)
+            if pending is None:
+                policy = normalize_on_empty_data(context.on_empty_data)
+                if policy == ON_EMPTY_ERROR:
+                    raise ValueError(empty_data_error(flow_order))
+                if policy == ON_EMPTY_WARN:
+                    warn = empty_data_warn(flow_order)
+                    if self._on_warning is not None:
+                        self._notice(warn)
+                    self._warn(warn)
+                else:
+                    self._notice(empty_data_notice(flow_order))
+                action, skip_index, message = "continue", None, None
+            else:
+                self._notify_sent_data(flow_order, pending)
+                action, skip_index, message = self._evaluate_flow_control(
+                    control,
+                    clipboard_updated=True,
+                    image_template_id=None,
+                    steps=steps,
+                    pc=pc,
+                    clipboard_text=pending,
+                )
+                if action == "continue":
+                    self._transmit_data_value(token, pending)
+        else:
+            image_template_id = None
+            clipboard_before = ""
+            clipboard_seq = 0
+            if is_clipboard_update_hotkey(token):
+                clipboard_before = win_clipboard.get_text()
+                clipboard_seq = win_clipboard.get_sequence_number()
+            repeat = key_token_repeat(token)
+            base = key_token_base(token)
+            for tap_index in range(repeat):
+                image_template_id = self._press_token(
+                    base,
+                    target=target,
+                    context=context,
+                )
+                if tap_index < repeat - 1:
+                    self._sleep_ms(default_ms)
+            if is_clipboard_update_hotkey(token):
+                action, skip_index, message = (
+                    self._check_flow_control_after_clipboard(
+                        control,
+                        steps=steps,
+                        pc=pc,
+                        flow_order=flow_order,
+                        previous=clipboard_before,
+                        timeout_ms=(
+                            context.clipboard_sync_timeout_ms
+                        ),
+                        previous_sequence=clipboard_seq,
+                    )
+                )
+            else:
+                action, skip_index, message = self._evaluate_flow_control(
+                    control,
+                    clipboard_updated=False,
+                    image_template_id=image_template_id,
+                    steps=steps,
+                    pc=pc,
+                )
+        return action, skip_index, message
 
     def _execute_flow_tokens(
         self,
@@ -897,18 +1033,26 @@ class InputEngine:
             set_snap_target_hwnd(target.hwnd)
             if not win_window.is_foreground(target.hwnd):
                 win_window.activate(target.hwnd)
-            self._watch_target_hwnd = (
-                target.hwnd if win_window.window_exists(target.hwnd) else 0
+            self._current_hwnd = target.hwnd
+            self._stop_on_user_input = bool(
+                exec_context.stop_on_user_input,
             )
-            self._pause_on_focus_loss = bool(
-                exec_context.pause_on_focus_loss,
-            )
+            from src.infra.physical_keys import user_key_down_count
+
+            # 開始ホットキーを離し終えた時点を基準にする（それ以降の人の操作を検知）。
+            self._user_key_baseline = user_key_down_count()
+            flow_interval_ms = max(0, int(exec_context.flow_interval_ms))
             pc = 0
             skip_count = 0
+            first_flow = True
             while pc < len(steps):
                 if self._stop.is_set():
                     self._notify_stopped(INPUT_ABORTED)
                     return
+                if not first_flow:
+                    # フローとフローの間（ジャンプ後も含む）。トークン間の待機とは別設定。
+                    self._sleep_ms(flow_interval_ms)
+                first_flow = False
                 step = steps[pc]
                 if self._on_progress is not None:
                     try:
@@ -931,8 +1075,8 @@ class InputEngine:
                 if self._stop.is_set():
                     self._notify_stopped(INPUT_ABORTED)
                     return
-                if token_action == "abort":
-                    self._notify_complete(message)
+                if token_action == "end":
+                    self._notify_ended(message or "")
                     return
                 if token_action == "skip" and skip_index is not None:
                     skip_count += 1
@@ -950,6 +1094,8 @@ class InputEngine:
             self._notify_complete(None)
         except ImageMatchInterrupted:
             self._notify_stopped(INPUT_ABORTED)
+        except (SafetyStop, ImageClickBlocked) as exc:
+            self._notify_stopped(_exception_text(exc))
         except FailSafeError:
             self._notify_stopped(FAILSAFE_STOPPED)
         except (
@@ -968,8 +1114,8 @@ class InputEngine:
             from src.infra.win_window_snap import set_snap_target_hwnd
 
             set_snap_target_hwnd(None)
-            self._watch_target_hwnd = 0
-            self._pause_on_focus_loss = False
+            self._current_hwnd = 0
+            self._stop_on_user_input = False
             try:
                 from src.infra.hardware_keyboard import (
                     release_stuck_modifiers,
@@ -1005,6 +1151,13 @@ class InputEngine:
 
     def _notify_complete(self, message: str | None = None) -> None:
         self._safe_callback(self._on_complete, message)
+
+    def _notify_ended(self, reason: str) -> None:
+        """シナリオの指示で途中で終えたことを通知する（完了とは区別する）。"""
+        if self._on_ended is None:
+            self._safe_callback(self._on_complete, reason)
+            return
+        self._safe_callback(self._on_ended, reason)
 
     def _notify_error(self, message: str) -> None:
         self._safe_callback(self._on_error, message)

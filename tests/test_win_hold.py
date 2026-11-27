@@ -13,23 +13,23 @@ class TestWinHoldRouting(unittest.TestCase):
 
     def test_win_arrow_hold_is_not_system_hotkey(self) -> None:
         token = parse_nav_line("[(Win)+Up]")[0]
-        self.assertFalse(win_keyboard.is_system_hotkey_hold_token(token))
+        self.assertFalse(win_keyboard.is_system_hotkey_chord_token(token))
 
     def test_win_down_hold_is_not_system_hotkey(self) -> None:
         token = parse_nav_line("[(Win)+Down]")[0]
-        self.assertFalse(win_keyboard.is_system_hotkey_hold_token(token))
+        self.assertFalse(win_keyboard.is_system_hotkey_chord_token(token))
 
     def test_ctrl_win_vd_hold_is_system_hotkey(self) -> None:
         token = parse_nav_line("[(Ctrl+Win)+Right*2]")[0]
-        self.assertTrue(win_keyboard.is_system_hotkey_hold_token(token))
+        self.assertTrue(win_keyboard.is_system_hotkey_chord_token(token))
 
     def test_win_tab_hold_is_not_system_hotkey(self) -> None:
         token = parse_nav_line("[(Win)+Tab]")[0]
-        self.assertFalse(win_keyboard.is_system_hotkey_hold_token(token))
+        self.assertFalse(win_keyboard.is_system_hotkey_chord_token(token))
 
     def test_shift_win_s_hold_is_not_system_hotkey(self) -> None:
         token = parse_nav_line("[(Shift+Win)+S]")[0]
-        self.assertFalse(win_keyboard.is_system_hotkey_hold_token(token))
+        self.assertFalse(win_keyboard.is_system_hotkey_chord_token(token))
 
 
 class TestWinArrowApi(unittest.TestCase):
@@ -42,7 +42,7 @@ class TestWinArrowApi(unittest.TestCase):
         _hwnd: MagicMock,
         show_window: MagicMock,
     ) -> None:
-        win_keyboard.press_hold_spec("win", ["up"])
+        win_keyboard.press_chord_keys(["win"], ["up"])
         show_window.assert_called_once_with(12345, 3)
 
     @patch("src.infra.win_window_snap.user32.ShowWindow", return_value=1)
@@ -54,7 +54,7 @@ class TestWinArrowApi(unittest.TestCase):
         _zoomed: MagicMock,
         show_window: MagicMock,
     ) -> None:
-        win_keyboard.press_hold_spec("win", ["down"])
+        win_keyboard.press_chord_keys(["win"], ["down"])
         show_window.assert_called_once_with(99, 9)
 
     @patch("src.infra.win_window_snap.user32.IsWindow", return_value=True)
@@ -74,7 +74,7 @@ class TestWinArrowApi(unittest.TestCase):
         self,
         chord: MagicMock,
     ) -> None:
-        win_keyboard.press_hold_spec("win", ["tab"])
+        win_keyboard.press_chord_keys(["win"], ["tab"])
         chord.assert_called_once_with(["win"], ["tab"])
 
     @patch(
@@ -87,7 +87,7 @@ class TestWinArrowApi(unittest.TestCase):
         chord: MagicMock,
         _confirm: MagicMock,
     ) -> None:
-        win_keyboard.press_hold_spec("shift+win", ["s"])
+        win_keyboard.press_chord_keys(["shift", "win"], ["s"])
         chord.assert_called_once_with(["shift", "win"], ["s"])
 
 
@@ -113,6 +113,8 @@ class TestInputEngineWinArrow(unittest.TestCase):
         token = parse_nav_line("[(Win)+Up]")[0]
         steps = [InputStep(order=1, tokens=[token])]
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 42
         engine.start(
             steps,
             WindowTarget(42, "Target"),

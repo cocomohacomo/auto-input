@@ -5,9 +5,19 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
+from src.domain import key_names
+from src.domain.key_chord import (  # noqa: F401
+    CHORD_PREFIX,
+    KeyChord,
+    KeyChordError,
+    chord_token,
+    is_chord_token,
+    parse_chord_token,
+    repeated_chord_token,
+)
 from src.domain.nav_validation import NavValidationResult
 from src.domain.now_format import (
-    DEFAULT_NOW_FORMAT,
+    LEGACY_SHEET_NOW_FORMAT,
     STANDALONE_NOW_FORMAT,
     format_now,
     is_valid_now_format,
@@ -15,6 +25,7 @@ from src.domain.now_format import (
 from src.messages import (
     CELL_ADDRESS_REQUIRED,
     NESTED_ADDRESS_FORBIDDEN,
+    NESTED_SEND_MODE_FORBIDDEN,
     NESTED_SHEET_UNSUPPORTED,
     invalid_cell_address_message,
     invalid_now_format_message,
@@ -40,27 +51,14 @@ def is_delay_token(token: str) -> bool:
     return token.startswith(DELAY_PREFIX)
 
 
-def is_hotkey_token(token: str) -> bool:
-    """修飾キー付きホットキートークンか。"""
-    return token.startswith(HOTKEY_PREFIX)
-
-
-def is_hold_token(token: str) -> bool:
-    """修飾キー長押し＋順次キートークンか。"""
-    return token.startswith(HOLD_PREFIX)
-
-
-def hold_token_hold_spec(token: str) -> str:
-    """hold:ctrl+win|right|right の長押し部分 (ctrl+win)。"""
-    body = token[len(HOLD_PREFIX) :]
-    return body.split("|", 1)[0]
-
-
-def hold_token_action_keys(token: str) -> list[str]:
-    """hold:ctrl+win|right|right の順次キー列。"""
-    body = token[len(HOLD_PREFIX) :]
-    parts = body.split("|")
-    return parts[1:] if len(parts) > 1 else []
+def chord_of(token: str) -> KeyChord:
+    """キー組み合わせトークンを KeyChord にする。"""
+    chord = parse_chord_token(token)
+    if len(chord.actions) > MAX_COMMAND_REPEAT:
+        raise ValueError(
+            f"繰り返し回数は 1 から {MAX_COMMAND_REPEAT} にしてください。",
+        )
+    return chord
 
 
 def _normalize_legacy_hold_separators(text: str) -> str:
@@ -73,8 +71,8 @@ def delay_token_ms(token: str) -> int:
     return int(token[len(DELAY_PREFIX) :])
 
 
-def _split_hotkey_spec(spec: str) -> tuple[str, int]:
-    """ctrl+tab*3 形式を本体 spec と繰り返し回数に分解する。"""
+def split_repeat_suffix(spec: str) -> tuple[str, int]:
+    """tab*3 / alt+tab*3 形式を本体と繰り返し回数に分解する。"""
     star = spec.rfind("*")
     if star <= 0:
         return spec, 1
@@ -86,33 +84,6 @@ def _split_hotkey_spec(spec: str) -> tuple[str, int]:
     if repeat < 1:
         return spec, 1
     return spec[:star], repeat
-
-
-def hotkey_token_spec(token: str) -> str:
-    """hotkey:ctrl+c 形式の spec（*N なし）を返す。"""
-    if is_hold_token(token):
-        hold = hold_token_hold_spec(token)
-        actions = hold_token_action_keys(token)
-        if not actions:
-            return hold
-        return f"{hold}+{actions[0]}"
-    spec = token[len(HOTKEY_PREFIX) :]
-    base, _ = _split_hotkey_spec(spec)
-    return base
-
-
-def hotkey_token_repeat(token: str) -> int:
-    """hotkey:ctrl+tab*3 / hold:alt|tab|tab|tab の繰り返し回数。"""
-    if is_hold_token(token):
-        repeat = len(hold_token_action_keys(token))
-    else:
-        spec = token[len(HOTKEY_PREFIX) :]
-        _, repeat = _split_hotkey_spec(spec)
-    if repeat > MAX_COMMAND_REPEAT:
-        raise ValueError(
-            f"繰り返し回数は 1 から {MAX_COMMAND_REPEAT} にしてください。",
-        )
-    return repeat
 
 
 def is_text_token(token: str) -> bool:
@@ -164,6 +135,104 @@ def format_now_token_value(token: str) -> str:
 def is_current_sheet_token(token: str) -> bool:
     """カレントシートトークンか。"""
     return token.casefold() == CURRENT_SHEET_TOKEN
+
+
+# 1 文字ごとに押すキー（Q-22）。送信モード type / key のあとに each=キー名 と書く。
+_EACH_RE = re.compile(r"each\s*=\s*(.*)", re.IGNORECASE | re.DOTALL)
+EACH_MODES = frozenset({SEND_MODE_TYPE, SEND_MODE_KEY, "append"})
+
+
+def _each_key_name(text: str) -> str | None:
+    """each= に書いたキー名を内部名にする。キーでなければ None（修飾キーも不可）。"""
+    key = key_names.lookup_key(text)
+    return key.name if key is not None else None
+
+
+def _take_each(parts: list[str]) -> tuple[list[str], str | None, bool]:
+    """末尾の each=キー を剥がす。(残り, キー内部名, 正しく読めたか)。"""
+    if not parts:
+        return parts, None, True
+    match = _EACH_RE.fullmatch(parts[-1].strip())
+    if not match:
+        return parts, None, True
+    name = _each_key_name(match.group(1).strip())
+    return parts[:-1], name, name is not None
+
+
+def _each_label(name: str) -> str:
+    key = key_names.lookup_key(name)
+    return key.label if key is not None else name
+
+
+def wrap_send_mode(token: str, mode: str, *, each: str | None = None) -> str:
+    """文字列・日時・シート名の値トークンに送信モード（と each）を付ける。
+
+    既定（type）で each も無ければ付けずにそのまま返す。
+    形式: send:<mode>[;each=<キー>]:<元のトークン>
+    """
+    normalized = mode.casefold()
+    if normalized not in SEND_MODES:
+        raise ValueError(f"invalid send mode: {mode}")
+    if each is not None and normalized not in EACH_MODES:
+        raise ValueError("each は type / key と一緒に使います")
+    if normalized == SEND_MODE_TYPE and each is None:
+        return token
+    options = f";each={each}" if each is not None else ""
+    return f"{SEND_PREFIX}{normalized}{options}:{token}"
+
+
+def _split_send_prefix(token: str) -> tuple[str, str | None, str | None]:
+    """send:… を (元のトークン, mode, each) に分ける。"""
+    if not token.startswith(SEND_PREFIX):
+        return token, None, None
+    body = token[len(SEND_PREFIX) :]
+    head, sep, inner = body.partition(":")
+    mode, _semi, option = head.partition(";")
+    if not sep or mode not in SEND_MODES:
+        return token, None, None
+    each = None
+    if option.startswith("each="):
+        each = option[len("each=") :] or None
+    return inner, mode, each
+
+
+def split_send_mode(token: str) -> tuple[str, str | None]:
+    """send:<mode>:<token> を (元のトークン, mode) に分ける。無指定は (token, None)。"""
+    inner, mode, _each = _split_send_prefix(token)
+    return inner, mode
+
+
+def is_generated_text_token(token: str) -> bool:
+    """文字列・日時・シート名など、アプリ内で文字列を作って送る値トークンか。"""
+    inner, _mode = split_send_mode(token)
+    return (
+        is_text_token(inner)
+        or is_now_token(inner)
+        or is_current_sheet_token(inner)
+    )
+
+
+def value_send_mode(token: str) -> str | None:
+    """値トークンの送信モード（paste / type / key）。値トークンでなければ None。
+
+    表・セルの既定は paste、文字列・日時・シート名の既定は type。旧 append は type。
+    """
+    if is_data_token(token):
+        mode = data_token_mode(token)
+        return SEND_MODE_TYPE if mode == "append" else mode
+    if is_generated_text_token(token):
+        _inner, mode = split_send_mode(token)
+        return mode or SEND_MODE_TYPE
+    return None
+
+
+def value_send_each(token: str) -> str | None:
+    """値トークンの「1 文字ごとに押すキー」（each=）の内部名。無ければ None。"""
+    if is_data_token(token):
+        return data_token_each(token)
+    if is_generated_text_token(token):
+        return _split_send_prefix(token)[2]
+    return None
 
 
 def resolve_dynamic_sheet_name(
@@ -244,7 +313,7 @@ def data_cell_parts_ex(token: str) -> tuple[str, str, str, str]:
     if not is_data_cell_token(token):
         raise ValueError(f"invalid cell data token: {token}")
     body = token[len(DATA_CELL_PREFIX) :]
-    parts = body.split(":")
+    parts, _each, _ok = _take_each(body.split(":"))
     remaining, mode, kind = _split_mode_and_kind(parts)
     if len(remaining) < 2:
         raise ValueError(f"invalid cell data token: {token}")
@@ -274,6 +343,14 @@ def data_token_mode(token: str) -> str:
     return mode
 
 
+def data_token_each(token: str) -> str | None:
+    """表・セルの内部トークンの each（1 文字ごとに押すキー）。"""
+    if not is_data_token(token):
+        return None
+    _parts, each, _ok = _take_each(token.split(":"))
+    return each
+
+
 def data_token_value_kind(token: str) -> str:
     """data トークンの値型を返す。"""
     if is_data_cell_token(token):
@@ -293,7 +370,7 @@ def _column_token_parts(token: str) -> tuple[int, str, str]:
         body = token[len(DATA_PREFIX) :]
     else:
         raise ValueError(f"invalid data token: {token}")
-    parts = body.split(":")
+    parts, _each, _ok = _take_each(body.split(":"))
     if not parts or not parts[0].isdigit():
         raise ValueError(f"invalid data token: {token}")
     remaining, mode, kind = _split_mode_and_kind(parts[1:])
@@ -302,13 +379,15 @@ def _column_token_parts(token: str) -> tuple[int, str, str]:
     return int(parts[0]), mode, kind
 
 
-def _data_token_suffix(kind: str, mode: str) -> list[str]:
-    """内部トークン用の値型・モード接尾辞。"""
+def _data_token_suffix(kind: str, mode: str, each: str | None = None) -> list[str]:
+    """内部トークン用の値型・モード・each 接尾辞。"""
     parts: list[str] = []
     if kind in DATA_VALUE_KINDS:
         parts.append(kind)
     if mode != "paste":
         parts.append(mode)
+    if each is not None:
+        parts.append(f"each={each}")
     return parts
 
 
@@ -317,8 +396,9 @@ def _build_table_token(
     *,
     mode: str = "paste",
     kind: str = DATA_VALUE_KIND_DISPLAY,
+    each: str | None = None,
 ) -> str:
-    suffix = _data_token_suffix(kind, mode)
+    suffix = _data_token_suffix(kind, mode, each)
     if not suffix:
         return f"{TABLE_PREFIX}{data_id}"
     return f"{TABLE_PREFIX}{data_id}:" + ":".join(suffix)
@@ -329,9 +409,10 @@ def _build_data_token(
     *,
     mode: str = "paste",
     kind: str = DATA_VALUE_KIND_DISPLAY,
+    each: str | None = None,
 ) -> str:
     """旧 [Data:N] 列形式の内部トークン。正規化先は table:。"""
-    return _build_table_token(data_id, mode=mode, kind=kind)
+    return _build_table_token(data_id, mode=mode, kind=kind, each=each)
 
 
 def _build_data_cell_token(
@@ -340,8 +421,9 @@ def _build_data_cell_token(
     *,
     mode: str = "paste",
     kind: str = DATA_VALUE_KIND_DISPLAY,
+    each: str | None = None,
 ) -> str:
-    suffix = _data_token_suffix(kind, mode)
+    suffix = _data_token_suffix(kind, mode, each)
     base = f"{DATA_CELL_PREFIX}{sheet}:{address}"
     if not suffix:
         return base
@@ -360,8 +442,11 @@ def _parse_table_bracket_inner(inner: str) -> str | None:
     if not tail:
         return _build_table_token(data_id)
     parts = [part.strip() for part in tail.split(",") if part.strip()]
+    parts, each, each_ok = _take_each(parts)
     _remaining, mode, kind = _split_mode_and_kind(parts)
-    return _build_table_token(data_id, mode=mode, kind=kind)
+    if not each_ok or (each is not None and mode not in EACH_MODES):
+        return None
+    return _build_table_token(data_id, mode=mode, kind=kind, each=each)
 
 
 def _parse_data_column_bracket(inner: str) -> str | None:
@@ -376,12 +461,15 @@ def _parse_data_column_bracket(inner: str) -> str | None:
     if not tail:
         return _build_data_token(data_id)
     parts = [part.strip() for part in tail.split(",") if part.strip()]
+    parts, each, each_ok = _take_each(parts)
     remaining, mode, kind = _split_mode_and_kind(parts)
+    if not each_ok or (each is not None and mode not in EACH_MODES):
+        return None
     if not remaining:
-        return _build_data_token(data_id, mode=mode, kind=kind)
+        return _build_data_token(data_id, mode=mode, kind=kind, each=each)
     if normalize_cell_address(remaining[-1]) is not None:
         return None
-    return _build_data_token(data_id, mode=mode, kind=kind)
+    return _build_data_token(data_id, mode=mode, kind=kind, each=each)
 
 
 def _parse_data_cell_bracket(inner: str) -> str | None:
@@ -396,7 +484,10 @@ def _parse_data_cell_bracket(inner: str) -> str | None:
         return None
     if len(parts) < 2:
         return None
+    parts, each, each_ok = _take_each(parts)
     remaining, mode, kind = _split_mode_and_kind(parts)
+    if not each_ok or (each is not None and mode not in EACH_MODES):
+        return None
     if len(remaining) < 2:
         return None
     address = normalize_cell_address(remaining[-1])
@@ -409,6 +500,7 @@ def _parse_data_cell_bracket(inner: str) -> str | None:
     return _build_data_cell_token(
         sheet,
         address,
+        each=each,
         mode=mode,
         kind=kind,
     )
@@ -422,18 +514,72 @@ def _parse_sheet_field(sheet_raw: str) -> str | None:
     current = _parse_current_sheet_sheet_field(sheet_raw)
     if current is not None:
         return current
+    if sheet_raw.strip().casefold() == "now":
+        # 書式なしの Now は [Now] と同じ扱い（書式が必要）。シート名「Now」とは読まない。
+        return None
     if is_valid_sheet_name(sheet_raw):
         return sheet_raw
     return None
 
 
 def _parse_now_sheet_field(sheet_raw: str) -> str | None:
-    """[Now:00] / Now:00 を内部 now トークンへ変換する。"""
+    """[Now:00] / Now:00 を内部 now トークンへ変換する。
+
+    入れ子は値を作るだけで送らないので、送信モード付き（[Now:00,key]）は受け付けない。
+    """
     text = sheet_raw.strip()
     inner = text[1:-1] if text.startswith("[") and text.endswith("]") else text
-    return _parse_now_bracket_inner(
-        inner,
-        bare_format=DEFAULT_NOW_FORMAT,
+    if _SEND_MODE_SUFFIX_RE.match(inner):
+        return None
+    token = _parse_now_bracket_inner(inner)
+    if token is None:
+        return None
+    # [Now] の意味は 1 つ（yyyy/MM/dd HH:mm）。シート名には使えないので書式を必須にする。
+    if is_bare_now_token(token):
+        return None
+    if now_sheet_format_error(now_token_format(token)) is not None:
+        return None
+    return token
+
+
+def now_sheet_format_error(fmt: str) -> str | None:
+    """シート名を作る [Now:書式] として使えないときの説明。使えるときは None。
+
+    指定子（yyyy / MM / dd …）は数字だけを出すので、シート名に使えない文字は
+    書式に書いた文字そのもの。展開後の長さも Excel の上限（31 文字）を超えないか見る。
+    """
+    from src.domain.now_format import format_now
+
+    bad = sorted({char for char in fmt if char in EXCEL_INVALID_SHEET_CHARS})
+    if bad:
+        shown = " ".join(bad)
+        return (
+            f"[Now:{fmt}] はシート名に使えない文字（{shown}）を含みます。"
+            "シート名にできる書式にしてください（例: [Now:00]、[Now:MMdd]、[Now:yyyy-MM]）。"
+        )
+    from datetime import datetime
+
+    longest = format_now(fmt, datetime(2000, 12, 31, 23, 59, 59))
+    if len(longest) > EXCEL_MAX_SHEET_NAME:
+        return f"[Now:{fmt}] で作るシート名が {EXCEL_MAX_SHEET_NAME} 文字を超えます。"
+    return None
+
+
+_LEGACY_BARE_SHEET_NOW_RE = re.compile(
+    r"\[(\s*Data\s*:\s*)(?:\[\s*Now\s*\]|Now)(\s*,)",
+    re.IGNORECASE,
+)
+
+
+def upgrade_legacy_notation(line: str) -> str:
+    """保存済みの旧記法を、同じ意味の現在の記法へ書き換える（読込時に使う）。
+
+    - シート欄の書式なし [Now]（[Data:[Now],A2] / [Data:Now,A2]）は、旧版では
+      日の 2 桁を意味していた → [Data:[Now:00],A2]
+    """
+    return _LEGACY_BARE_SHEET_NOW_RE.sub(
+        lambda m: f"[{m.group(1)}[Now:{LEGACY_SHEET_NOW_FORMAT}]{m.group(2)}",
+        line,
     )
 
 
@@ -452,8 +598,7 @@ def _parse_now_bracket_inner(
 ) -> str | None:
     """[Now] / [Now:yyyyMMdd] を now:書式 にする。
 
-    単独の書式省略は空書式（実行時 STANDALONE_NOW_FORMAT）。
-    入れ子シート欄は bare_format="00" を渡して従来どおり日番号にする。
+    書式の省略は空書式（実行時 STANDALONE_NOW_FORMAT = yyyy/MM/dd HH:mm）。
     """
     stripped = inner.strip()
     match = re.fullmatch(r"Now(?::(.*))?", stripped, re.IGNORECASE)
@@ -658,54 +803,17 @@ def _build_image_token(
     return f"{prefix}{':'.join(parts)}"
 
 
-def _image_numeric_parts(
-    values: list[str],
-    *,
-    click: str,
-) -> tuple[float | None, int | None, int, int]:
-    """画像トークンの数値列を旧形式との互換を保って解釈する。"""
-    confidence: float | None = None
-    timeout_ms: int | None = None
-    offset_x = 0
-    offset_y = 0
-    remaining = list(values)
-    final_pair_is_integer = (
-        len(remaining) >= 2
-        and re.fullmatch(r"[+-]?\d+", remaining[-2]) is not None
-        and re.fullmatch(r"[+-]?\d+", remaining[-1]) is not None
-    )
-    if len(remaining) >= 4 and final_pair_is_integer:
-        offset_x = int(remaining[-2])
-        offset_y = int(remaining[-1])
-        remaining = remaining[:-2]
-    elif len(remaining) == 3 and final_pair_is_integer:
-        first = float(remaining[0])
-        if 0.0 <= first <= 1.0:
-            offset_x = int(remaining[-2])
-            offset_y = int(remaining[-1])
-            remaining = remaining[:1]
-    elif (
-        len(remaining) == 2
-        and click != "left"
-        and final_pair_is_integer
-    ):
-        first = float(remaining[0])
-        if first > 1.0 or first < 0.0:
-            offset_x = int(remaining[0])
-            offset_y = int(remaining[1])
-            remaining = []
-    if remaining:
-        confidence = float(remaining[0])
-    if len(remaining) >= 2:
-        timeout_ms = int(float(remaining[1]))
-    return confidence, timeout_ms, offset_x, offset_y
+_IMAGE_NUMBER_RE = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)")
+_IMAGE_INT_RE = re.compile(r"[+-]?\d+")
 
 
 def image_token_parts(
     token: str,
 ) -> tuple[str, float | None, int | None, str, int, int, bool]:
-    """image:/waitimage: を分解する。
+    """image:/waitimage: の内部トークンを分解する。
 
+    内部トークンは _build_image_token だけが作る正規形なので、推測はしない:
+    数値は「一致度, タイムアウト」の順、位置ずらしは必ず offset:x:y。
     戻り値: (ID, 一致度, タイムアウトms, クリック, ox, oy, 不一致スキップ)
     """
     if token.startswith(WAIT_IMAGE_PREFIX):
@@ -718,40 +826,23 @@ def image_token_parts(
     offset_x = 0
     offset_y = 0
     skip_on_miss = False
-    numeric: list[str] = []
+    numbers: list[str] = []
     index = 1
     while index < len(parts):
         part = parts[index]
-        if not part:
-            index += 1
-            continue
         if part in IMAGE_MISS_MODES:
             skip_on_miss = True
-            index += 1
-            continue
-        if part in IMAGE_CLICK_MODES:
+        elif part in IMAGE_CLICK_MODES:
             click = part
-            index += 1
-            continue
-        if (
-            part == "offset"
-            and index + 2 < len(parts)
-            and re.fullmatch(r"[+-]?\d+", parts[index + 1])
-            and re.fullmatch(r"[+-]?\d+", parts[index + 2])
-        ):
+        elif part == "offset" and index + 2 < len(parts):
             offset_x = int(parts[index + 1])
             offset_y = int(parts[index + 2])
-            index += 3
-            continue
-        if re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)", part):
-            numeric.append(part)
+            index += 2
+        elif _IMAGE_NUMBER_RE.fullmatch(part):
+            numbers.append(part)
         index += 1
-    confidence, timeout_ms, legacy_x, legacy_y = _image_numeric_parts(
-        numeric,
-        click=click,
-    )
-    if not offset_x and not offset_y:
-        offset_x, offset_y = legacy_x, legacy_y
+    confidence = float(numbers[0]) if numbers else None
+    timeout_ms = int(float(numbers[1])) if len(numbers) >= 2 else None
     return (
         template_id,
         confidence,
@@ -768,95 +859,231 @@ def image_token_skip_on_miss(token: str) -> bool:
     return image_token_parts(token)[6]
 
 
+_IMAGE_WORDS = frozenset(IMAGE_CLICK_MODES | IMAGE_MISS_MODES | {"offset"})
+IMAGE_SYNTAX_HINT = (
+    "書き方: [Image:ID,ラベル,一致度,タイムアウト(ms),クリック,offset,x,y,skip]"
+    "（ID 以外は省略可。クリックは left / right / double）"
+)
+
+
+def _looks_like_image_param(text: str) -> bool:
+    """画像コマンドの指定（数値・予約語）として読まれる文字列か。"""
+    stripped = text.strip()
+    return bool(_IMAGE_NUMBER_RE.fullmatch(stripped)) or (
+        stripped.casefold() in _IMAGE_WORDS
+    )
+
+
+def _image_label_field(label: str) -> str:
+    """正規化で書き出すラベル欄。指定と区別できないラベルは引用符で囲む。"""
+    text = _sanitize_display_label(label).replace('"', "").strip()
+    if not text:
+        return ""
+    if _looks_like_image_param(text) or _is_near_image_word(text):
+        return f'"{text}"'
+    return text
+
+
+def _is_near_image_word(text: str) -> bool:
+    """予約語（right / skip …）に近い語か（書き間違いと区別できない）。"""
+    import difflib
+
+    return bool(
+        difflib.get_close_matches(
+            text.casefold(),
+            sorted(_IMAGE_WORDS),
+            n=1,
+            cutoff=0.75,
+        ),
+    )
+
+
+def _image_word_typo(template_id: str, field: str) -> str | None:
+    """ラベル欄の語が、予約語（right / skip …）の書き間違いらしいときの説明。
+
+    ラベルは表示用で読み捨てるため、"rigth" を黙ってラベル扱いすると
+    右クリックのつもりが左クリックになる。登録済みのラベルと同じなら問題ない。
+    """
+    import difflib
+
+    registered = lookup_image_label(template_id)
+    if registered and _sanitize_display_label(registered).replace('"', "") == field:
+        return None
+    if not _is_near_image_word(field):
+        return None
+    close = difflib.get_close_matches(
+        field.casefold(),
+        sorted(_IMAGE_WORDS),
+        n=1,
+        cutoff=0.75,
+    )
+    return (
+        f"「{field}」は {close[0]} の書き間違いではありませんか。"
+        f'ラベルとして書くなら "{field}" と引用符で囲んでください。'
+    )
+
+
+def _is_valid_confidence(text: str) -> bool:
+    try:
+        value = float(text)
+    except ValueError:
+        return False
+    return 0.0 < value <= 1.0
+
+
+def _analyze_image_bracket(
+    inner: str,
+    *,
+    wait_only: bool,
+) -> tuple[str | None, str | None]:
+    """[Image:…] / [WaitImage:…] を解析する。(内部トークン, エラー説明)。
+
+    Image でなければ (None, None)。推測で読み替えない（Q-13）:
+    - 一致度は 0 より大きく 1 以下、タイムアウトは 0 以上の整数（ms）
+    - 位置ずらしは offset,x,y。知らない語・重複したクリック種別はエラー
+    - ラベルは ID の直後に 1 つだけ（指定と同じ字面なら "…" で囲む）
+    旧形式は、意味が一通りに決まる 2 つだけ受け付ける:
+    - [Image:ID,right,10,5]（クリック種別のあとに整数 2 つ）→ offset,10,5
+    - [Image:ID,0.9,3000,10,5]（数値 4 つ）→ 0.9,3000,offset,10,5
+    """
+    prefix = "WaitImage:" if wait_only else "Image:"
+    match = re.match(
+        rf"^{re.escape(prefix)}(.*)$",
+        inner.strip(),
+        re.IGNORECASE | re.DOTALL,
+    )
+    if not match:
+        return None, None
+    fields = [field.strip() for field in match.group(1).split(",")]
+    if not fields or not fields[0]:
+        return None, f"画像 ID がありません。{IMAGE_SYNTAX_HINT}"
+    if any(not field for field in fields):
+        return None, f"空の欄があります。{IMAGE_SYNTAX_HINT}"
+    template_id = fields[0]
+    if ":" in template_id or _looks_like_image_param(template_id) and not template_id.isdigit():
+        return None, f"画像 ID が不正です: {template_id}"
+    rest = fields[1:]
+    if rest and rest[0].startswith('"') and rest[0].endswith('"') and len(rest[0]) >= 2:
+        rest = rest[1:]  # 引用符付きのラベル（表示用。読み捨てる）
+    elif rest and not _looks_like_image_param(rest[0]):
+        typo = _image_word_typo(template_id, rest[0])
+        if typo:
+            return None, typo
+        rest = rest[1:]  # ラベル（表示用。読み捨てる）
+    numbers: list[str] = []
+    click: str | None = None
+    offset: tuple[int, int] | None = None
+    skip_on_miss = False
+    index = 0
+    while index < len(rest):
+        field = rest[index]
+        lowered = field.casefold()
+        if lowered in IMAGE_CLICK_MODES:
+            if click is not None and click != lowered:
+                return None, f"クリックの種類が 2 つあります（{click} と {lowered}）。"
+            click = lowered
+        elif lowered in IMAGE_MISS_MODES:
+            skip_on_miss = True
+        elif lowered == "offset":
+            pair = rest[index + 1 : index + 3]
+            if (
+                offset is not None
+                or len(pair) != 2
+                or not all(_IMAGE_INT_RE.fullmatch(item) for item in pair)
+            ):
+                return None, "offset のあとには x,y を整数で書いてください（例: offset,10,-5）。"
+            offset = (int(pair[0]), int(pair[1]))
+            index += 2
+        elif _IMAGE_NUMBER_RE.fullmatch(field):
+            numbers.append(field)
+        else:
+            return None, f"画像コマンドの指定として読めません: {field}。{IMAGE_SYNTAX_HINT}"
+        index += 1
+    if offset is None:
+        if len(numbers) == 4 and all(_IMAGE_INT_RE.fullmatch(n) for n in numbers[2:]):
+            offset = (int(numbers[2]), int(numbers[3]))
+            numbers = numbers[:2]
+        elif (
+            len(numbers) == 2
+            and click in ("right", "double")
+            and all(_IMAGE_INT_RE.fullmatch(n) for n in numbers)
+            and not _is_valid_confidence(numbers[0])
+        ):
+            offset = (int(numbers[0]), int(numbers[1]))
+            numbers = []
+    if len(numbers) > 2:
+        return None, (
+            "数値が多すぎます。数値は「一致度, タイムアウト(ms)」の順に 2 つまでです。"
+            "位置をずらすときは offset,x,y と書いてください。"
+        )
+    confidence = ""
+    timeout_ms = ""
+    if numbers:
+        if not _is_valid_confidence(numbers[0]):
+            return None, (
+                f"一致度は 0 より大きく 1 以下で書いてください: {numbers[0]}"
+                "（位置をずらすときは offset,x,y）。"
+            )
+        confidence = str(float(numbers[0]))
+    if len(numbers) == 2:
+        if not re.fullmatch(r"\d+", numbers[1]):
+            return None, f"タイムアウトは 0 以上の整数（ミリ秒）で書いてください: {numbers[1]}"
+        timeout_ms = str(int(numbers[1]))
+    if wait_only:
+        # WaitImage はクリックしないので、クリック種別・位置ずらしは意味を持たない。
+        click = None
+        offset = None
+    return (
+        _build_image_token(
+            template_id,
+            confidence,
+            timeout_ms,
+            click=click or "left",
+            offset_x=offset[0] if offset else 0,
+            offset_y=offset[1] if offset else 0,
+            skip_on_miss=skip_on_miss,
+            wait_only=wait_only,
+        ),
+        None,
+    )
+
+
 def _parse_image_like_bracket(
     inner: str,
     *,
     wait_only: bool,
 ) -> str | None:
-    prefix = "WaitImage:" if wait_only else "Image:"
-    match = re.match(
-        rf"^{re.escape(prefix)}(.+)$",
-        inner.strip(),
-        re.IGNORECASE,
-    )
-    if not match:
-        return None
-    parts = [part.strip() for part in match.group(1).split(",") if part.strip()]
-    if not parts:
-        return None
-    template_id = parts[0]
-    confidence = ""
-    timeout_ms = ""
-    click = "left"
-    offset_x = 0
-    offset_y = 0
-    skip_on_miss = False
-    numeric: list[str] = []
-    index = 1
-    while index < len(parts):
-        part = parts[index]
-        lowered = part.casefold()
-        if lowered in IMAGE_MISS_MODES:
-            skip_on_miss = True
-            index += 1
-            continue
-        if lowered in IMAGE_CLICK_MODES:
-            click = lowered
-            index += 1
-            continue
-        if lowered == "offset" and index + 2 < len(parts):
-            offset_x = int(parts[index + 1])
-            offset_y = int(parts[index + 2])
-            index += 3
-            continue
-        if re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)", part):
-            numeric.append(part)
-        index += 1
-    parsed_confidence, parsed_timeout, legacy_x, legacy_y = (
-        _image_numeric_parts(numeric, click=click)
-    )
-    if parsed_confidence is not None:
-        confidence = str(parsed_confidence)
-    if parsed_timeout is not None:
-        timeout_ms = str(parsed_timeout)
-    if not offset_x and not offset_y:
-        offset_x, offset_y = legacy_x, legacy_y
-    return _build_image_token(
-        template_id,
-        confidence,
-        timeout_ms,
-        click=click,
-        offset_x=offset_x,
-        offset_y=offset_y,
-        skip_on_miss=skip_on_miss,
-        wait_only=wait_only,
-    )
+    token, _error = _analyze_image_bracket(inner, wait_only=wait_only)
+    return token
+
+
+def _image_bracket_error(inner: str) -> str | None:
+    """画像コマンドとして読めないときの説明。画像コマンドでなければ None。"""
+    for wait_only in (True, False):
+        token, error = _analyze_image_bracket(inner, wait_only=wait_only)
+        if token is not None:
+            return None
+        if error is not None:
+            return error
+    return None
 
 
 def _parse_wait_image_bracket_inner(inner: str) -> str | None:
     return _parse_image_like_bracket(inner, wait_only=True)
 
 
-CLIPBOARD_UPDATE_HOTKEYS = frozenset({"ctrl+c", "ctrl+x"})
-
-
-def _clipboard_hotkey_spec(token: str) -> str | None:
-    """ホットキー / hold トークンから修飾+キー spec を返す。"""
-    if is_hotkey_token(token) or is_hold_token(token):
-        return hotkey_token_spec(token).casefold()
-    return None
-
-
 def is_clipboard_update_hotkey(token: str) -> bool:
     """評価値をクリップボードから取るトークンか。
 
-    対象は paste の [Table:] / [Data:] と [Ctrl+C] / [Ctrl+X]。
+    対象は paste の [Table:] / [Data:] と、Ctrl を押したまま最後に
+    C / X を押すキー組み合わせ（[Ctrl+C] / [Ctrl+X] / [Ctrl+C*2] 等）。
     [Now] と [CurrentSheet] は送信しても評価値にはしない。
     """
     if is_data_token(token) and data_token_mode(token) == "paste":
         return True
-    spec = _clipboard_hotkey_spec(token)
-    return spec in CLIPBOARD_UPDATE_HOTKEYS
+    if is_chord_token(token):
+        return parse_chord_token(token).updates_clipboard
+    return False
 
 
 def _escape_quoted_content(content: str) -> str:
@@ -890,15 +1117,12 @@ def _parse_quoted_string_inner(inner: str) -> str | None:
     return None
 
 
-def _order_modifiers(modifiers: list[str]) -> list[str]:
-    return [name for name in MODIFIER_ORDER if name in modifiers]
-
-
 def _parse_delay_token(inner: str) -> str | None:
     match = re.fullmatch(r"(\d+)(?:\(ms\))?", inner, re.IGNORECASE)
     if not match:
         return None
-    return f"{DELAY_PREFIX}{match.group(1)}"
+    # 全角数字（[５００]）も受け付け、内部では半角の整数にそろえる。
+    return f"{DELAY_PREFIX}{int(match.group(1))}"
 
 
 def _read_f_key(text: str, start: int) -> tuple[str, int] | None:
@@ -921,6 +1145,8 @@ def _read_key_name(
     if f_key is not None:
         return f_key
     for alias, token in KEY_ALIASES:
+        if allow_abbrev and alias in BRACKET_ONLY_KEY_ALIASES:
+            continue
         end = start + len(alias)
         if text[start:end].casefold() == alias:
             return token, len(alias)
@@ -934,7 +1160,8 @@ def _read_key_name(
             return abbrev, 1
     if allow_letter:
         char = text[start]
-        if len(char) == 1 and char.isalnum():
+        # キーとして押せるのは半角英数だけ（Q-06）。全角・かな・漢字は ["…"] で送る。
+        if char.isascii() and char.isalnum():
             return char.casefold(), 1
     return None
 
@@ -1013,19 +1240,6 @@ def _parse_key_with_repeat(
     return key, repeat, consumed
 
 
-def _build_hotkey_token(
-    modifiers: list[str],
-    key: str,
-    *,
-    repeat: int = 1,
-) -> str:
-    ordered = _order_modifiers(modifiers)
-    if repeat > 1:
-        return _build_hold_token(ordered, [key] * repeat)
-    spec = "+".join(ordered + [key])
-    return f"{HOTKEY_PREFIX}{spec}"
-
-
 def _build_key_token(key: str, *, repeat: int = 1) -> str:
     """単独キー token。*1 は省略する。"""
     if repeat <= 1:
@@ -1037,7 +1251,7 @@ def _split_plain_key_token(token: str) -> tuple[str, int]:
     """単独キー token と *N を分解する。対象外は repeat=1。"""
     if not token or ":" in token or "|" in token:
         return token, 1
-    return _split_hotkey_spec(token)
+    return split_repeat_suffix(token)
 
 
 def key_token_base(token: str) -> str:
@@ -1054,13 +1268,6 @@ def key_token_repeat(token: str) -> int:
             f"繰り返し回数は 1 から {MAX_COMMAND_REPEAT} にしてください。",
         )
     return max(1, repeat)
-
-
-def _build_hold_token(hold_keys: list[str], action_keys: list[str]) -> str:
-    """hold:ctrl+win|right|right 形式のトークンを組み立てる。"""
-    if not hold_keys or not action_keys:
-        raise ValueError("hold token requires hold keys and action keys")
-    return f"{HOLD_PREFIX}{'+'.join(hold_keys)}|{'|'.join(action_keys)}"
 
 
 def _parse_key_label(label: str) -> str | None:
@@ -1160,7 +1367,7 @@ def _parse_plus_hold_bracket(inner: str) -> str | None:
     hold_keys = keys[:-1]
     action_keys = [keys[-1]] * repeat
     try:
-        return _build_hold_token(hold_keys, action_keys)
+        return chord_token(hold_keys, action_keys)
     except ValueError:
         return None
 
@@ -1189,7 +1396,7 @@ def _parse_paren_hold_bracket(inner: str) -> str | None:
     if not action_keys:
         return None
     try:
-        return _build_hold_token(hold_keys, action_keys)
+        return chord_token(hold_keys, action_keys)
     except ValueError:
         return None
 
@@ -1216,9 +1423,24 @@ def _parse_legacy_arrow_hold_bracket(inner: str) -> str | None:
             return None
         action_keys.append(key)
     try:
-        return _build_hold_token(hold_keys, action_keys)
+        return chord_token(hold_keys, action_keys)
     except ValueError:
         return None
+
+
+def _parse_explicit_key_bracket(inner: str) -> str | None:
+    """[Key:1] / [Key:1*3] / [Key:Tab] を単独キーとして解析する（Q-07）。
+
+    [1] は待機（1ms）なので、数字キーを単独で押すときはこの記法を使う。
+    """
+    match = re.fullmatch(r"Key:\s*(.+?)\s*", inner, re.IGNORECASE)
+    if not match:
+        return None
+    parsed = _parse_key_with_repeat(match.group(1), 0, allow_letter=True)
+    if parsed is None:
+        return None
+    key, repeat, _consumed = parsed
+    return _build_key_token(key, repeat=repeat)
 
 
 def _parse_standalone_modifier(inner: str) -> str | None:
@@ -1287,6 +1509,38 @@ def _split_top_level_commas(text: str) -> list[str] | None:
     return parts
 
 
+_SEND_MODE_SUFFIX_RE = re.compile(
+    r"^(?P<head>.*),\s*(?P<mode>paste|type|key)"
+    r"(?:\s*,\s*each\s*=\s*(?P<each>[^,]*?))?\s*$",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _parse_generated_text_with_mode(inner: str) -> str | None:
+    """["文字列",key] / [Now:書式,paste] / [CurrentSheet,key] を解析する。
+
+    送信モードはトップレベルの値コマンドにだけ付けられる（入れ子のシート欄には付けない）。
+    """
+    match = _SEND_MODE_SUFFIX_RE.match(inner.strip())
+    if not match:
+        return None
+    head = match.group("head").strip()
+    base = (
+        _parse_quoted_string_inner(head)
+        or _parse_now_bracket_inner(head)
+        or _parse_current_sheet_bracket_inner(head)
+    )
+    if base is None:
+        return None
+    mode = match.group("mode").casefold()
+    each = None
+    if match.group("each") is not None:
+        each = _each_key_name(match.group("each").strip())
+        if each is None or mode not in EACH_MODES:
+            return None
+    return wrap_send_mode(base, mode, each=each)
+
+
 def _parse_bracket_inner(inner: str) -> str | None:
     delay = _parse_delay_token(inner)
     if delay is not None:
@@ -1294,6 +1548,9 @@ def _parse_bracket_inner(inner: str) -> str | None:
     quoted = _parse_quoted_string_inner(inner)
     if quoted is not None:
         return quoted
+    with_mode = _parse_generated_text_with_mode(inner)
+    if with_mode is not None:
+        return with_mode
     now_token = _parse_now_bracket_inner(inner)
     if now_token is not None:
         return now_token
@@ -1339,6 +1596,9 @@ def _parse_bracket_inner(inner: str) -> str | None:
     standalone = _parse_standalone_modifier(stripped)
     if standalone is not None:
         return standalone
+    explicit_key = _parse_explicit_key_bracket(stripped)
+    if explicit_key is not None:
+        return explicit_key
     if "+" in stripped:
         plus_hold = _parse_plus_hold_bracket(stripped)
         if plus_hold is not None:
@@ -1355,7 +1615,7 @@ def _parse_bracket_inner(inner: str) -> str | None:
             return None
         key, repeat, _ = key_repeat
         if modifiers:
-            return _build_hotkey_token(modifiers, key, repeat=repeat)
+            return repeated_chord_token(modifiers, key, repeat=repeat)
         return _build_key_token(key, repeat=repeat)
     return None
 
@@ -1445,7 +1705,7 @@ def _try_parse_caret_plus_hold(
     if not action_keys:
         return None, 0
     try:
-        token = _build_hold_token(modifiers, action_keys)
+        token = chord_token(modifiers, action_keys)
     except ValueError:
         return None, 0
     return token, mod_len + 1 + action_len
@@ -1479,7 +1739,7 @@ def _try_parse_caret_paren_hold(
     if not action_keys:
         return None, 0
     try:
-        token = _build_hold_token(hold_keys, action_keys)
+        token = chord_token(hold_keys, action_keys)
     except ValueError:
         return None, 0
     return token, (close - start + 1) + 1 + action_len
@@ -1513,7 +1773,7 @@ def _parse_caret_stream(text: str) -> list[str]:
                 return []
             key, repeat, key_len = parsed
             tokens.append(
-                _build_hotkey_token(modifiers, key, repeat=repeat),
+                repeated_chord_token(modifiers, key, repeat=repeat),
             )
             index += consumed + key_len
             continue
@@ -1543,41 +1803,21 @@ def _key_display_label(key: str) -> str:
     return key
 
 
-def _format_hold_token(token: str) -> str:
-    hold = hold_token_hold_spec(token)
-    actions = hold_token_action_keys(token)
-    hold_labels = [
-        _key_display_label(part) for part in hold.split("+") if part
-    ]
-    if not actions:
-        return f"[{'+'.join(hold_labels)}]"
-    if all(key == actions[0] for key in actions):
-        action_label = _key_display_label(actions[0])
-        labels = hold_labels + [action_label]
-        if len(actions) > 1:
-            labels[-1] = f"{action_label}*{len(actions)}"
-        return f"[{'+'.join(labels)}]"
-    action_labels = [_key_display_label(key) for key in actions]
-    return f"[{'+'.join(hold_labels + action_labels)}]"
+def _format_chord_token(token: str) -> str:
+    """キー組み合わせの正式表記。
 
-
-def _format_hotkey_token(token: str) -> str:
-    full_spec = token[len(HOTKEY_PREFIX) :]
-    spec, repeat = _split_hotkey_spec(full_spec)
-    if repeat > 1:
-        parts = [part for part in spec.split("+") if part]
-        if len(parts) >= 2:
-            return _format_hold_token(
-                _build_hold_token(parts[:-1], [parts[-1]] * repeat),
-            )
-    parts = spec.split("+")
-    labels = [
-        MODIFIER_LABELS.get(part, part.capitalize())
-        for part in parts[:-1]
-    ]
-    labels.append(_key_display_label(parts[-1]))
-    body = "+".join(labels)
-    return f"[{body}]"
+    同じキーの繰り返しは [Alt+Tab*3]。異なるキーを順に押すときは、
+    押下キーとアクションの境目が読めるよう [(Alt)+Tab+Left] と書く。
+    """
+    chord = parse_chord_token(token)
+    hold_labels = [_key_display_label(key) for key in chord.hold]
+    if chord.is_uniform:
+        action_label = _key_display_label(chord.actions[0])
+        if chord.repeat > 1:
+            action_label = f"{action_label}*{chord.repeat}"
+        return f"[{'+'.join(hold_labels + [action_label])}]"
+    action_labels = [_key_display_label(key) for key in chord.actions]
+    return f"[({'+'.join(hold_labels)})+{'+'.join(action_labels)}]"
 
 
 def _format_text_token(token: str) -> str:
@@ -1609,15 +1849,15 @@ def _format_sheet_field(sheet: str) -> str:
     return sheet
 
 
-def _format_data_qualifiers(kind: str, mode: str) -> str:
-    """値型・送信モードの表示接尾辞。"""
+def _format_data_qualifiers(kind: str, mode: str, each: str | None = None) -> str:
+    """値型・送信モード・each の表示接尾辞。"""
     parts: list[str] = []
     if kind in DATA_VALUE_KINDS:
         parts.append(kind)
-    if mode == "type":
-        parts.append("type")
-    elif mode == "append":
-        parts.append("append")
+    if mode in ("type", "append", SEND_MODE_KEY):
+        parts.append(mode)
+    if each is not None:
+        parts.append(f"each={_each_label(each)}")
     if not parts:
         return ""
     return "," + ",".join(parts)
@@ -1626,13 +1866,13 @@ def _format_data_qualifiers(kind: str, mode: str) -> str:
 def _format_data_token(token: str) -> str:
     if is_data_cell_token(token):
         sheet, address, mode, kind = data_cell_parts_ex(token)
-        suffix = _format_data_qualifiers(kind, mode)
+        suffix = _format_data_qualifiers(kind, mode, data_token_each(token))
         sheet_disp = _format_sheet_field(sheet)
         return f"[Data:{sheet_disp},{address}{suffix}]"
     data_id = data_token_index(token)
     mode = data_token_mode(token)
     kind = data_token_value_kind(token)
-    suffix = _format_data_qualifiers(kind, mode)
+    suffix = _format_data_qualifiers(kind, mode, data_token_each(token))
     name = lookup_data_name(data_id)
     if name:
         return (
@@ -1681,8 +1921,9 @@ def _format_image_token(token: str) -> str:
     ) = image_token_parts(token)
     parts: list[str] = [template_id]
     label = lookup_image_label(template_id)
-    if label:
-        parts.append(_sanitize_display_label(label))
+    label_field = _image_label_field(label) if label else ""
+    if label_field:
+        parts.append(label_field)
     if confidence is not None:
         parts.append(str(confidence))
     if timeout_ms is not None:
@@ -1697,6 +1938,11 @@ def _format_image_token(token: str) -> str:
 
 
 def _format_token(token: str) -> str:
+    inner, mode, each = _split_send_prefix(token)
+    if mode is not None:
+        body = _format_token(inner)
+        each_part = f",each={_each_label(each)}" if each is not None else ""
+        return f"{body[:-1]},{mode}{each_part}]"
     if is_delay_token(token):
         return f"[{delay_token_ms(token)}]"
     if is_text_token(token):
@@ -1721,12 +1967,13 @@ def _format_token(token: str) -> str:
         return f"[Repeat:{repeat_token_count(token)}]"
     if is_repeat_end_token(token):
         return "[EndRepeat]"
-    if is_hold_token(token):
-        return _format_hold_token(token)
-    if is_hotkey_token(token):
-        return _format_hotkey_token(token)
+    if is_chord_token(token):
+        return _format_chord_token(token)
     base, repeat = _split_plain_key_token(token)
     label = _key_display_label(base)
+    if base.isdigit():
+        # [1] は待機と読まれるので、数字キーは [Key:1] と書き出す。
+        label = f"Key:{label}"
     if repeat > 1:
         return f"[{label}*{repeat}]"
     return f"[{label}]"
@@ -1869,10 +2116,26 @@ def _sheet_field_error(sheet_raw: str) -> str | None:
     inner = text
     if text.startswith("[") and text.endswith("]"):
         inner = text[1:-1].strip()
+    mode_match = _SEND_MODE_SUFFIX_RE.match(inner)
+    if mode_match and (
+        re.fullmatch(r"Now(?::.*)?", mode_match.group("head").strip(), re.I)
+        or mode_match.group("head").strip().casefold() == "currentsheet"
+    ):
+        return NESTED_SEND_MODE_FORBIDDEN
     match = re.fullmatch(r"Now(?::(.*))?", inner, re.IGNORECASE)
     if match:
         fmt = match.group(1)
-        shown = "" if fmt is None else fmt.strip()
+        if fmt is None:
+            return (
+                "シート欄の [Now] には書式を付けてください"
+                "（例: [Now:00] は日の 2 桁、[Now:MMdd]）。"
+                "書式なしの [Now] は yyyy/MM/dd HH:mm で、シート名に使えない文字を含むためです。"
+            )
+        shown = fmt.strip()
+        if is_valid_now_format(shown):
+            sheet_error = now_sheet_format_error(shown)
+            if sheet_error:
+                return sheet_error
         return invalid_now_format_message(shown)
     if "[" in text or "]" in text:
         return NESTED_SHEET_UNSUPPORTED
@@ -1932,6 +2195,41 @@ def _now_bracket_error(inner: str) -> str | None:
     return invalid_now_format_message(match.group(1).strip())
 
 
+def _each_bracket_error(inner: str) -> str | None:
+    """each= の書き方が正しくないときの説明。each を含まなければ None。"""
+    match = re.search(r",\s*each\s*=\s*([^,\]]*)\s*$", inner, re.IGNORECASE)
+    if not match:
+        return None
+    name = match.group(1).strip()
+    if _each_key_name(name) is None:
+        return (
+            f"each= のあとにはキー名を 1 つ書いてください: {name or '（空）'}"
+            "（例: each=Tab、each=Right）。"
+        )
+    return (
+        "each= は送信モード type / key のすぐあとに書きます"
+        "（例: [Table:1,key,each=Tab]、[\"123456\",type,each=Right]）。"
+        "貼り付け（paste）には使えません。"
+    )
+
+
+def _key_bracket_error(inner: str) -> str | None:
+    """キーとして押せない文字を含むときの説明。対象外は None。"""
+    stripped = inner.strip()
+    if stripped.startswith('"') or all(char.isascii() for char in stripped):
+        return None
+    if "+" in stripped or "*" in stripped:
+        return (
+            f"[{stripped}] はキーとして押せません。"
+            "キーにできるのは半角英数とキー名（Tab, Enter など）です。"
+        )
+    text = re.sub(r"^Key:\s*", "", stripped, flags=re.IGNORECASE)
+    return (
+        f"[{stripped}] はキーとして押せません（キーにできるのは半角英数とキー名）。"
+        f'文字を入力するなら ["{text}"] と書いてください。'
+    )
+
+
 def _locate_bracket_error(text: str) -> tuple[int, str]:
     spans = _iter_top_level_brackets(text)
     if spans is None:
@@ -1949,7 +2247,13 @@ def _locate_bracket_error(text: str) -> tuple[int, str]:
             _parse_table_bracket_tokens(inner) is None
             and _parse_bracket_inner(inner) is None
         ):
-            detail = _data_bracket_error(inner) or _now_bracket_error(inner)
+            detail = (
+                _data_bracket_error(inner)
+                or _now_bracket_error(inner)
+                or _image_bracket_error(inner)
+                or _each_bracket_error(inner)
+                or _key_bracket_error(inner)
+            )
             if detail:
                 return start, detail
             return start, f"不明なコマンド: [{inner}]"

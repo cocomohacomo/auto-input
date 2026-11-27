@@ -149,7 +149,10 @@ class ExecutionContext:
     image_match_full_desktop: bool = False
     last_image_template_id: str | None = None
     on_empty_data: str = "skip"
-    pause_on_focus_loss: bool = False
+    stop_on_user_input: bool = False
+    flow_interval_ms: int = 0
+    # 自アプリ（Auto-Input）のウィンドウ。前面になったら入力を止める。
+    self_hwnd: int = 0
     hardware_key_step_delay_ms: int = 50
     clipboard_sync_timeout_ms: int = 400
 

@@ -668,6 +668,61 @@ def is_valid_target(hwnd: int, *, self_hwnd: int) -> bool:
     return bool(user32.IsWindow(hwnd))
 
 
+def is_own_process_window(hwnd: int) -> bool:
+    """Auto-Input 自身のプロセスのウィンドウか（メイン・設定・パレット等すべて）。"""
+    import os
+
+    if not hwnd:
+        return False
+    pid = wintypes.DWORD(0)
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return int(pid.value) == os.getpid()
+
+
+GA_ROOT = 2
+
+
+def own_process_window_rects() -> list[tuple[int, int, int, int]]:
+    """画面に表示中の、Auto-Input 自身のトップレベルウィンドウの矩形。
+
+    「最前面固定」で入力先に重なっていることがあるため、画像マッチで
+    自分の画面を拾ったり、自分の画面をクリックしたりしないよう使う。
+    """
+    rects: list[tuple[int, int, int, int]] = []
+
+    def callback(hwnd, _lparam):
+        if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
+            return True
+        if not is_own_process_window(int(hwnd)):
+            return True
+        left, top, right, bottom = _get_rect(int(hwnd))
+        if right > left and bottom > top:
+            rects.append((left, top, right, bottom))
+        return True
+
+    user32.EnumWindows(EnumWindowsProc(callback), 0)
+    return rects
+
+
+def is_own_process_window_at(x: int, y: int) -> bool:
+    """画面上の点 (x, y) に Auto-Input 自身のウィンドウがあるか。"""
+    hwnd = user32.WindowFromPoint(POINT(int(x), int(y)))
+    if not hwnd:
+        return False
+    root = user32.GetAncestor(hwnd, GA_ROOT) or hwnd
+    return is_own_process_window(int(root))
+
+
+def window_title(hwnd: int) -> str:
+    """ウィンドウのタイトル。取れなければ空文字。"""
+    if not hwnd:
+        return ""
+    try:
+        return _get_window_text(int(hwnd))
+    except Exception:
+        return ""
+
+
 def get_foreground_hwnd() -> int:
     """前面ウィンドウの HWND。"""
     return int(user32.GetForegroundWindow())

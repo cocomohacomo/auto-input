@@ -670,9 +670,10 @@ class AutoInputApp:
             scenario_name=state.scenario_name,
             log_level=state.log_level,
             on_empty_data=state.on_empty_data,
-            pause_on_focus_loss=state.pause_on_focus_loss,
+            stop_on_user_input=state.stop_on_user_input,
             notify_on_finish=state.notify_on_finish,
             hardware_key_step_delay_ms=state.hardware_key_step_delay_ms,
+            flow_interval_ms=state.flow_interval_ms,
         )
 
     def _open_settings(self) -> None:

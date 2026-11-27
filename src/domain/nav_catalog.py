@@ -7,11 +7,10 @@ from dataclasses import dataclass
 from src.domain.nav_parse import (
     ABBREV_TO_TOKEN,
     DISPLAY_LABELS,
-    _format_hold_token,
     _format_token,
-    _build_hold_token,
-    _build_hotkey_token,
-    _split_hotkey_spec,
+    chord_token,
+    repeated_chord_token,
+    split_repeat_suffix,
 )
 
 
@@ -108,8 +107,8 @@ def _win_modifier_suggestions() -> list[NavCommandSuggestion]:
         ),
     )
     for hold_mods, actions, caret, tip in hold_examples:
-        token_internal = _build_hold_token(hold_mods, actions)
-        formatted = _format_hold_token(token_internal)
+        token_internal = chord_token(hold_mods, actions)
+        formatted = _format_token(token_internal)
         items.append(
             NavCommandSuggestion(
                 token=formatted,
@@ -124,9 +123,9 @@ def _win_modifier_suggestions() -> list[NavCommandSuggestion]:
         ("ctrl+win+right", "^#+Right", "仮想デスクトップを右へ"),
     )
     for spec, caret, tip in hotkey_specs:
-        base, repeat = _split_hotkey_spec(spec)
+        base, repeat = split_repeat_suffix(spec)
         parts = base.split("+")
-        token_internal = _build_hotkey_token(
+        token_internal = repeated_chord_token(
             parts[:-1],
             parts[-1],
             repeat=repeat,
@@ -163,9 +162,9 @@ def _hotkey_suggestions() -> list[NavCommandSuggestion]:
         ("ctrl+a", "^a", "全選択"),
     ]
     for spec, caret, tip in specs:
-        base, repeat = _split_hotkey_spec(spec)
+        base, repeat = split_repeat_suffix(spec)
         parts = base.split("+")
-        token_internal = _build_hotkey_token(
+        token_internal = repeated_chord_token(
             parts[:-1],
             parts[-1],
             repeat=repeat,
@@ -181,7 +180,7 @@ def _hotkey_suggestions() -> list[NavCommandSuggestion]:
             )
         )
     for number in range(1, 13):
-        token_internal = _build_hotkey_token(["ctrl"], f"f{number}")
+        token_internal = chord_token(["ctrl"], [f"f{number}"])
         formatted = _format_token(token_internal)
         items.append(
             NavCommandSuggestion(
@@ -225,6 +224,24 @@ def _text_suggestions() -> list[NavCommandSuggestion]:
             tip="引用符内の文字列をキー入力として送信",
             category="文字列",
             keywords='"" text 文字列 テキスト',
+        ),
+        NavCommandSuggestion(
+            token='["",key]',
+            tip="文字列を実キーで 1 文字ずつ打鍵（1 文字 1 欄のコード入力など）",
+            category="文字列",
+            keywords='"" text key 打鍵 ワンタイム パスコード',
+        ),
+        NavCommandSuggestion(
+            token='["",key,each=Tab]',
+            tip="文字列を 1 文字ずつ打鍵し、文字の間で Tab を押す（欄が自動で移らない入力）",
+            category="文字列",
+            keywords='"" text key each tab 1文字1欄',
+        ),
+        NavCommandSuggestion(
+            token='["",paste]',
+            tip="文字列をクリップボード経由で貼り付け",
+            category="文字列",
+            keywords='"" text paste 貼り付け',
         ),
         NavCommandSuggestion(
             token="[Image:",
@@ -316,10 +333,24 @@ def _data_column_suggestions(column_count: int) -> list[NavCommandSuggestion]:
         )
         items.append(
             NavCommandSuggestion(
-                token=f"[Table:{data_id},append]",
-                tip=f"表の列 {data_id} を Unicode 追記",
+                token=f"[Table:{data_id},key]",
+                tip=(
+                    f"表の列 {data_id} を実キーで 1 文字ずつ打鍵"
+                    "（1 文字 1 欄のコード入力など）"
+                ),
                 category="表",
-                keywords=f"table data append {data_id}",
+                keywords=f"table data key 打鍵 ワンタイム パスコード {data_id}",
+            )
+        )
+        items.append(
+            NavCommandSuggestion(
+                token=f"[Table:{data_id},key,each=Tab]",
+                tip=(
+                    f"表の列 {data_id} を 1 文字ずつ打鍵し、文字の間で Tab を押す"
+                    "（欄が自動で移らない 1 文字 1 欄の入力）"
+                ),
+                category="表",
+                keywords=f"table data key each tab 1文字1欄 パスコード {data_id}",
             )
         )
     return items
@@ -342,14 +373,14 @@ def _data_cell_suggestions(
             keywords="data cell type シート",
         ),
         NavCommandSuggestion(
-            token="[Data:sheet1,A1,append]",
-            tip="指定シートのセルを Unicode 追記",
+            token="[Data:sheet1,A1,key]",
+            tip="指定シートのセルを実キーで 1 文字ずつ打鍵",
             category="データ",
-            keywords="data cell append シート",
+            keywords="data cell key 打鍵 シート",
         ),
         NavCommandSuggestion(
             token="[Now]",
-            tip="現在日時を yyyy/MM/dd HH:mm で貼り付け",
+            tip="現在日時を yyyy/MM/dd HH:mm で入力",
             category="データ",
             keywords="now date 日付 現在 日時 datetime",
         ),
@@ -373,7 +404,7 @@ def _data_cell_suggestions(
         ),
         NavCommandSuggestion(
             token="[CurrentSheet]",
-            tip="右ペインで選択中のシート名を貼り付け",
+            tip="右ペインで選択中のシート名を入力",
             category="データ",
             keywords="currentsheet カレントシート 現在シート",
         ),
@@ -385,13 +416,13 @@ def _data_cell_suggestions(
         ),
         NavCommandSuggestion(
             token="[CurrentRowUp:1]",
-            tip="テーブルのカレント行を 1 行戻す",
+            tip="テーブルのカレント行を 1 行戻す（先頭行を越えるときは実行を終える）",
             category="データ",
             keywords="currentrow up カレント行 行戻す",
         ),
         NavCommandSuggestion(
             token="[CurrentRowDown:1]",
-            tip="テーブルのカレント行を 1 行進める",
+            tip="テーブルのカレント行を 1 行進める（最終行を越えるときは実行を終える）",
             category="データ",
             keywords="currentrow down カレント行 行送り",
         ),
@@ -400,18 +431,6 @@ def _data_cell_suggestions(
             tip="テーブルのカレント行を 1 行目に設定（1 始まり）",
             category="データ",
             keywords="currentrow set カレント行 行指定",
-        ),
-        NavCommandSuggestion(
-            token="[Table:[CurrentRowDown:1]]",
-            tip="カレント行を進める（Table 入れ子記法）",
-            category="データ",
-            keywords="table currentrow 入れ子 カレント行",
-        ),
-        NavCommandSuggestion(
-            token="[Table:[CurrentRowDown:1],1]",
-            tip="カレント行を進めて列 1 を貼り付け",
-            category="データ",
-            keywords="table currentrow 入れ子 列 貼付",
         ),
         NavCommandSuggestion(
             token="[Table:1]",

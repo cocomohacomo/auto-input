@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import threading
+import time
 from ctypes import wintypes
 from typing import Callable
 
@@ -19,6 +20,9 @@ WM_QUIT = 0x0012
 WM_USER = 0x0400
 PM_NOREMOVE = 0
 HOTKEY_ID = 1
+# 停止要求（WM_QUIT）を送り直す間隔と、終了を待つ上限。
+QUIT_RETRY_SEC = 0.1
+STOP_TIMEOUT_SEC = 2.0
 
 
 class MSG(ctypes.Structure):
@@ -69,18 +73,54 @@ class HotkeyListener:
         self._ready.wait(timeout=3.0)
         return self._registered
 
-    def stop(self) -> None:
+    @property
+    def is_abandoned(self) -> bool:
+        """停止を要求したが、監視スレッドが終わらなかったか。"""
+        return self._stop.is_set() and self.is_running
+
+    def _post_quit(self, thread: threading.Thread) -> bool:
+        """監視スレッドへ WM_QUIT を送る。送れたら True。"""
+        ident = thread.ident
+        if ident is None:
+            return False
+        return bool(user32.PostThreadMessageW(ident, WM_QUIT, 0, 0))
+
+    def stop(self, timeout: float = STOP_TIMEOUT_SEC) -> bool:
+        """監視を止める。監視スレッドが終わったら True（Q-19）。
+
+        RegisterHotKey(NULL, …) の登録は、登録したスレッドでしか解除できない。
+        そのため解除は必ず監視スレッド自身が行う（_run の finally）。ここでは
+        WM_QUIT を送って終了を待つだけで、別スレッドから UnregisterHotKey は呼ばない
+        （呼んでも解除されず、登録が残ったスレッドだけが残っていた）。
+
+        - キューの準備前などで WM_QUIT が届かないことがあるので、終わるまで送り直す
+        - 時間内に終わらなければ False。そのスレッドは以後ホットキーに反応しない
+          （_dispatch_hotkey が停止要求を見る）。参照は残し、あとで再び止められる
+        - 監視スレッド自身から呼ばれたら、WM_QUIT を送るだけで待たない
+        """
         self._stop.set()
         thread = self._thread
-        if thread is not None and thread.is_alive():
-            ident = thread.ident
-            if ident is not None:
-                user32.PostThreadMessageW(ident, WM_QUIT, 0, 0)
-            thread.join(timeout=2.0)
-            if thread.is_alive():
-                self._unregister()
+        if thread is None or not thread.is_alive():
+            self._thread = None
+            self._registered = False
+            return True
+        if thread is threading.current_thread():
+            self._post_quit(thread)
+            return True
+        deadline = time.monotonic() + max(0.0, timeout)
+        while thread.is_alive():
+            self._post_quit(thread)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            thread.join(min(QUIT_RETRY_SEC, remaining))
+        if thread.is_alive():
+            write("error", "hotkey.stop_timeout", vk=self._hotkey.vk)
+            debug_log("hotkey.stop_timeout", vk=self._hotkey.vk)
+            return False
         self._thread = None
         self._registered = False
+        return True
 
     def _ensure_message_queue(self) -> None:
         """GetMessage より前に、このスレッドのメッセージキューを作る。
@@ -162,6 +202,10 @@ class HotkeyListener:
     def _dispatch_hotkey(self) -> None:
         """コールバックの例外で監視ループを止めない。"""
         try:
+            if self._stop.is_set():
+                # 停止を要求したあとに届いたホットキーでは実行しない
+                # （終わりきらない古い監視と新しい監視の二重起動を防ぐ）。
+                return
             if not self._is_enabled():
                 return
             self._on_hotkey()

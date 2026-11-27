@@ -66,6 +66,8 @@ class TestInputEngine(unittest.TestCase):
             clear_clipboard_per_flow=True,
         )
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(steps, WindowTarget(1, "Test"), 10, context)
         engine._thread.join(timeout=2)
         mock_clipboard.set_text.assert_called_once_with("Alice")
@@ -97,6 +99,8 @@ class TestInputEngine(unittest.TestCase):
             clear_clipboard_per_flow=True,
         )
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(steps, WindowTarget(1, "Test"), 10, context)
         engine._thread.join(timeout=2)
         mock_clipboard.set_text.assert_not_called()
@@ -123,6 +127,8 @@ class TestInputEngine(unittest.TestCase):
             InputStep(order=2, tokens=parse_nav_line("[CurrentSheet]")),
         ]
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(
             steps,
             WindowTarget(1, "Test"),
@@ -251,6 +257,8 @@ class TestInputEngine(unittest.TestCase):
             clear_clipboard_per_flow=True,
         )
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(steps, WindowTarget(1, "Test"), 10, context)
         engine._thread.join(timeout=2)
         mock_clipboard.set_text.assert_called_once_with("帳票値")
@@ -298,6 +306,8 @@ class TestInputEngine(unittest.TestCase):
             current_row_index=0,
         )
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(steps, WindowTarget(1, "Test"), 10, context)
         engine._thread.join(timeout=2)
         mock_clipboard.set_text.assert_called_once_with("Tokyo")
@@ -328,6 +338,8 @@ class TestInputEngine(unittest.TestCase):
             clear_clipboard_per_flow=False,
         )
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(steps, WindowTarget(1, "Test"), 0, context)
         engine._thread.join(timeout=2)
         mock_clipboard.clear.assert_not_called()
@@ -362,6 +374,8 @@ class TestInputEngine(unittest.TestCase):
             image_match_full_desktop=False,
         )
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(steps, target, 0, context)
         engine._thread.join(timeout=2)
         mock_press_image.assert_called_once()
@@ -401,6 +415,8 @@ class TestInputEngine(unittest.TestCase):
             image_match_full_desktop=True,
         )
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(steps, target, 0, context)
         engine._thread.join(timeout=2)
         mock_press_image.assert_called_once()
@@ -431,6 +447,8 @@ class TestInputEngine(unittest.TestCase):
             InputStep(order=1, tokens=["tab", "delay:200", "space"]),
         ]
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(steps, WindowTarget(1, "Test"), 100)
         engine._thread.join(timeout=2)
         self.assertEqual(mock_press.call_count, 2)
@@ -454,6 +472,8 @@ class TestInputEngine(unittest.TestCase):
         tokens = parse_nav_line("[Tab*3]")
         steps = [InputStep(order=1, tokens=tokens)]
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(steps, WindowTarget(1, "Test"), 100)
         engine._thread.join(timeout=2)
         self.assertEqual(mock_press.call_count, 3)
@@ -479,6 +499,8 @@ class TestInputEngine(unittest.TestCase):
         tokens = parse_nav_line("[Alt+Tab*3]")
         steps = [InputStep(order=1, tokens=tokens)]
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(steps, WindowTarget(1, "Test"), 100)
         engine._thread.join(timeout=2)
         self.assertEqual(mock_press.call_count, 1)
@@ -518,12 +540,14 @@ class TestInputEngine(unittest.TestCase):
             current_row_index=0,
         )
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(steps, WindowTarget(1, "Test"), 10, context)
         engine._thread.join(timeout=2)
         mock_clipboard.set_text.assert_not_called()
         mock_hotkey.assert_not_called()
         done.assert_called_once()
-        self.assertIn("中止", done.call_args[0][0])
+        self.assertIn("フロー制御の条件が成立", done.call_args[0][0])
 
     @patch("src.services.input_engine.time.sleep")
     @patch("src.services.input_engine.win_keyboard.hotkey_ctrl_v")
@@ -562,6 +586,8 @@ class TestInputEngine(unittest.TestCase):
             current_row_index=0,
         )
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(steps, WindowTarget(1, "Test"), 0, context)
         engine._thread.join(timeout=2)
         mock_clipboard.set_text.assert_not_called()
@@ -588,6 +614,8 @@ class TestInputEngine(unittest.TestCase):
             current_row_index=0,
         )
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(steps, WindowTarget(1, "Test"), 10, context)
         engine._thread.join(timeout=2)
         mock_type_text.assert_called_once_with("Alice")
@@ -608,6 +636,8 @@ class TestInputEngine(unittest.TestCase):
         engine = InputEngine(on_complete=done)
         steps = [InputStep(order=1, tokens=["stop"])]
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(steps, WindowTarget(1, "Test"), 0)
         engine._thread.join(timeout=2)
         done.assert_called_once()
@@ -636,6 +666,8 @@ class TestInputEngine(unittest.TestCase):
         tokens = parse_nav_line("[Ctrl+C],[Tab]")
         steps = [InputStep(order=1, tokens=tokens, flow_control=control)]
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         reads = {"count": 0}
 
         def _clipboard_text() -> str:
@@ -653,7 +685,7 @@ class TestInputEngine(unittest.TestCase):
         engine._thread.join(timeout=2)
 
         done.assert_called_once()
-        self.assertIn("中止", done.call_args[0][0])
+        self.assertIn("フロー制御の条件が成立", done.call_args[0][0])
         mock_execute.assert_called_once_with(
             tokens[0],
             unittest.mock.ANY,
@@ -743,6 +775,8 @@ class TestInputEngineSkip(unittest.TestCase):
             InputStep(order=2, tokens=["tab"]),
         ]
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(
             steps,
             WindowTarget(1, "Test"),
@@ -794,7 +828,7 @@ class TestInputEngineSkip(unittest.TestCase):
             steps=steps,
             pc=1,
         )
-        self.assertEqual(action, "abort")
+        self.assertEqual(action, "end")
         self.assertIsNone(skip_index)
 
     def test_repeat_zero_skips_body(self) -> None:
@@ -880,39 +914,40 @@ class TestInputEngineSkip(unittest.TestCase):
     @patch("src.infra.hardware_keyboard.release_stuck_modifiers")
     @patch("src.services.input_engine.time.sleep")
     @patch("src.services.input_router.execute_token")
-    @patch("src.services.input_engine.win_window.activate")
-    @patch(
-        "src.services.input_engine.win_window.is_foreground",
-        return_value=True,
-    )
-    @patch(
-        "src.services.input_engine.win_window.window_exists",
-        side_effect=[True, False],
-    )
-    def test_closed_target_window_aborts(
+    @patch("src.services.input_engine.win_window")
+    def test_closed_start_window_is_followed_not_error(
         self,
-        _exists: MagicMock,
-        _foreground: MagicMock,
-        _activate: MagicMock,
+        mock_window: MagicMock,
         press: MagicMock,
         _sleep: MagicMock,
         _release: MagicMock,
     ) -> None:
+        """開始時のウィンドウが閉じても、前面に出たウィンドウへ続けて送る（Q-11）。"""
         err = MagicMock()
         done = MagicMock()
-        engine = InputEngine(on_error=err, on_complete=done)
+        notice = MagicMock()
+        engine = InputEngine(on_error=err, on_complete=done, on_notice=notice)
+        mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.window_exists.return_value = False
+        # 1 つ目は開始時のウィンドウ 7、Alt+F4 などで閉じて 2 つ目は 8 が前面
+        mock_window.get_foreground_hwnd.side_effect = [7, 8, 8]
+        mock_window.window_title.return_value = "保存の確認"
         engine.start(
-            [InputStep(order=1, tokens=["tab"])],
+            [InputStep(order=1, tokens=["tab", "enter"])],
             WindowTarget(7, "Test"),
             0,
             ExecutionContext(image_templates={}),
         )
         assert engine._thread is not None
         engine._thread.join(timeout=2)
-        err.assert_called_once()
-        self.assertIn("閉じられました", err.call_args[0][0])
-        done.assert_not_called()
-        press.assert_not_called()
+        err.assert_not_called()
+        done.assert_called_once_with(None)
+        self.assertEqual(
+            [c.args[1].target_hwnd for c in press.call_args_list],
+            [7, 8],
+        )
+        notice.assert_any_call("入力先: 保存の確認")
 
     @patch("src.infra.hardware_keyboard.release_stuck_modifiers")
     @patch("src.services.input_engine.time.sleep")
@@ -928,6 +963,8 @@ class TestInputEngineSkip(unittest.TestCase):
         done = MagicMock()
         engine = InputEngine(on_complete=done)
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         mock_window.window_exists.return_value = False
         engine.start(
             [InputStep(order=1, tokens=["tab"])],
@@ -957,6 +994,8 @@ class TestInputEngineSkip(unittest.TestCase):
             InputStep(order=3, tokens=parse_nav_line("[Skip:1]")),
         ]
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(
             steps,
             WindowTarget(1, "Test"),
@@ -984,6 +1023,8 @@ class TestInputEngineSkip(unittest.TestCase):
             InputStep(order=3, tokens=parse_nav_line("[Skip:1]")),
         ]
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(
             steps,
             WindowTarget(1, "Test"),
@@ -1017,6 +1058,8 @@ class TestInputEngineSkip(unittest.TestCase):
 
         mock_execute.side_effect = _stop_after_many
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(
             steps,
             WindowTarget(1, "Test"),
@@ -1085,12 +1128,14 @@ class TestInputEngineSkip(unittest.TestCase):
             current_row_index=0,
         )
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(steps, WindowTarget(1, "Test"), 0, context)
         engine._thread.join(timeout=2)
         mock_type_text.assert_not_called()
         sent.assert_called_once_with(1, "stop")
         done.assert_called_once()
-        self.assertIn("中止", done.call_args[0][0])
+        self.assertIn("フロー制御の条件が成立", done.call_args[0][0])
 
     @patch("src.services.input_engine.time.sleep")
     @patch("src.services.input_engine.win_keyboard.hotkey_ctrl_v")
@@ -1125,6 +1170,8 @@ class TestInputEngineSkip(unittest.TestCase):
             current_row_index=0,
         )
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(steps, WindowTarget(1, "Test"), 10, context)
         engine._thread.join(timeout=2)
         mock_clipboard.set_text.assert_called_once_with("2023/01/01")
@@ -1158,6 +1205,8 @@ class TestInputEngineSkip(unittest.TestCase):
         engine = InputEngine(on_complete=boom, on_error=errors)
         steps = [InputStep(order=1, tokens=["tab"])]
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(
             steps,
             WindowTarget(1, "Test"),

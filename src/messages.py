@@ -17,8 +17,57 @@ DATA_NOT_LOADED = "データが読み込まれていません。"
 CURRENT_ROW_OUT_OF_RANGE = "カレント行が範囲外です。"
 CURRENT_ROW_NO_DATA = "データ行がありません。"
 CURRENT_ROW_SET_OUT_OF_RANGE = "カレント行の指定が範囲外です。"
+
+
+# --- 実行の終わり方（終了区分）-----------------------------------------
+# 完了: 全フローを最後まで実行した（カレント行を自動で進める対象）
+# 終了: シナリオの指示で途中で終えた（[Stop] / フロー制御の中止 / 行操作が端を越えた）。
+#       予定どおりの終わり方なのでエラーではないが、「完了」とは区別し、行は進めない。
+# 中断: 利用者や安全装置が止めた（FAILSAFE / 停止要求）
+# エラー: 続けられなかった
+
+
+def ended_by_stop_message(flow_order: int) -> str:
+    """[Stop] で終了したときの文。"""
+    return f"終了（フロー{flow_order}: [Stop]）"
+
+
+def ended_by_flow_control_message(flow_order: int) -> str:
+    """フロー制御の「終了」条件が成立したときの文。"""
+    return f"終了（フロー{flow_order}: フロー制御の条件が成立）"
+
+
+def current_row_end_message(flow_order: int, *, forward: bool) -> str:
+    """行操作がデータの端を越えたため、実行を終えたときの文。"""
+    edge = "最終行" if forward else "先頭行"
+    return f"終了（フロー{flow_order}: {edge}を越えたため）"
+
+
+def skip_notice_message(from_flow: int, to_flow: int) -> str:
+    """[Skip] / フロー制御でジャンプしたときの通知（終了ではない）。"""
+    return f"フロー{from_flow}からフロー{to_flow}へスキップ"
 CURRENT_SHEET_NOT_SELECTED = "カレントシートが選択されていません。"
 IMAGE_MISS_SKIPPED = "画像が見つかりません（スキップ）"
+
+
+def invalid_command_message(flow_order: int, result: object) -> str:
+    """解釈できないコマンド行の説明（実行前に止めるとき）。"""
+    detail = str(getattr(result, "error_message", "") or "").strip()
+    detail = detail or NAV_PARSE_WARNING
+    index = getattr(result, "error_index", None)
+    where = f"{int(index) + 1} 文字目: " if isinstance(index, int) else ""
+    return f"フロー{flow_order}のコマンドを解釈できません（{where}{detail}）"
+
+
+def invalid_commands_loaded_message(orders: list[int]) -> str:
+    """読込んだシナリオに解釈できない行があったときの通知。"""
+    shown = "、".join(f"フロー{order}" for order in orders[:10])
+    more = f" ほか {len(orders) - 10} 件" if len(orders) > 10 else ""
+    return (
+        f"解釈できないコマンドがあります: {shown}{more}\n"
+        "内容はそのまま残しています。修正するまで、"
+        "そのフローを含むシナリオは実行できません。"
+    )
 
 
 def missing_data_id_message(data_id: int) -> str:
@@ -48,13 +97,27 @@ def invalid_now_format_message(fmt: str) -> str:
 
 CELL_ADDRESS_REQUIRED = "セル番地がありません。"
 NESTED_ADDRESS_FORBIDDEN = "セル番地に入れ子コマンドは使えません。"
+NESTED_SEND_MODE_FORBIDDEN = (
+    "入れ子のコマンドには送信モード（paste / type / key）を付けられません。"
+    "送信モードは外側のコマンドに付けてください（例: [Data:[Now:00],A1,key]）。"
+)
 NESTED_SHEET_UNSUPPORTED = (
     "シート欄に使える入れ子は [Now:…] と [CurrentSheet] だけです。"
 )
 NO_FOREGROUND_TARGET = "対象ウィンドウを前面にしてください。"
 TARGET_NOT_FOUND = "対象ウィンドウが見つかりません。"
-TARGET_CLOSED = "入力先ウィンドウが閉じられました"
-TARGET_FOCUS_LOST = "入力先ウィンドウが前面ではなくなりました"
+TARGET_IS_SELF = (
+    "前面が Auto-Input のウィンドウになったため停止しました。"
+    "入力先のアプリを前面にしてから実行してください。"
+)
+USER_INPUT_STOPPED = "キーボードまたはマウスの操作を検知したため停止しました。"
+NO_FOREGROUND_WINDOW = "前面のウィンドウが見つからないため停止しました。"
+
+
+def target_switched_message(title: str) -> str:
+    """入力先（前面ウィンドウ）が切り替わったときの通知。"""
+    shown = title.strip() or "（タイトルなし）"
+    return f"入力先: {shown}"
 CLIPBOARD_UNCHANGED = "クリップボードが変わりませんでした"
 MODIFIER_RELEASE_FAILED = "修飾キーの解放に失敗した可能性があります"
 NO_EXECUTION_TARGET = "実行対象がありません。"
@@ -70,6 +133,10 @@ CLOSE_WHILE_RUNNING = "入力を実行中です。停止して終了しますか
 INPUT_STOPPED_ON_CLOSE_CANCEL = (
     "入力は停止しました。必要なら再度ホットキーで開始してください。"
 )
+HOTKEY_PREVIOUS_STILL_RUNNING = (
+    "前の開始ホットキーの監視が終了していないため、新しいホットキーを登録できません。"
+    "しばらく待ってから設定をもう一度 OK するか、アプリを再起動してください。"
+)
 HOTKEY_REGISTER_FAILED = (
     "開始ホットキーを登録できません。"
     "同じキーが他で使われている可能性があります。"
@@ -79,6 +146,7 @@ KEY_STILL_HELD = (
 )
 UI_THREAD_TIMEOUT = "画面の処理が終わらないため入力を止めました。"
 FINISH_NOTIFY_COMPLETE_TITLE = "実行完了"
+FINISH_NOTIFY_ENDED_TITLE = "実行終了"
 FINISH_NOTIFY_STOPPED_TITLE = "実行中断"
 FINISH_NOTIFY_ERROR_TITLE = "実行エラー"
 FINISH_NOTIFY_COMPLETE_DEFAULT = "シナリオの実行が完了しました。"

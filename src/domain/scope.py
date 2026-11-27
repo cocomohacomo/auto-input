@@ -5,16 +5,18 @@ from __future__ import annotations
 from src.domain.flow_control import FlowControl
 from src.domain.cell_value import CellRaw, format_cell_value
 from src.domain.models import ExcelData, InputStep
+from src.domain.nav_validation import NavValidationResult
 from src.domain.nav_parse import (
     data_cell_parts,
     data_token_index,
     data_token_sheet,
-    has_nav_tokens,
     is_current_row_token,
     is_current_sheet_token,
     is_data_cell_token,
     is_data_column_token,
     parse_nav_line,
+    split_send_mode,
+    validate_nav_line,
 )
 
 
@@ -136,7 +138,7 @@ def flow_requires_current_sheet(commands: list[str]) -> bool:
     """[CurrentSheet] または入れ子参照を含むか。"""
     for line in commands:
         for token in parse_nav_line(line):
-            if is_current_sheet_token(token):
+            if is_current_sheet_token(split_send_mode(token)[0]):
                 return True
             if is_data_cell_token(token):
                 if is_current_sheet_token(data_token_sheet(token)):
@@ -156,14 +158,54 @@ def active_commands(
     return list(commands[:exec_count])
 
 
+def is_blank_command(line: str) -> bool:
+    """空白だけのコマンド行か。実行対象の終わりを示す区切りになる。"""
+    return not line.strip()
+
+
 def calc_execution_flow_count(commands: list[str]) -> int:
-    """先頭から連続する非空白コマンドフロー数。"""
+    """先頭から、最初の空白行の手前までのフロー数。
+
+    解釈できない行も数に含める。そこで黙って打ち切ると、後続フローを
+    実行しないまま「完了」になり、カレント行まで進んでしまうため。
+    解釈できない行は find_invalid_command で実行前に止める。
+    """
     count = 0
     for line in commands:
-        if not has_nav_tokens(line):
+        if is_blank_command(line):
             break
         count += 1
     return count
+
+
+def find_invalid_command(
+    commands: list[str],
+    exec_count: int | None = None,
+) -> tuple[int, NavValidationResult] | None:
+    """解釈できない最初の行を (フロー番号, 検証結果) で返す。無ければ None。
+
+    exec_count を渡すと、その範囲（実行対象）だけを調べる。
+    """
+    limit = len(commands) if exec_count is None else min(exec_count, len(commands))
+    for index in range(limit):
+        line = commands[index]
+        if is_blank_command(line):
+            continue
+        result = validate_nav_line(line)
+        if not result.ok:
+            return index + 1, result
+    return None
+
+
+def invalid_command_orders(commands: list[str]) -> list[int]:
+    """解釈できない行のフロー番号をすべて返す。"""
+    orders: list[int] = []
+    for index, line in enumerate(commands):
+        if is_blank_command(line):
+            continue
+        if not validate_nav_line(line).ok:
+            orders.append(index + 1)
+    return orders
 
 
 def build_flow_steps(
@@ -172,14 +214,23 @@ def build_flow_steps(
     *,
     exec_count: int | None = None,
 ) -> list[InputStep]:
-    """実行対象フローの InputStep リストを構築する。"""
+    """実行対象フローの InputStep リストを構築する。
+
+    実行対象に解釈できない行があれば ValueError（1 キーも送らずに止める）。
+    """
+    from src.messages import invalid_command_message
+
     if exec_count is None:
         exec_count = calc_execution_flow_count(commands)
+    invalid = find_invalid_command(commands, exec_count)
+    if invalid is not None:
+        order, result = invalid
+        raise ValueError(invalid_command_message(order, result))
     steps: list[InputStep] = []
     for order in range(1, exec_count + 1):
         idx = order - 1
         line = commands[idx] if idx < len(commands) else ""
-        if not has_nav_tokens(line):
+        if is_blank_command(line):
             break
         control = (
             flow_controls[idx]

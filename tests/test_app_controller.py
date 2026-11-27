@@ -15,6 +15,7 @@ from src.messages import (
     FAILSAFE_STOPPED,
     FINISH_NOTIFY_COMPLETE_DEFAULT,
     FINISH_NOTIFY_COMPLETE_TITLE,
+    FINISH_NOTIFY_ENDED_TITLE,
     FINISH_NOTIFY_ERROR_TITLE,
     FINISH_NOTIFY_STOPPED_TITLE,
     HOTKEY_REGISTER_FAILED,
@@ -226,12 +227,22 @@ class TestAppControllerRowNav(unittest.TestCase):
             INPUT_COMPLETE_LAST_ROW,
         )
 
-    def test_abort_completion_keeps_row(self) -> None:
+    def test_ended_keeps_row(self) -> None:
         self.controller.state.current_row_index = 0
         self.controller.state.is_inputting = True
-        self.controller._on_input_complete("完了（フロー1: フロー制御で中止）")
+        self.controller._on_input_ended("終了（フロー1: フロー制御の条件が成立）")
         self.assertEqual(self.controller.state.current_row_index, 0)
         self.assertFalse(self.controller.state.is_inputting)
+        self.assertEqual(
+            self.controller.state.status_message,
+            "終了（フロー1: フロー制御の条件が成立）",
+        )
+
+    def test_complete_with_message_is_treated_as_ended(self) -> None:
+        self.controller.state.current_row_index = 0
+        self.controller.state.is_inputting = True
+        self.controller._on_input_complete("終了（フロー1: [Stop]）")
+        self.assertEqual(self.controller.state.current_row_index, 0)
 
     def test_last_row_completion_stays(self) -> None:
         self.controller.state.current_row_index = 2
@@ -276,14 +287,14 @@ class TestAppControllerRowNav(unittest.TestCase):
             ),
         )
 
-    def test_finish_notice_on_abort_complete(self) -> None:
+    def test_finish_notice_on_ended(self) -> None:
         self.controller.state.notify_on_finish = True
         self.controller.state.is_inputting = True
-        message = "完了（フロー1: [Stop]）"
-        self.controller._on_input_complete(message)
+        message = "終了（フロー1: [Stop]）"
+        self.controller._on_input_ended(message)
         self.assertEqual(
             self.controller.pending_finish_notice,
-            (FINISH_NOTIFY_COMPLETE_TITLE, message, "info"),
+            (FINISH_NOTIFY_ENDED_TITLE, message, "info"),
         )
 
     def test_finish_notice_on_stopped(self) -> None:
