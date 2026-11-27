@@ -28,7 +28,12 @@ from src.domain.image_template import (
     image_template_to_dict,
     validate_template_id,
 )
-from src.domain.nav_parse import upgrade_legacy_notation, validate_nav_line
+from src.domain.nav_parse import (
+    format_nav_line,
+    parse_nav_line,
+    upgrade_legacy_notation,
+    validate_nav_line,
+)
 from src.domain.models import (
     DATA_VIEW_ROW_LEGACY,
     DATA_VIEW_SHEET,
@@ -396,7 +401,12 @@ def _settings_from_data(data: dict) -> SettingFile:
         _apply_image_templates(settings, templates)
     recent = data.get("recent_nav_tokens", [])
     if isinstance(recent, list):
-        settings.recent_nav_tokens = [str(item) for item in recent[:_MAX_RECENT]]
+        # 以前の版がカンマで切って保存した断片（"[Table:1" 等）は捨てる（R-10）。
+        settings.recent_nav_tokens = [
+            text
+            for text in (str(item) for item in recent)
+            if _is_single_command(text)
+        ][:_MAX_RECENT]
     if not _looks_like_trigger(settings.trigger_command):
         settings.trigger_command = DEFAULT_HOTKEY
     return settings
@@ -561,6 +571,12 @@ def reset_cache() -> None:
         pass
 
 
+def _is_single_command(text: str) -> bool:
+    """1 つのコマンドの正式表記か（最近使ったコマンドとして保存できるか）。"""
+    tokens = parse_nav_line(text)
+    return len(tokens) == 1 and format_nav_line(tokens) == text
+
+
 def load_settings() -> SettingFile:
     """config.json を読込む。"""
     global _active
@@ -578,7 +594,8 @@ def record_recent_nav_tokens(normalized_line: str) -> None:
     """正規化済み行から最近使用トークンを更新する（メモリのみ）。"""
     if not normalized_line.strip():
         return
-    parts = [part.strip() for part in normalized_line.split(",") if part.strip()]
+    # コマンド自体にカンマが入る（[Table:1,氏名,key] 等）ので、文字のカンマでは切らない。
+    parts = [format_nav_line([token]) for token in parse_nav_line(normalized_line)]
     if not parts:
         return
     settings = load_settings()

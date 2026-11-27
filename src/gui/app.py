@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -13,6 +14,7 @@ from src.controller.app_state import MIN_FLOWS
 from src.paths import APP_VERSION
 from src.gui.data_panel import DataPanel
 from src.gui.grid_editor import DataGridEditor
+from src.gui.main_thread import MainThreadDispatcher
 from src.gui.flow_control_editor import FlowControlEditor
 from src.gui.image_template_manager import ImageTemplateManager
 from src.gui.settings_dialog import SettingsDialog, SettingsForm
@@ -46,6 +48,11 @@ class AutoInputApp:
 
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
+        # ほかのスレッドからの画面更新は、すべてこのキュー経由で画面スレッドへ渡す（R-12）。
+        self._ui_thread_id = threading.get_ident()
+        self._dispatcher = MainThreadDispatcher(
+            lambda ms, fn: self.root.after(ms, fn),
+        )
         self.root.title(f"Auto-Input v{APP_VERSION}")
         self.root.minsize(520, 300)
         self.controller = AppController(on_change=self._refresh_ui)
@@ -75,6 +82,7 @@ class AutoInputApp:
         self.root.bind("<Configure>", self._on_root_configure, add="+")
         self.root.after(100, self._register_hwnd)
         self.root.after_idle(self._apply_pane_sash)
+        self._dispatcher.start()
         self._refresh_ui()
 
     def _set_initial_geometry(self) -> None:
@@ -227,8 +235,11 @@ class AutoInputApp:
             self._run_pane_column_sync,
         )
 
+    def _on_ui_thread(self) -> bool:
+        return threading.get_ident() == self._ui_thread_id
+
     def _ui_alive(self) -> bool:
-        """ウィンドウが破棄されたあとの更新を止める。"""
+        """ウィンドウが破棄されたあとの更新を止める。画面スレッドからだけ呼ぶ。"""
         if self._closed:
             return False
         try:
@@ -238,14 +249,13 @@ class AutoInputApp:
             return False
 
     def _call_on_main(self, fn: object) -> None:
-        """ワーカーから画面スレッドへ処理を渡す。破棄後は渡さない。"""
-        if not self._ui_alive():
+        """ワーカーから画面スレッドへ処理を渡す。破棄後は渡さない。
+
+        どのスレッドから呼ばれても Tk には触れず、キューに入れるだけにする。
+        """
+        if self._closed:
             return
-        try:
-            self.root.after(0, fn)
-        except tk.TclError as exc:
-            debug_log("gui.app.call_on_main_failed", error=repr(exc))
-            return
+        self._dispatcher.post(fn)  # type: ignore[arg-type]
 
     def _run_pane_column_sync(self) -> None:
         self._resize_sync_after_id = None
@@ -703,6 +713,10 @@ class AutoInputApp:
         self._edit_flow_control()
 
     def _refresh_ui(self) -> None:
+        if not self._on_ui_thread():
+            # コントローラの通知がワーカーから来た場合も、Tk は画面スレッドでだけ触る。
+            self._call_on_main(self._refresh_ui)
+            return
         if self._refresh_pending or not self._ui_alive():
             return
         self._refresh_pending = True
@@ -867,6 +881,7 @@ class AutoInputApp:
                 )
             self._resize_sync_after_id = None
         self.controller.shutdown(skip_save=True)
+        self._dispatcher.close()
         self.root.destroy()
 
 

@@ -12,6 +12,8 @@ from src.paths import app_dir
 
 LOG_FILE_NAME = "Auto-Input.log"
 MAX_LOG_BYTES = 5 * 1024 * 1024
+# 上限を超えたら、上限のこの割合まで一度に削る（R-11）。毎行 5 MB を書き直さないため。
+TRIM_RATIO = 0.8
 DEFAULT_LOG_LEVEL = "info"
 LOG_LEVELS: tuple[str, ...] = (
     "off",
@@ -98,7 +100,8 @@ def _append(path: Path, line: str) -> None:
                 handle.write(data)
             return
         existing = path.read_bytes() if path.exists() else b""
-        existing = _tail(existing, MAX_LOG_BYTES - len(data))
+        trim_to = int(MAX_LOG_BYTES * TRIM_RATIO)
+        existing = _tail(existing, max(0, trim_to - len(data)))
         temporary = path.with_name(path.name + ".tmp")
         try:
             temporary.write_bytes(existing + data)

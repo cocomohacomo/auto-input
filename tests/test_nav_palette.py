@@ -63,7 +63,7 @@ class TestNavPaletteHelpers(unittest.TestCase):
         self.assertEqual(rows.special[1], "prtsc")
         self.assertEqual(rows.special[2], "tab")
         self.assertIn("win", rows.special)
-        self.assertEqual(len(_palette_supported_keys()), 67)
+        self.assertEqual(len(_palette_supported_keys()), 68)  # Insert を含む
 
     def test_key_button_width_fits_label(self) -> None:
         self.assertEqual(_palette_key_button_width("backspace"), 10)
