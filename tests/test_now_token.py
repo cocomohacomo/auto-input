@@ -76,16 +76,20 @@ class TestNowParse(unittest.TestCase):
         self.assertEqual(normalize_nav_line("[now]"), "[Now]")
         self.assertEqual(normalize_nav_line("[now:00]"), "[Now:00]")
 
-    def test_nested_bare_now_keeps_day_format(self) -> None:
-        tokens = parse_nav_line("[Data:[Now],A2]")
+    def test_nested_bare_now_requires_format(self) -> None:
+        """[Now] の意味は 1 つ（yyyy/MM/dd HH:mm）。シート欄では書式が必要（Q-17）。"""
+        from src.domain.nav_parse import upgrade_legacy_notation, validate_nav_line
+
+        self.assertEqual(parse_nav_line("[Data:[Now],A2]"), [])
+        self.assertIn("書式", validate_nav_line("[Data:[Now],A2]").error_message)
+        # 保存済みの旧記法は、読込時に以前と同じ意味（日の 2 桁）へ書き換える。
+        upgraded = upgrade_legacy_notation("[Data:[Now],a2]")
+        tokens = parse_nav_line(upgraded)
         sheet, address, mode = data_cell_parts(tokens[0])
         self.assertEqual(sheet, "now:00")
         self.assertEqual(address, "A2")
         self.assertEqual(mode, "paste")
-        self.assertEqual(
-            normalize_nav_line("[Data:[Now],a2]"),
-            "[Data:[Now:00],A2]",
-        )
+        self.assertEqual(normalize_nav_line(upgraded), "[Data:[Now:00],A2]")
 
     def test_nested_data_now_sheet(self) -> None:
         tokens = parse_nav_line("[Data:[Now:00],A2]")
@@ -367,23 +371,17 @@ class TestNowExecution(unittest.TestCase):
         sent.assert_not_called()
         clipboard.assert_not_called()
 
-    def test_nested_now_invalid_sheet_chars_do_not_send(self) -> None:
-        from src.domain.models import CellWorkbook
+    def test_nested_now_invalid_sheet_chars_are_rejected_before_run(self) -> None:
+        """シート名に使えない文字を作る書式は、入力時に検証エラーになる（Q-17）。
 
-        workbook = CellWorkbook(
-            sheet_names=["08"],
-            sheet_name_map={"08": "08"},
-            cells={},
-        )
-        err, sent, clipboard = self._run_nested(
-            "[Data:[Now:yyyy/MM/dd],A1]",
-            workbook,
-            now=datetime(2026, 9, 8),
-        )
-        err.assert_called_once()
-        self.assertIn("不正", err.call_args[0][0])
-        sent.assert_not_called()
-        clipboard.assert_not_called()
+        以前は実行時（または実行前チェック）まで分からなかった。
+        """
+        from src.domain.nav_parse import validate_nav_line
+
+        result = validate_nav_line("[Data:[Now:yyyy/MM/dd],A1]")
+        self.assertFalse(result.ok)
+        self.assertIn("/", result.error_message)
+        self.assertEqual(parse_nav_line("[Data:[Now:yyyy/MM/dd],A1]"), [])
 
     def test_nested_empty_cell_does_not_send(self) -> None:
         from src.domain.models import CellWorkbook

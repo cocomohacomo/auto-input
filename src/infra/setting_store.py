@@ -28,7 +28,7 @@ from src.domain.image_template import (
     image_template_to_dict,
     validate_template_id,
 )
-from src.domain.nav_parse import validate_nav_line
+from src.domain.nav_parse import upgrade_legacy_notation, validate_nav_line
 from src.domain.models import (
     DATA_VIEW_ROW_LEGACY,
     DATA_VIEW_SHEET,
@@ -274,8 +274,9 @@ def _apply_flows_v3(settings: SettingFile, flows: list[dict]) -> None:
     for item in flows:
         if not isinstance(item, dict):
             continue
-        command = str(
-            item.get("command") or item.get("nav_command", ""),
+        # 旧記法は同じ意味の現在の記法へ書き換える（[Data:[Now],A2] → [Now:00]）。
+        command = upgrade_legacy_notation(
+            str(item.get("command") or item.get("nav_command", "")),
         )
         settings.flow_labels.append(str(item.get("label", "")))
         settings.commands.append(command)
@@ -296,6 +297,7 @@ def _apply_flows_legacy(settings: SettingFile, flows: list[dict]) -> None:
         if not isinstance(item, dict):
             continue
         command, pending = _flow_command_from_legacy(item)
+        command = upgrade_legacy_notation(command)
         settings.flow_labels.append(str(item.get("label", "")))
         settings.commands.append(command)
         settings.migration_fields.append(pending)
@@ -803,7 +805,7 @@ def validate_scenario_text(text: str) -> tuple[SettingFile | None, str | None]:
         command = str(flow.get("command", ""))
         if not command.strip():
             continue
-        result = validate_nav_line(command)
+        result = validate_nav_line(upgrade_legacy_notation(command))
         if not result.ok:
             detail = result.error_message or "形式が不正です。"
             return None, f"フロー {index}: {detail}"

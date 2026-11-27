@@ -16,7 +16,7 @@ from src.domain.key_chord import (  # noqa: F401
 )
 from src.domain.nav_validation import NavValidationResult
 from src.domain.now_format import (
-    DEFAULT_NOW_FORMAT,
+    LEGACY_SHEET_NOW_FORMAT,
     STANDALONE_NOW_FORMAT,
     format_now,
     is_valid_now_format,
@@ -440,6 +440,9 @@ def _parse_sheet_field(sheet_raw: str) -> str | None:
     current = _parse_current_sheet_sheet_field(sheet_raw)
     if current is not None:
         return current
+    if sheet_raw.strip().casefold() == "now":
+        # 書式なしの Now は [Now] と同じ扱い（書式が必要）。シート名「Now」とは読まない。
+        return None
     if is_valid_sheet_name(sheet_raw):
         return sheet_raw
     return None
@@ -454,9 +457,55 @@ def _parse_now_sheet_field(sheet_raw: str) -> str | None:
     inner = text[1:-1] if text.startswith("[") and text.endswith("]") else text
     if _SEND_MODE_SUFFIX_RE.match(inner):
         return None
-    return _parse_now_bracket_inner(
-        inner,
-        bare_format=DEFAULT_NOW_FORMAT,
+    token = _parse_now_bracket_inner(inner)
+    if token is None:
+        return None
+    # [Now] の意味は 1 つ（yyyy/MM/dd HH:mm）。シート名には使えないので書式を必須にする。
+    if is_bare_now_token(token):
+        return None
+    if now_sheet_format_error(now_token_format(token)) is not None:
+        return None
+    return token
+
+
+def now_sheet_format_error(fmt: str) -> str | None:
+    """シート名を作る [Now:書式] として使えないときの説明。使えるときは None。
+
+    指定子（yyyy / MM / dd …）は数字だけを出すので、シート名に使えない文字は
+    書式に書いた文字そのもの。展開後の長さも Excel の上限（31 文字）を超えないか見る。
+    """
+    from src.domain.now_format import format_now
+
+    bad = sorted({char for char in fmt if char in EXCEL_INVALID_SHEET_CHARS})
+    if bad:
+        shown = " ".join(bad)
+        return (
+            f"[Now:{fmt}] はシート名に使えない文字（{shown}）を含みます。"
+            "シート名にできる書式にしてください（例: [Now:00]、[Now:MMdd]、[Now:yyyy-MM]）。"
+        )
+    from datetime import datetime
+
+    longest = format_now(fmt, datetime(2000, 12, 31, 23, 59, 59))
+    if len(longest) > EXCEL_MAX_SHEET_NAME:
+        return f"[Now:{fmt}] で作るシート名が {EXCEL_MAX_SHEET_NAME} 文字を超えます。"
+    return None
+
+
+_LEGACY_BARE_SHEET_NOW_RE = re.compile(
+    r"\[(\s*Data\s*:\s*)(?:\[\s*Now\s*\]|Now)(\s*,)",
+    re.IGNORECASE,
+)
+
+
+def upgrade_legacy_notation(line: str) -> str:
+    """保存済みの旧記法を、同じ意味の現在の記法へ書き換える（読込時に使う）。
+
+    - シート欄の書式なし [Now]（[Data:[Now],A2] / [Data:Now,A2]）は、旧版では
+      日の 2 桁を意味していた → [Data:[Now:00],A2]
+    """
+    return _LEGACY_BARE_SHEET_NOW_RE.sub(
+        lambda m: f"[{m.group(1)}[Now:{LEGACY_SHEET_NOW_FORMAT}]{m.group(2)}",
+        line,
     )
 
 
@@ -475,8 +524,7 @@ def _parse_now_bracket_inner(
 ) -> str | None:
     """[Now] / [Now:yyyyMMdd] を now:書式 にする。
 
-    単独の書式省略は空書式（実行時 STANDALONE_NOW_FORMAT）。
-    入れ子シート欄は bare_format="00" を渡して従来どおり日番号にする。
+    書式の省略は空書式（実行時 STANDALONE_NOW_FORMAT = yyyy/MM/dd HH:mm）。
     """
     stripped = inner.strip()
     match = re.fullmatch(r"Now(?::(.*))?", stripped, re.IGNORECASE)
@@ -1993,7 +2041,17 @@ def _sheet_field_error(sheet_raw: str) -> str | None:
     match = re.fullmatch(r"Now(?::(.*))?", inner, re.IGNORECASE)
     if match:
         fmt = match.group(1)
-        shown = "" if fmt is None else fmt.strip()
+        if fmt is None:
+            return (
+                "シート欄の [Now] には書式を付けてください"
+                "（例: [Now:00] は日の 2 桁、[Now:MMdd]）。"
+                "書式なしの [Now] は yyyy/MM/dd HH:mm で、シート名に使えない文字を含むためです。"
+            )
+        shown = fmt.strip()
+        if is_valid_now_format(shown):
+            sheet_error = now_sheet_format_error(shown)
+            if sheet_error:
+                return sheet_error
         return invalid_now_format_message(shown)
     if "[" in text or "]" in text:
         return NESTED_SHEET_UNSUPPORTED

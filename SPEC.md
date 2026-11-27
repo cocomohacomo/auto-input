@@ -661,7 +661,8 @@ Presentation（`gui`）→ Application（`app_controller`）→ Domain / Service
 | --- | --- |
 | UI 表記 | `[Now:00]` `[Now:yyyyMMdd]` `[Now:yyyy/MM/dd]` |
 | `[Now]` | 単独の書式省略は `yyyy/MM/dd HH:mm` を展開し、`[Now:書式]` と同じく直接入力する（v2.6 までは貼り付け。貼り付けたいときは `[Now,paste]`） |
-| 入れ子の `[Now]` | `[Data:[Now],A2]` はシート名を日（`00`）として解決し、正規化後は `[Data:[Now:00],A2]` |
+| 入れ子の `[Now]` | シート欄では書式が必要（`[Data:[Now:00],A2]`）。書式なしの `[Data:[Now],A2]` / `[Data:Now,A2]` は検証エラー（`[Now]` の意味は常に yyyy/MM/dd HH:mm で、シート名にならないため）。v2.6 までに保存したこの書き方は、読込時に同じ意味の `[Data:[Now:00],A2]` へ書き換える |
+| シート欄の書式 | シート名に使えない文字（`\ / ? * [ ] :`）を含む書式、展開して 31 文字を超える書式は検証エラー |
 | 指定子 | `yyyy` `yy` `MM` `dd` `HH` `hh` `mm` `ss` `M` `d` `H`、および日付シート向け **`00`（=`dd`）** |
 | 単独の `[Now:書式]` | 展開文字列を送る。既定は直接入力（`type`）。`[Now:書式,paste]` / `[Now:書式,key]` も可（§7.7） |
 | Data 入れ子 | `[Data:[Now:00],A2]`。シート欄だけ入れ子可。番地の入れ子は不可 |
