@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+from dataclasses import dataclass
 from typing import Callable, Literal
 
 from src.domain.flow_control import (
@@ -119,6 +120,45 @@ def _log_fault(
         error_type=type(exc).__name__,
         error=_exception_text(exc),
     )
+
+
+@dataclass
+class _TokenGap:
+    """1 フロー内の、操作と操作の間の待機（全トークン共通の規則）。
+
+    - 操作の後には既定の間隔（フロー間隔 command_interval_ms）を置く
+    - [N] は次の操作までの間隔を N ms に置き換える（続けて書いた [N] は足し合わせる）
+    - 先頭の操作の前には置かない（[N] で始まる行は N ms 待ってから始める）
+    - 最後が [N] で終わる行は、その N ms を待ってからフローを終える
+    - [Repeat] / [EndRepeat] は操作ではないので、間隔に影響しない
+    """
+
+    default_ms: int
+    pending_ms: int = 0
+    from_delay: bool = False
+
+    def add_delay(self, ms: int) -> None:
+        if self.from_delay:
+            self.pending_ms += max(0, ms)
+        else:
+            self.pending_ms = max(0, ms)
+        self.from_delay = True
+
+    def before_action(self, sleep_ms: Callable[[int], None]) -> None:
+        if self.pending_ms > 0:
+            sleep_ms(self.pending_ms)
+        self.pending_ms = 0
+        self.from_delay = False
+
+    def after_action(self) -> None:
+        self.pending_ms = self.default_ms
+        self.from_delay = False
+
+    def flush_trailing_delay(self, sleep_ms: Callable[[int], None]) -> None:
+        if self.from_delay and self.pending_ms > 0:
+            sleep_ms(self.pending_ms)
+        self.pending_ms = 0
+        self.from_delay = False
 
 
 class InputEngine:
@@ -703,161 +743,173 @@ class InputEngine:
         pc: int,
         control: FlowControl | None,
     ) -> tuple[FlowAction, int | None, str | None]:
-        """tokens[start:end] を順次実行する。"""
-        default_ms = max(0, default_interval_ms)
+        """tokens[start:end] を順次実行する。
+
+        待機は「操作と操作の間」に 1 か所で決める（_TokenGap）。
+        [Repeat] / [EndRepeat] は操作ではなく範囲の印なので、繰り返しの境目や
+        直後にも通常どおりの間隔が入る。
+        """
+        gap = _TokenGap(default_ms=max(0, default_interval_ms))
+        # 繰り返し中の段: [本体の先頭, EndRepeat の位置, 残り回数]
+        repeats: list[list[int]] = []
         index = start
-        while index < end:
-            self._abort_check()
-            if (
-                self._watch_target_hwnd
-                and not win_window.window_exists(self._watch_target_hwnd)
-            ):
-                raise WindowError(TARGET_CLOSED)
-            if (
-                context.pause_on_focus_loss
-                and self._watch_target_hwnd
-                and not win_window.is_foreground(self._watch_target_hwnd)
-            ):
-                raise WindowError(TARGET_FOCUS_LOST)
+        while True:
+            if repeats and index == repeats[-1][1]:
+                frame = repeats[-1]
+                frame[2] -= 1
+                if frame[2] > 0:
+                    index = frame[0]
+                else:
+                    repeats.pop()
+                    index = frame[1] + 1
+                continue
+            if index >= end:
+                break
             token = tokens[index]
             if is_delay_token(token):
-                self._sleep_ms(delay_token_ms(token))
+                gap.add_delay(delay_token_ms(token))
                 index += 1
-                continue
-            if is_stop_token(token):
-                return (
-                    "abort",
-                    None,
-                    f"完了（フロー{steps[pc].order}: [Stop]）",
-                )
-            if is_skip_token(token):
-                target_flow = skip_token_flow(token)
-                target_index = self._find_step_index(steps, target_flow)
-                if target_index is not None and target_index != pc:
-                    return (
-                        "skip",
-                        target_index,
-                        (
-                            f"完了（フロー{steps[pc].order}: "
-                            f"フロー{target_flow}へスキップ）"
-                        ),
-                    )
-                self._warn_invalid_skip_target(
-                    target_flow=target_flow,
-                    current_flow=steps[pc].order,
-                    target_index=target_index,
-                )
-                index += 1
-                continue
-            if is_current_row_token(token):
-                self._apply_current_row_token(token, context)
-                index += 1
-                if index < end:
-                    self._sleep_ms(default_ms)
                 continue
             if is_repeat_start_token(token):
-                repeat_count = repeat_token_count(token)
+                count = repeat_token_count(token)
                 end_repeat = self._find_repeat_end(tokens, index)
-                if end_repeat is None:
+                if end_repeat is None or end_repeat >= end:
                     raise ValueError("[Repeat] に対応する [EndRepeat] がありません")
-                for _ in range(repeat_count):
-                    action, skip_index, message = self._execute_token_block(
-                        tokens,
-                        index + 1,
-                        end_repeat,
-                        default_interval_ms,
-                        target=target,
-                        context=context,
-                        steps=steps,
-                        pc=pc,
-                        control=control,
-                    )
-                    if action != "continue":
-                        return action, skip_index, message
-                index = end_repeat + 1
+                if count == 0:
+                    index = end_repeat + 1
+                else:
+                    repeats.append([index + 1, end_repeat, count])
+                    index += 1
                 continue
             if is_repeat_end_token(token):
                 raise ValueError(
                     "[EndRepeat] に対応する [Repeat] がありません",
                 )
-            image_template_id: str | None = None
-            flow_order = steps[pc].order
-            if is_data_token(token):
-                pending = self._resolve_data_token_value(token, context)
-                if pending is None:
-                    policy = normalize_on_empty_data(context.on_empty_data)
-                    if policy == ON_EMPTY_ERROR:
-                        raise ValueError(empty_data_error(flow_order))
-                    if policy == ON_EMPTY_WARN:
-                        warn = empty_data_warn(flow_order)
-                        if self._on_warning is not None:
-                            self._notice(warn)
-                        self._warn(warn)
-                    else:
-                        self._notice(empty_data_notice(flow_order))
-                    action, skip_index, message = "continue", None, None
-                else:
-                    self._notify_sent_data(flow_order, pending)
-                    action, skip_index, message = self._evaluate_flow_control(
-                        control,
-                        clipboard_updated=True,
-                        image_template_id=None,
-                        steps=steps,
-                        pc=pc,
-                        clipboard_text=pending,
-                    )
-                    if action == "continue":
-                        self._transmit_data_value(token, pending)
-            else:
-                image_template_id = None
-                clipboard_before = ""
-                clipboard_seq = 0
-                if is_clipboard_update_hotkey(token):
-                    clipboard_before = win_clipboard.get_text()
-                    clipboard_seq = win_clipboard.get_sequence_number()
-                repeat = key_token_repeat(token)
-                base = key_token_base(token)
-                for tap_index in range(repeat):
-                    image_template_id = self._press_token(
-                        base,
-                        target=target,
-                        context=context,
-                    )
-                    if tap_index < repeat - 1:
-                        self._sleep_ms(default_ms)
-                if is_clipboard_update_hotkey(token):
-                    action, skip_index, message = (
-                        self._check_flow_control_after_clipboard(
-                            control,
-                            steps=steps,
-                            pc=pc,
-                            flow_order=flow_order,
-                            previous=clipboard_before,
-                            timeout_ms=(
-                                context.clipboard_sync_timeout_ms
-                            ),
-                            previous_sequence=clipboard_seq,
-                        )
-                    )
-                else:
-                    action, skip_index, message = self._evaluate_flow_control(
-                        control,
-                        clipboard_updated=False,
-                        image_template_id=image_template_id,
-                        steps=steps,
-                        pc=pc,
-                    )
+            gap.before_action(self._sleep_ms)
+            self._abort_check()
+            action, skip_index, message = self._run_action(
+                token,
+                gap.default_ms,
+                target=target,
+                context=context,
+                steps=steps,
+                pc=pc,
+                control=control,
+            )
             if action != "continue":
                 return action, skip_index, message
+            gap.after_action()
             index += 1
-            if index >= end:
-                break
-            if is_delay_token(tokens[index]):
-                self._sleep_ms(delay_token_ms(tokens[index]))
-                index += 1
-            else:
-                self._sleep_ms(default_ms)
+        gap.flush_trailing_delay(self._sleep_ms)
         return "continue", None, None
+
+    def _run_action(
+        self,
+        token: str,
+        default_ms: int,
+        *,
+        target: WindowTarget,
+        context: ExecutionContext,
+        steps: list[InputStep],
+        pc: int,
+        control: FlowControl | None,
+    ) -> tuple[FlowAction, int | None, str | None]:
+        """操作トークン 1 つを実行する（待機・繰り返しの印は扱わない）。"""
+        if is_stop_token(token):
+            return (
+                "abort",
+                None,
+                f"完了（フロー{steps[pc].order}: [Stop]）",
+            )
+        if is_skip_token(token):
+            target_flow = skip_token_flow(token)
+            target_index = self._find_step_index(steps, target_flow)
+            if target_index is not None and target_index != pc:
+                return (
+                    "skip",
+                    target_index,
+                    (
+                        f"完了（フロー{steps[pc].order}: "
+                        f"フロー{target_flow}へスキップ）"
+                    ),
+                )
+            self._warn_invalid_skip_target(
+                target_flow=target_flow,
+                current_flow=steps[pc].order,
+                target_index=target_index,
+            )
+            return "continue", None, None
+        if is_current_row_token(token):
+            self._apply_current_row_token(token, context)
+            return "continue", None, None
+        image_template_id: str | None = None
+        flow_order = steps[pc].order
+        if is_data_token(token):
+            pending = self._resolve_data_token_value(token, context)
+            if pending is None:
+                policy = normalize_on_empty_data(context.on_empty_data)
+                if policy == ON_EMPTY_ERROR:
+                    raise ValueError(empty_data_error(flow_order))
+                if policy == ON_EMPTY_WARN:
+                    warn = empty_data_warn(flow_order)
+                    if self._on_warning is not None:
+                        self._notice(warn)
+                    self._warn(warn)
+                else:
+                    self._notice(empty_data_notice(flow_order))
+                action, skip_index, message = "continue", None, None
+            else:
+                self._notify_sent_data(flow_order, pending)
+                action, skip_index, message = self._evaluate_flow_control(
+                    control,
+                    clipboard_updated=True,
+                    image_template_id=None,
+                    steps=steps,
+                    pc=pc,
+                    clipboard_text=pending,
+                )
+                if action == "continue":
+                    self._transmit_data_value(token, pending)
+        else:
+            image_template_id = None
+            clipboard_before = ""
+            clipboard_seq = 0
+            if is_clipboard_update_hotkey(token):
+                clipboard_before = win_clipboard.get_text()
+                clipboard_seq = win_clipboard.get_sequence_number()
+            repeat = key_token_repeat(token)
+            base = key_token_base(token)
+            for tap_index in range(repeat):
+                image_template_id = self._press_token(
+                    base,
+                    target=target,
+                    context=context,
+                )
+                if tap_index < repeat - 1:
+                    self._sleep_ms(default_ms)
+            if is_clipboard_update_hotkey(token):
+                action, skip_index, message = (
+                    self._check_flow_control_after_clipboard(
+                        control,
+                        steps=steps,
+                        pc=pc,
+                        flow_order=flow_order,
+                        previous=clipboard_before,
+                        timeout_ms=(
+                            context.clipboard_sync_timeout_ms
+                        ),
+                        previous_sequence=clipboard_seq,
+                    )
+                )
+            else:
+                action, skip_index, message = self._evaluate_flow_control(
+                    control,
+                    clipboard_updated=False,
+                    image_template_id=image_template_id,
+                    steps=steps,
+                    pc=pc,
+                )
+        return action, skip_index, message
 
     def _execute_flow_tokens(
         self,
