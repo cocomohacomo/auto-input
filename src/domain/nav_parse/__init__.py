@@ -681,54 +681,17 @@ def _build_image_token(
     return f"{prefix}{':'.join(parts)}"
 
 
-def _image_numeric_parts(
-    values: list[str],
-    *,
-    click: str,
-) -> tuple[float | None, int | None, int, int]:
-    """画像トークンの数値列を旧形式との互換を保って解釈する。"""
-    confidence: float | None = None
-    timeout_ms: int | None = None
-    offset_x = 0
-    offset_y = 0
-    remaining = list(values)
-    final_pair_is_integer = (
-        len(remaining) >= 2
-        and re.fullmatch(r"[+-]?\d+", remaining[-2]) is not None
-        and re.fullmatch(r"[+-]?\d+", remaining[-1]) is not None
-    )
-    if len(remaining) >= 4 and final_pair_is_integer:
-        offset_x = int(remaining[-2])
-        offset_y = int(remaining[-1])
-        remaining = remaining[:-2]
-    elif len(remaining) == 3 and final_pair_is_integer:
-        first = float(remaining[0])
-        if 0.0 <= first <= 1.0:
-            offset_x = int(remaining[-2])
-            offset_y = int(remaining[-1])
-            remaining = remaining[:1]
-    elif (
-        len(remaining) == 2
-        and click != "left"
-        and final_pair_is_integer
-    ):
-        first = float(remaining[0])
-        if first > 1.0 or first < 0.0:
-            offset_x = int(remaining[0])
-            offset_y = int(remaining[1])
-            remaining = []
-    if remaining:
-        confidence = float(remaining[0])
-    if len(remaining) >= 2:
-        timeout_ms = int(float(remaining[1]))
-    return confidence, timeout_ms, offset_x, offset_y
+_IMAGE_NUMBER_RE = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)")
+_IMAGE_INT_RE = re.compile(r"[+-]?\d+")
 
 
 def image_token_parts(
     token: str,
 ) -> tuple[str, float | None, int | None, str, int, int, bool]:
-    """image:/waitimage: を分解する。
+    """image:/waitimage: の内部トークンを分解する。
 
+    内部トークンは _build_image_token だけが作る正規形なので、推測はしない:
+    数値は「一致度, タイムアウト」の順、位置ずらしは必ず offset:x:y。
     戻り値: (ID, 一致度, タイムアウトms, クリック, ox, oy, 不一致スキップ)
     """
     if token.startswith(WAIT_IMAGE_PREFIX):
@@ -741,40 +704,23 @@ def image_token_parts(
     offset_x = 0
     offset_y = 0
     skip_on_miss = False
-    numeric: list[str] = []
+    numbers: list[str] = []
     index = 1
     while index < len(parts):
         part = parts[index]
-        if not part:
-            index += 1
-            continue
         if part in IMAGE_MISS_MODES:
             skip_on_miss = True
-            index += 1
-            continue
-        if part in IMAGE_CLICK_MODES:
+        elif part in IMAGE_CLICK_MODES:
             click = part
-            index += 1
-            continue
-        if (
-            part == "offset"
-            and index + 2 < len(parts)
-            and re.fullmatch(r"[+-]?\d+", parts[index + 1])
-            and re.fullmatch(r"[+-]?\d+", parts[index + 2])
-        ):
+        elif part == "offset" and index + 2 < len(parts):
             offset_x = int(parts[index + 1])
             offset_y = int(parts[index + 2])
-            index += 3
-            continue
-        if re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)", part):
-            numeric.append(part)
+            index += 2
+        elif _IMAGE_NUMBER_RE.fullmatch(part):
+            numbers.append(part)
         index += 1
-    confidence, timeout_ms, legacy_x, legacy_y = _image_numeric_parts(
-        numeric,
-        click=click,
-    )
-    if not offset_x and not offset_y:
-        offset_x, offset_y = legacy_x, legacy_y
+    confidence = float(numbers[0]) if numbers else None
+    timeout_ms = int(float(numbers[1])) if len(numbers) >= 2 else None
     return (
         template_id,
         confidence,
@@ -791,69 +737,213 @@ def image_token_skip_on_miss(token: str) -> bool:
     return image_token_parts(token)[6]
 
 
+_IMAGE_WORDS = frozenset(IMAGE_CLICK_MODES | IMAGE_MISS_MODES | {"offset"})
+IMAGE_SYNTAX_HINT = (
+    "書き方: [Image:ID,ラベル,一致度,タイムアウト(ms),クリック,offset,x,y,skip]"
+    "（ID 以外は省略可。クリックは left / right / double）"
+)
+
+
+def _looks_like_image_param(text: str) -> bool:
+    """画像コマンドの指定（数値・予約語）として読まれる文字列か。"""
+    stripped = text.strip()
+    return bool(_IMAGE_NUMBER_RE.fullmatch(stripped)) or (
+        stripped.casefold() in _IMAGE_WORDS
+    )
+
+
+def _image_label_field(label: str) -> str:
+    """正規化で書き出すラベル欄。指定と区別できないラベルは引用符で囲む。"""
+    text = _sanitize_display_label(label).replace('"', "").strip()
+    if not text:
+        return ""
+    if _looks_like_image_param(text) or _is_near_image_word(text):
+        return f'"{text}"'
+    return text
+
+
+def _is_near_image_word(text: str) -> bool:
+    """予約語（right / skip …）に近い語か（書き間違いと区別できない）。"""
+    import difflib
+
+    return bool(
+        difflib.get_close_matches(
+            text.casefold(),
+            sorted(_IMAGE_WORDS),
+            n=1,
+            cutoff=0.75,
+        ),
+    )
+
+
+def _image_word_typo(template_id: str, field: str) -> str | None:
+    """ラベル欄の語が、予約語（right / skip …）の書き間違いらしいときの説明。
+
+    ラベルは表示用で読み捨てるため、"rigth" を黙ってラベル扱いすると
+    右クリックのつもりが左クリックになる。登録済みのラベルと同じなら問題ない。
+    """
+    import difflib
+
+    registered = lookup_image_label(template_id)
+    if registered and _sanitize_display_label(registered).replace('"', "") == field:
+        return None
+    if not _is_near_image_word(field):
+        return None
+    close = difflib.get_close_matches(
+        field.casefold(),
+        sorted(_IMAGE_WORDS),
+        n=1,
+        cutoff=0.75,
+    )
+    return (
+        f"「{field}」は {close[0]} の書き間違いではありませんか。"
+        f'ラベルとして書くなら "{field}" と引用符で囲んでください。'
+    )
+
+
+def _is_valid_confidence(text: str) -> bool:
+    try:
+        value = float(text)
+    except ValueError:
+        return False
+    return 0.0 < value <= 1.0
+
+
+def _analyze_image_bracket(
+    inner: str,
+    *,
+    wait_only: bool,
+) -> tuple[str | None, str | None]:
+    """[Image:…] / [WaitImage:…] を解析する。(内部トークン, エラー説明)。
+
+    Image でなければ (None, None)。推測で読み替えない（Q-13）:
+    - 一致度は 0 より大きく 1 以下、タイムアウトは 0 以上の整数（ms）
+    - 位置ずらしは offset,x,y。知らない語・重複したクリック種別はエラー
+    - ラベルは ID の直後に 1 つだけ（指定と同じ字面なら "…" で囲む）
+    旧形式は、意味が一通りに決まる 2 つだけ受け付ける:
+    - [Image:ID,right,10,5]（クリック種別のあとに整数 2 つ）→ offset,10,5
+    - [Image:ID,0.9,3000,10,5]（数値 4 つ）→ 0.9,3000,offset,10,5
+    """
+    prefix = "WaitImage:" if wait_only else "Image:"
+    match = re.match(
+        rf"^{re.escape(prefix)}(.*)$",
+        inner.strip(),
+        re.IGNORECASE | re.DOTALL,
+    )
+    if not match:
+        return None, None
+    fields = [field.strip() for field in match.group(1).split(",")]
+    if not fields or not fields[0]:
+        return None, f"画像 ID がありません。{IMAGE_SYNTAX_HINT}"
+    if any(not field for field in fields):
+        return None, f"空の欄があります。{IMAGE_SYNTAX_HINT}"
+    template_id = fields[0]
+    if ":" in template_id or _looks_like_image_param(template_id) and not template_id.isdigit():
+        return None, f"画像 ID が不正です: {template_id}"
+    rest = fields[1:]
+    if rest and rest[0].startswith('"') and rest[0].endswith('"') and len(rest[0]) >= 2:
+        rest = rest[1:]  # 引用符付きのラベル（表示用。読み捨てる）
+    elif rest and not _looks_like_image_param(rest[0]):
+        typo = _image_word_typo(template_id, rest[0])
+        if typo:
+            return None, typo
+        rest = rest[1:]  # ラベル（表示用。読み捨てる）
+    numbers: list[str] = []
+    click: str | None = None
+    offset: tuple[int, int] | None = None
+    skip_on_miss = False
+    index = 0
+    while index < len(rest):
+        field = rest[index]
+        lowered = field.casefold()
+        if lowered in IMAGE_CLICK_MODES:
+            if click is not None and click != lowered:
+                return None, f"クリックの種類が 2 つあります（{click} と {lowered}）。"
+            click = lowered
+        elif lowered in IMAGE_MISS_MODES:
+            skip_on_miss = True
+        elif lowered == "offset":
+            pair = rest[index + 1 : index + 3]
+            if (
+                offset is not None
+                or len(pair) != 2
+                or not all(_IMAGE_INT_RE.fullmatch(item) for item in pair)
+            ):
+                return None, "offset のあとには x,y を整数で書いてください（例: offset,10,-5）。"
+            offset = (int(pair[0]), int(pair[1]))
+            index += 2
+        elif _IMAGE_NUMBER_RE.fullmatch(field):
+            numbers.append(field)
+        else:
+            return None, f"画像コマンドの指定として読めません: {field}。{IMAGE_SYNTAX_HINT}"
+        index += 1
+    if offset is None:
+        if len(numbers) == 4 and all(_IMAGE_INT_RE.fullmatch(n) for n in numbers[2:]):
+            offset = (int(numbers[2]), int(numbers[3]))
+            numbers = numbers[:2]
+        elif (
+            len(numbers) == 2
+            and click in ("right", "double")
+            and all(_IMAGE_INT_RE.fullmatch(n) for n in numbers)
+            and not _is_valid_confidence(numbers[0])
+        ):
+            offset = (int(numbers[0]), int(numbers[1]))
+            numbers = []
+    if len(numbers) > 2:
+        return None, (
+            "数値が多すぎます。数値は「一致度, タイムアウト(ms)」の順に 2 つまでです。"
+            "位置をずらすときは offset,x,y と書いてください。"
+        )
+    confidence = ""
+    timeout_ms = ""
+    if numbers:
+        if not _is_valid_confidence(numbers[0]):
+            return None, (
+                f"一致度は 0 より大きく 1 以下で書いてください: {numbers[0]}"
+                "（位置をずらすときは offset,x,y）。"
+            )
+        confidence = str(float(numbers[0]))
+    if len(numbers) == 2:
+        if not re.fullmatch(r"\d+", numbers[1]):
+            return None, f"タイムアウトは 0 以上の整数（ミリ秒）で書いてください: {numbers[1]}"
+        timeout_ms = str(int(numbers[1]))
+    if wait_only:
+        # WaitImage はクリックしないので、クリック種別・位置ずらしは意味を持たない。
+        click = None
+        offset = None
+    return (
+        _build_image_token(
+            template_id,
+            confidence,
+            timeout_ms,
+            click=click or "left",
+            offset_x=offset[0] if offset else 0,
+            offset_y=offset[1] if offset else 0,
+            skip_on_miss=skip_on_miss,
+            wait_only=wait_only,
+        ),
+        None,
+    )
+
+
 def _parse_image_like_bracket(
     inner: str,
     *,
     wait_only: bool,
 ) -> str | None:
-    prefix = "WaitImage:" if wait_only else "Image:"
-    match = re.match(
-        rf"^{re.escape(prefix)}(.+)$",
-        inner.strip(),
-        re.IGNORECASE,
-    )
-    if not match:
-        return None
-    parts = [part.strip() for part in match.group(1).split(",") if part.strip()]
-    if not parts:
-        return None
-    template_id = parts[0]
-    confidence = ""
-    timeout_ms = ""
-    click = "left"
-    offset_x = 0
-    offset_y = 0
-    skip_on_miss = False
-    numeric: list[str] = []
-    index = 1
-    while index < len(parts):
-        part = parts[index]
-        lowered = part.casefold()
-        if lowered in IMAGE_MISS_MODES:
-            skip_on_miss = True
-            index += 1
-            continue
-        if lowered in IMAGE_CLICK_MODES:
-            click = lowered
-            index += 1
-            continue
-        if lowered == "offset" and index + 2 < len(parts):
-            offset_x = int(parts[index + 1])
-            offset_y = int(parts[index + 2])
-            index += 3
-            continue
-        if re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)", part):
-            numeric.append(part)
-        index += 1
-    parsed_confidence, parsed_timeout, legacy_x, legacy_y = (
-        _image_numeric_parts(numeric, click=click)
-    )
-    if parsed_confidence is not None:
-        confidence = str(parsed_confidence)
-    if parsed_timeout is not None:
-        timeout_ms = str(parsed_timeout)
-    if not offset_x and not offset_y:
-        offset_x, offset_y = legacy_x, legacy_y
-    return _build_image_token(
-        template_id,
-        confidence,
-        timeout_ms,
-        click=click,
-        offset_x=offset_x,
-        offset_y=offset_y,
-        skip_on_miss=skip_on_miss,
-        wait_only=wait_only,
-    )
+    token, _error = _analyze_image_bracket(inner, wait_only=wait_only)
+    return token
+
+
+def _image_bracket_error(inner: str) -> str | None:
+    """画像コマンドとして読めないときの説明。画像コマンドでなければ None。"""
+    for wait_only in (True, False):
+        token, error = _analyze_image_bracket(inner, wait_only=wait_only)
+        if token is not None:
+            return None
+        if error is not None:
+            return error
+    return None
 
 
 def _parse_wait_image_bracket_inner(inner: str) -> str | None:
@@ -1700,8 +1790,9 @@ def _format_image_token(token: str) -> str:
     ) = image_token_parts(token)
     parts: list[str] = [template_id]
     label = lookup_image_label(template_id)
-    if label:
-        parts.append(_sanitize_display_label(label))
+    label_field = _image_label_field(label) if label else ""
+    if label_field:
+        parts.append(label_field)
     if confidence is not None:
         parts.append(str(confidence))
     if timeout_ms is not None:
@@ -1999,6 +2090,7 @@ def _locate_bracket_error(text: str) -> tuple[int, str]:
             detail = (
                 _data_bracket_error(inner)
                 or _now_bracket_error(inner)
+                or _image_bracket_error(inner)
                 or _key_bracket_error(inner)
             )
             if detail:
