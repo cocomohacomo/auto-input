@@ -113,7 +113,7 @@ class FlowControlEditor(tk.Toplevel):
         )
         ttk.Radiobutton(
             action_frame,
-            text="処理を完了する（abort）",
+            text="実行を終了する（abort）",
             variable=self.action_var,
             value=ON_MATCH_ABORT,
         ).pack(anchor=tk.W)

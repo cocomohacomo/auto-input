@@ -64,6 +64,7 @@ from src.messages import (
     FAILSAFE_STOPPED,
     FINISH_NOTIFY_COMPLETE_DEFAULT,
     FINISH_NOTIFY_COMPLETE_TITLE,
+    FINISH_NOTIFY_ENDED_TITLE,
     FINISH_NOTIFY_ERROR_TITLE,
     FINISH_NOTIFY_STOPPED_DEFAULT,
     FINISH_NOTIFY_STOPPED_TITLE,
@@ -97,6 +98,7 @@ class AppController:
         self.state = AppState()
         self._engine = InputEngine(
             on_complete=self._on_input_complete,
+            on_ended=self._on_input_ended,
             on_error=self._on_input_error,
             on_stopped=self._on_input_stopped,
             on_progress=self._on_input_progress,
@@ -1261,6 +1263,13 @@ class AppController:
         self.pending_finish_notice = (title, text, kind)
 
     def _on_input_complete(self, message: str | None = None) -> None:
+        """完了: 全フローを最後まで実行した。
+
+        message 付きで呼ばれたときは「終了」として扱う（旧インターフェース互換）。
+        """
+        if message:
+            self._on_input_ended(message)
+            return
         from src.infra.app_log import write
 
         write("info", "scenario.complete")
@@ -1268,28 +1277,22 @@ class AppController:
         def apply() -> None:
             self.state.is_inputting = False
             self.state.processing_flow_order = 0
-            is_last_row = False
-            if self.state.excel and self.state.excel.rows:
-                is_last_row = (
-                    self.state.current_row_index >= len(self.state.excel.rows) - 1
-                )
-            advance = self._auto_advance_row and message is None
-            if (
-                advance
-                and self.state.excel
-                and self.state.current_row_index < len(self.state.excel.rows) - 1
-            ):
-                self.state.current_row_index += 1
-            if message:
-                self.state.status_message = message
-                notice = message
-            elif not self._auto_advance_row:
+            excel = self.state.excel
+            is_last_row = bool(
+                excel
+                and excel.rows
+                and self.state.current_row_index >= len(excel.rows) - 1
+            )
+            if not self._auto_advance_row:
+                # 行操作を含むシナリオ: 行の移動はシナリオが受け持つ（§5.3）
                 self.state.status_message = self._waiting_status_message()
                 notice = FINISH_NOTIFY_COMPLETE_DEFAULT
             elif is_last_row:
                 self.state.status_message = INPUT_COMPLETE_LAST_ROW
                 notice = INPUT_COMPLETE_LAST_ROW
             else:
+                if excel and excel.rows:
+                    self.state.current_row_index += 1
                 self.state.status_message = self._waiting_status_message()
                 notice = FINISH_NOTIFY_COMPLETE_DEFAULT
             self._queue_finish_notice(
@@ -1297,6 +1300,26 @@ class AppController:
                 notice,
                 "info",
             )
+            self.notify_change()
+
+        self._schedule_main(apply)
+
+    def _on_input_ended(self, reason: str) -> None:
+        """終了: シナリオの指示で途中で終えた（[Stop] / フロー制御 / 行の端）。
+
+        予定どおりの終わり方なのでエラーにはしないが、「完了」とは区別する。
+        カレント行は進めない（終了した行、または行操作で動かした行のまま）。
+        """
+        from src.infra.app_log import write
+
+        text = (reason or "").strip() or FINISH_NOTIFY_ENDED_TITLE
+        write("info", "scenario.ended", reason=text)
+
+        def apply() -> None:
+            self.state.is_inputting = False
+            self.state.processing_flow_order = 0
+            self.state.status_message = text
+            self._queue_finish_notice(FINISH_NOTIFY_ENDED_TITLE, text, "info")
             self.notify_change()
 
         self._schedule_main(apply)

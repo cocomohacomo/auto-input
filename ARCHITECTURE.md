@@ -83,7 +83,7 @@ infra/        Win32・永続化（setting_store, win_*）
 - **ワーカー**: `InputEngine` による SendInput シーケンス
 - **ホットキー**: 登録失敗は画面へ通知する。コールバック例外では監視を止めない。停止用の `WM_QUIT` は、そのスレッドのメッセージキューを作ってから送る
 - **実行中の画面**: エラー／終了通知ダイアログは実行が終わってから出す。右ペインは表示内容が変わらない限り作り直さない
-- **終了通知**: `notify_on_finish` がオンのとき、完了（info）・中断（warning）・エラー（error）を `pending_finish_notice` 経由で表示する
+- **終了通知**: `notify_on_finish` がオンのとき、完了（info）・終了（info。`[Stop]` / フロー制御 / 行の端で途中で終えた。行は進めない）・中断（warning）・エラー（error）を `pending_finish_notice` 経由で表示する
 
 ## キーボード注入アーキテクチャ（ハードウェアレベル送信）
 

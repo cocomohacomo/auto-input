@@ -19,10 +19,33 @@ CURRENT_ROW_NO_DATA = "データ行がありません。"
 CURRENT_ROW_SET_OUT_OF_RANGE = "カレント行の指定が範囲外です。"
 
 
+# --- 実行の終わり方（終了区分）-----------------------------------------
+# 完了: 全フローを最後まで実行した（カレント行を自動で進める対象）
+# 終了: シナリオの指示で途中で終えた（[Stop] / フロー制御の中止 / 行操作が端を越えた）。
+#       予定どおりの終わり方なのでエラーではないが、「完了」とは区別し、行は進めない。
+# 中断: 利用者や安全装置が止めた（FAILSAFE / 停止要求）
+# エラー: 続けられなかった
+
+
+def ended_by_stop_message(flow_order: int) -> str:
+    """[Stop] で終了したときの文。"""
+    return f"終了（フロー{flow_order}: [Stop]）"
+
+
+def ended_by_flow_control_message(flow_order: int) -> str:
+    """フロー制御の「終了」条件が成立したときの文。"""
+    return f"終了（フロー{flow_order}: フロー制御の条件が成立）"
+
+
 def current_row_end_message(flow_order: int, *, forward: bool) -> str:
-    """行操作がデータの端を越えたため、実行を終えたときの完了文。"""
+    """行操作がデータの端を越えたため、実行を終えたときの文。"""
     edge = "最終行" if forward else "先頭行"
-    return f"完了（フロー{flow_order}: {edge}を越えるため終了）"
+    return f"終了（フロー{flow_order}: {edge}を越えたため）"
+
+
+def skip_notice_message(from_flow: int, to_flow: int) -> str:
+    """[Skip] / フロー制御でジャンプしたときの通知（終了ではない）。"""
+    return f"フロー{from_flow}からフロー{to_flow}へスキップ"
 CURRENT_SHEET_NOT_SELECTED = "カレントシートが選択されていません。"
 IMAGE_MISS_SKIPPED = "画像が見つかりません（スキップ）"
 
@@ -109,6 +132,7 @@ KEY_STILL_HELD = (
 )
 UI_THREAD_TIMEOUT = "画面の処理が終わらないため入力を止めました。"
 FINISH_NOTIFY_COMPLETE_TITLE = "実行完了"
+FINISH_NOTIFY_ENDED_TITLE = "実行終了"
 FINISH_NOTIFY_STOPPED_TITLE = "実行中断"
 FINISH_NOTIFY_ERROR_TITLE = "実行エラー"
 FINISH_NOTIFY_COMPLETE_DEFAULT = "シナリオの実行が完了しました。"

@@ -80,6 +80,9 @@ from src.messages import (
     TARGET_CLOSED,
     TARGET_FOCUS_LOST,
     current_row_end_message,
+    ended_by_flow_control_message,
+    ended_by_stop_message,
+    skip_notice_message,
     invalid_cell_address_message,
     invalid_sheet_name_message,
     missing_data_id_message,
@@ -92,7 +95,8 @@ from src.infra.ui_invoke import (
     invoke_sync,
 )
 
-FlowAction = Literal["continue", "abort", "skip"]
+# continue: 次へ / end: シナリオの指示で終了 / skip: 指定フローへジャンプ
+FlowAction = Literal["continue", "end", "skip"]
 CLIPBOARD_SYNC_POLL_MS = 40
 CLIPBOARD_SYNC_TIMEOUT_MS = 400
 UI_INVOKE_TIMEOUT_SEC = DEFAULT_UI_INVOKE_TIMEOUT_SEC
@@ -168,6 +172,7 @@ class InputEngine:
     def __init__(
         self,
         on_complete: Callable[[str | None], None] | None = None,
+        on_ended: Callable[[str], None] | None = None,
         on_error: Callable[[str], None] | None = None,
         on_stopped: Callable[[str | None], None] | None = None,
         on_progress: Callable[[int], None] | None = None,
@@ -177,6 +182,8 @@ class InputEngine:
         on_current_row: Callable[[int], None] | None = None,
     ) -> None:
         self._on_complete = on_complete
+        # 終了（シナリオの指示で途中で終えた）。未指定なら on_complete(理由) へ渡す。
+        self._on_ended = on_ended
         self._on_error = on_error
         self._on_stopped = on_stopped
         self._on_progress = on_progress
@@ -380,9 +387,9 @@ class InputEngine:
         item = control.normalized()
         if item.on_match != ON_MATCH_SKIP_TO:
             return (
-                "abort",
+                "end",
                 None,
-                f"完了（フロー{steps[pc].order}: フロー制御で中止）",
+                ended_by_flow_control_message(steps[pc].order),
             )
         target_index = self._find_step_index(steps, item.target_flow)
         if target_index is None or target_index == pc:
@@ -395,9 +402,9 @@ class InputEngine:
         return (
             "skip",
             target_index,
-            (
-                f"完了（フロー{steps[pc].order}: "
-                f"フロー{steps[target_index].order}へスキップ）"
+            skip_notice_message(
+                steps[pc].order,
+                steps[target_index].order,
             ),
         )
 
@@ -828,9 +835,9 @@ class InputEngine:
         """操作トークン 1 つを実行する（待機・繰り返しの印は扱わない）。"""
         if is_stop_token(token):
             return (
-                "abort",
+                "end",
                 None,
-                f"完了（フロー{steps[pc].order}: [Stop]）",
+                ended_by_stop_message(steps[pc].order),
             )
         if is_skip_token(token):
             target_flow = skip_token_flow(token)
@@ -839,10 +846,7 @@ class InputEngine:
                 return (
                     "skip",
                     target_index,
-                    (
-                        f"完了（フロー{steps[pc].order}: "
-                        f"フロー{target_flow}へスキップ）"
-                    ),
+                    skip_notice_message(steps[pc].order, target_flow),
                 )
             self._warn_invalid_skip_target(
                 target_flow=target_flow,
@@ -854,7 +858,7 @@ class InputEngine:
             if self._apply_current_row_token(token, context):
                 return "continue", None, None
             return (
-                "abort",
+                "end",
                 None,
                 current_row_end_message(
                     steps[pc].order,
@@ -1004,8 +1008,8 @@ class InputEngine:
                 if self._stop.is_set():
                     self._notify_stopped(INPUT_ABORTED)
                     return
-                if token_action == "abort":
-                    self._notify_complete(message)
+                if token_action == "end":
+                    self._notify_ended(message or "")
                     return
                 if token_action == "skip" and skip_index is not None:
                     skip_count += 1
@@ -1078,6 +1082,13 @@ class InputEngine:
 
     def _notify_complete(self, message: str | None = None) -> None:
         self._safe_callback(self._on_complete, message)
+
+    def _notify_ended(self, reason: str) -> None:
+        """シナリオの指示で途中で終えたことを通知する（完了とは区別する）。"""
+        if self._on_ended is None:
+            self._safe_callback(self._on_complete, reason)
+            return
+        self._safe_callback(self._on_ended, reason)
 
     def _notify_error(self, message: str) -> None:
         self._safe_callback(self._on_error, message)

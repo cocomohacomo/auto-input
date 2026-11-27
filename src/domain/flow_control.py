@@ -161,7 +161,7 @@ def format_flow_control_summary(control: FlowControl | None) -> str:
     if item.on_match == ON_MATCH_SKIP_TO:
         action = f"フロー{item.target_flow}へスキップ"
     else:
-        action = "完了"
+        action = "終了"
     return f"{condition} → {action}"
 
 

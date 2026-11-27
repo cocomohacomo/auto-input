@@ -523,7 +523,7 @@ class TestInputEngine(unittest.TestCase):
         mock_clipboard.set_text.assert_not_called()
         mock_hotkey.assert_not_called()
         done.assert_called_once()
-        self.assertIn("中止", done.call_args[0][0])
+        self.assertIn("フロー制御の条件が成立", done.call_args[0][0])
 
     @patch("src.services.input_engine.time.sleep")
     @patch("src.services.input_engine.win_keyboard.hotkey_ctrl_v")
@@ -653,7 +653,7 @@ class TestInputEngine(unittest.TestCase):
         engine._thread.join(timeout=2)
 
         done.assert_called_once()
-        self.assertIn("中止", done.call_args[0][0])
+        self.assertIn("フロー制御の条件が成立", done.call_args[0][0])
         mock_execute.assert_called_once_with(
             tokens[0],
             unittest.mock.ANY,
@@ -794,7 +794,7 @@ class TestInputEngineSkip(unittest.TestCase):
             steps=steps,
             pc=1,
         )
-        self.assertEqual(action, "abort")
+        self.assertEqual(action, "end")
         self.assertIsNone(skip_index)
 
     def test_repeat_zero_skips_body(self) -> None:
@@ -1090,7 +1090,7 @@ class TestInputEngineSkip(unittest.TestCase):
         mock_type_text.assert_not_called()
         sent.assert_called_once_with(1, "stop")
         done.assert_called_once()
-        self.assertIn("中止", done.call_args[0][0])
+        self.assertIn("フロー制御の条件が成立", done.call_args[0][0])
 
     @patch("src.services.input_engine.time.sleep")
     @patch("src.services.input_engine.win_keyboard.hotkey_ctrl_v")

@@ -72,7 +72,7 @@ class TestRowEdge(unittest.TestCase):
         )
         sends = [item for item in log if item.startswith("send:")]
         self.assertEqual(sends, ["send:r1", "send:r2", "send:r3", "send:r4", "send:r5"])
-        self.assertEqual(end, ("complete", "完了（フロー1: 最終行を越えるため終了）"))
+        self.assertEqual(end, ("complete", "終了（フロー1: 最終行を越えたため）"))
         self.assertEqual(row, 5)
 
     def test_down_by_more_than_remaining_rows_does_not_move(self) -> None:
