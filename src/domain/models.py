@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
-from enum import Enum, auto
 
 from src.domain.cell_value import CellRaw
 from src.domain.flow_control import FlowControl
@@ -18,14 +17,6 @@ DATA_VIEW_SHEET = "sheet"
 DATA_VIEW_ROW_LEGACY = "row"
 SHEET_VIEW_MAX_ROWS = 2000
 SHEET_VIEW_MAX_COLS = 100
-
-
-class WindowMatch(Enum):
-    """ウィンドウ検索結果。"""
-
-    NONE = auto()
-    CANDIDATES = auto()
-    SELECTED = auto()
 
 
 @dataclass
@@ -147,7 +138,6 @@ class ExecutionContext:
     current_sheet_name: str = ""
     clear_clipboard_per_flow: bool = False
     image_match_full_desktop: bool = False
-    last_image_template_id: str | None = None
     on_empty_data: str = "skip"
     stop_on_user_input: bool = False
     flow_interval_ms: int = 0

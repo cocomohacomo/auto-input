@@ -23,3 +23,22 @@ def _test_tk(*args: object, **kwargs: object) -> tk.Tk:
 
 
 tk.Tk = _test_tk  # type: ignore[misc]
+
+
+try:
+    import gc
+
+    import pytest
+
+    @pytest.fixture(autouse=True)
+    def _collect_tk_objects_on_main_thread():
+        """各テストの後に、画面スレッドでガベージコレクションしておく。
+
+        画面テストが残した Tk の部品が、ほかのテストのスレッド（ホットキー監視など）で
+        回収されると、Tcl が「スレッド違い」で強制終了する（Tcl_AsyncDelete）。
+        """
+        yield
+        gc.collect()
+
+except ImportError:  # pytest 以外（unittest）で実行するとき
+    pass

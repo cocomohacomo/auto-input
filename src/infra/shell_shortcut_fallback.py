@@ -235,25 +235,3 @@ def confirm_verifiable_shortcut(
     return bool(shortcut_effect_visible(hold_names, action_keys))
 
 
-def ensure_shell_shortcut(
-    hold_names: list[str],
-    action_keys: list[str],
-    *,
-    verify_sec: float = SHORTCUT_VERIFY_SEC,
-) -> bool:
-    """送信後に効果を確かめ、無ければ代わりに起動する（確かめ方のある表の項目すべて）。"""
-    shortcut = find_shell_shortcut(hold_names, action_keys)
-    if shortcut is None or shortcut.effect_visible is None:
-        return True
-    if verify_sec > 0:
-        time.sleep(verify_sec)
-    if shortcut_effect_visible(hold_names, action_keys):
-        return True
-    ok = try_shell_shortcut_fallback(hold_names, action_keys)
-    debug_log(
-        "shell_shortcut.ensure",
-        hold=hold_names,
-        actions=action_keys,
-        fallback=ok,
-    )
-    return ok

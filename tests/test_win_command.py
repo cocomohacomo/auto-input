@@ -3,13 +3,13 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
+from src.domain.key_chord import chord_token
 from src.domain.nav_parse import parse_nav_line
 from src.infra.win_command import (
     WinCommandKind,
     classify_win_command,
-    execute_token_with_focus_restore,
-    execute_win_command,
-    is_win_command_token,
+    WinCommandContext,
+    execute_token,
     plan_from_chord_token,
     requires_ui_thread,
     split_hold_before_win,
@@ -64,13 +64,13 @@ class TestWinCommandClassify(unittest.TestCase):
         assert plan is not None
         self.assertFalse(requires_ui_thread(plan))
 
-    def test_is_win_command_token(self) -> None:
+    def test_win_command_tokens_have_a_plan(self) -> None:
         vd = parse_nav_line("[Ctrl+Win+Right*2]")[0]
         snap = parse_nav_line("[(Win)+Up]")[0]
-        self.assertTrue(is_win_command_token(vd))
-        self.assertTrue(is_win_command_token(snap))
-        self.assertTrue(is_win_command_token("win"))
-        self.assertFalse(is_win_command_token("tab"))
+        self.assertIsNotNone(token_plan(vd))
+        self.assertIsNotNone(token_plan(snap))
+        self.assertIsNotNone(token_plan("win"))
+        self.assertIsNone(token_plan("tab"))
 
     def test_split_hold_before_win(self) -> None:
         self.assertEqual(
@@ -87,12 +87,8 @@ class TestWinCommandClassify(unittest.TestCase):
 class TestWinCommandExecute(unittest.TestCase):
     """Win コマンド実行。"""
 
-    def _assert_skips_shell_focus_dance(self, token: str) -> None:
+    def _assert_runs_without_error(self, token: str) -> None:
         with (
-            patch(
-                "src.infra.win_keyboard._prepare_system_hotkey_focus",
-            ) as prepare,
-            patch("src.infra.win_keyboard._restore_foreground") as restore,
             patch(
                 "src.infra.hardware_keyboard.send_chord_from_names",
             ) as chord,
@@ -110,16 +106,14 @@ class TestWinCommandExecute(unittest.TestCase):
                 return_value=True,
             ),
         ):
-            execute_token_with_focus_restore(token, restore_hwnd=0xBEEF)
-        prepare.assert_not_called()
-        restore.assert_not_called()
+            execute_token(token, WinCommandContext(restore_hwnd=0xBEEF))
 
     @patch("src.infra.win_virtual_desktop.move_virtual_desktop", return_value=2)
     def test_ctrl_win_vd_uses_pyvda(self, move: MagicMock) -> None:
         token = parse_nav_line("[(Ctrl+Win)+Right*2]")[0]
         plan = token_plan(token)
         self.assertIsNotNone(plan)
-        execute_token_with_focus_restore(token, restore_hwnd=0xBEEF)
+        execute_token(token, WinCommandContext(restore_hwnd=0xBEEF))
         move.assert_called_once_with("right", 2)
 
     @patch(
@@ -127,65 +121,43 @@ class TestWinCommandExecute(unittest.TestCase):
         return_value=True,
     )
     @patch("src.infra.hardware_keyboard.send_chord_from_names")
-    @patch("src.infra.win_keyboard._restore_foreground")
-    @patch("src.infra.win_keyboard._prepare_system_hotkey_focus", return_value=0xCAFE)
     def test_shift_win_s_skips_shell_focus_dance(
         self,
-        prepare: MagicMock,
-        restore: MagicMock,
         chord: MagicMock,
         _confirm: MagicMock,
     ) -> None:
         token = parse_nav_line("[Shift+Win+S]")[0]
-        execute_token_with_focus_restore(token, restore_hwnd=0xBEEF)
-        prepare.assert_not_called()
-        restore.assert_not_called()
+        execute_token(token, WinCommandContext(restore_hwnd=0xBEEF))
         chord.assert_called_once_with(["shift", "win"], ["s"])
 
     @patch("src.infra.hardware_keyboard.send_chord_from_names")
-    @patch("src.infra.win_keyboard._restore_foreground")
-    @patch("src.infra.win_keyboard._prepare_system_hotkey_focus")
     def test_win_tab_skips_shell_focus_dance(
         self,
-        prepare: MagicMock,
-        restore: MagicMock,
         chord: MagicMock,
     ) -> None:
         token = parse_nav_line("[(Win)+Tab]")[0]
-        execute_token_with_focus_restore(token, restore_hwnd=0xBEEF)
-        prepare.assert_not_called()
-        restore.assert_not_called()
+        execute_token(token, WinCommandContext(restore_hwnd=0xBEEF))
         chord.assert_called_once_with(["win"], ["tab"])
 
     @patch("src.infra.win_window_snap.apply_win_arrow_actions", return_value=True)
-    @patch("src.infra.win_keyboard._restore_foreground")
-    @patch("src.infra.win_keyboard._prepare_system_hotkey_focus")
     def test_win_snap_skips_shell_focus_dance(
         self,
-        prepare: MagicMock,
-        restore: MagicMock,
         snap: MagicMock,
     ) -> None:
         token = parse_nav_line("[(Win)+Up]")[0]
-        execute_token_with_focus_restore(
+        execute_token(
             token,
-            restore_hwnd=0xBEEF,
-            target_hwnd=0xBEEF,
+            WinCommandContext(restore_hwnd=0xBEEF, target_hwnd=0xBEEF),
         )
-        prepare.assert_not_called()
-        restore.assert_not_called()
         snap.assert_called_once()
 
-    @patch("src.infra.win_keyboard._restore_foreground")
     @patch("src.infra.win_virtual_desktop.move_virtual_desktop", return_value=2)
     def test_vd_skips_foreground_restore(
         self,
         _move: MagicMock,
-        restore: MagicMock,
     ) -> None:
         token = parse_nav_line("[Ctrl+Win+Right*2]")[0]
-        execute_token_with_focus_restore(token, restore_hwnd=0xBEEF)
-        restore.assert_not_called()
+        execute_token(token, WinCommandContext(restore_hwnd=0xBEEF))
 
     def test_hardware_win_composites_skip_shell_focus_dance(self) -> None:
         for line in (
@@ -195,7 +167,7 @@ class TestWinCommandExecute(unittest.TestCase):
         ):
             with self.subTest(line=line):
                 token = parse_nav_line(line)[0]
-                self._assert_skips_shell_focus_dance(token)
+                self._assert_runs_without_error(token)
 
     def test_win_arrow_api_failure_raises(self) -> None:
         with patch(
@@ -203,7 +175,7 @@ class TestWinCommandExecute(unittest.TestCase):
             return_value=False,
         ):
             with self.assertRaises(KeyboardError):
-                execute_win_command(["win"], ["up"])
+                execute_token(chord_token(["win"], ["up"]))
 
     @patch(
         "src.infra.shell_shortcut_fallback.confirm_verifiable_shortcut",
@@ -215,7 +187,7 @@ class TestWinCommandExecute(unittest.TestCase):
         chord: MagicMock,
         confirm: MagicMock,
     ) -> None:
-        self.assertTrue(execute_win_command(["win"], ["e"]))
+        self.assertTrue(execute_token(chord_token(["win"], ["e"])))
         chord.assert_called_once_with(["win"], ["e"])
         confirm.assert_called_once()
 
@@ -230,7 +202,7 @@ class TestWinCommandExecute(unittest.TestCase):
         _confirm: MagicMock,
     ) -> None:
         with self.assertRaises(KeyboardError) as ctx:
-            execute_win_command(["win"], ["e"])
+            execute_token(chord_token(["win"], ["e"]))
         self.assertIn("効果を確認できませんでした", str(ctx.exception))
 
     @patch(
@@ -240,7 +212,7 @@ class TestWinCommandExecute(unittest.TestCase):
     def test_vd_shortfall_raises(self, _move: MagicMock) -> None:
         token = parse_nav_line("[Ctrl+Win+Right*2]")[0]
         with self.assertRaises(KeyboardError) as ctx:
-            execute_token_with_focus_restore(token, restore_hwnd=0xBEEF)
+            execute_token(token, WinCommandContext(restore_hwnd=0xBEEF))
         self.assertIn("1 回で止まりました", str(ctx.exception))
 
     @patch(
@@ -261,7 +233,7 @@ class TestWinCommandExecute(unittest.TestCase):
         fallback: MagicMock,
         _confirm: MagicMock,
     ) -> None:
-        self.assertTrue(execute_win_command(["win"], ["e"]))
+        self.assertTrue(execute_token(chord_token(["win"], ["e"])))
         fallback.assert_called_once_with(["win"], ["e"])
 
 

@@ -628,7 +628,6 @@ class InputEngine:
             template_id_hint = image_token_parts(token)[0]
             self._notice(f"{IMAGE_MISS_SKIPPED}: {template_id_hint}")
             return None
-        context.last_image_template_id = template_id
         return template_id
 
     def _press_token(

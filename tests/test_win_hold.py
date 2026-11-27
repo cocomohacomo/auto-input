@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 from src.domain.nav_parse import parse_nav_line
 from src.infra import win_keyboard
 from src.infra.win_window_snap import maximize_window
+from src.services.input_router import requires_ui_thread_for_token
 
 
 class TestWinHoldRouting(unittest.TestCase):
@@ -13,23 +14,23 @@ class TestWinHoldRouting(unittest.TestCase):
 
     def test_win_arrow_hold_is_not_system_hotkey(self) -> None:
         token = parse_nav_line("[(Win)+Up]")[0]
-        self.assertFalse(win_keyboard.is_system_hotkey_chord_token(token))
+        self.assertFalse(requires_ui_thread_for_token(token))
 
     def test_win_down_hold_is_not_system_hotkey(self) -> None:
         token = parse_nav_line("[(Win)+Down]")[0]
-        self.assertFalse(win_keyboard.is_system_hotkey_chord_token(token))
+        self.assertFalse(requires_ui_thread_for_token(token))
 
     def test_ctrl_win_vd_hold_is_system_hotkey(self) -> None:
         token = parse_nav_line("[(Ctrl+Win)+Right*2]")[0]
-        self.assertTrue(win_keyboard.is_system_hotkey_chord_token(token))
+        self.assertTrue(requires_ui_thread_for_token(token))
 
     def test_win_tab_hold_is_not_system_hotkey(self) -> None:
         token = parse_nav_line("[(Win)+Tab]")[0]
-        self.assertFalse(win_keyboard.is_system_hotkey_chord_token(token))
+        self.assertFalse(requires_ui_thread_for_token(token))
 
     def test_shift_win_s_hold_is_not_system_hotkey(self) -> None:
         token = parse_nav_line("[(Shift+Win)+S]")[0]
-        self.assertFalse(win_keyboard.is_system_hotkey_chord_token(token))
+        self.assertFalse(requires_ui_thread_for_token(token))
 
 
 class TestWinArrowApi(unittest.TestCase):

@@ -40,13 +40,13 @@ from src.domain.models import (
     DATA_VIEW_TABLE,
 )
 from src.domain.trigger_parse import DEFAULT_HOTKEY, format_hotkey, parse_hotkey
+from src.paths import config_path
 from src.infra.hardware_keyboard import (
     DEFAULT_STEP_DELAY_MS,
     normalize_step_delay_ms,
 )
 from src.infra.image_match.factory import ENGINE_NAME, default_engine_name
 from src.infra.app_log import DEFAULT_LOG_LEVEL, normalize_log_level
-from src.paths import config_path, legacy_recent_nav_path, legacy_setting_path
 
 # JSON スキーマ番号。アプリ版（APP_VERSION）とは独立して進める。
 CONFIG_VERSION = 3

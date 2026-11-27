@@ -117,8 +117,6 @@ class TestHotkeyCommandSendInput(unittest.TestCase):
     def _capture_press_nav(
         self,
         line: str,
-        *,
-        system: bool = False,
     ) -> list[tuple[int, bool]]:
         events: list[tuple[int, bool]] = []
 
@@ -130,11 +128,10 @@ class TestHotkeyCommandSendInput(unittest.TestCase):
             return count
 
         token = parse_nav_line(line)[0]
+        from src.services.input_router import execute_token
+
         with patch.object(win_keyboard.user32, "SendInput", side_effect=hook):
-            if system:
-                win_keyboard.press_system_hotkey_token(token, restore_hwnd=None)
-            else:
-                win_keyboard.press_nav_token(token)
+            execute_token(token)
         return events
 
     def test_alt_tab_repeat_holds_alt(self) -> None:
@@ -154,30 +151,11 @@ class TestHotkeyCommandSendInput(unittest.TestCase):
 
     @patch("src.infra.win_virtual_desktop.move_virtual_desktop", return_value=2)
     def test_ctrl_win_right_repeat_holds_modifiers(self, move_mock: MagicMock) -> None:
+        from src.services.input_router import RouterContext, execute_token
+
         token = parse_nav_line("[Ctrl+Win+Right*2]")[0]
-        win_keyboard.press_system_hotkey_token(token, restore_hwnd=0xBEEF)
+        execute_token(token, RouterContext(target_hwnd=0xBEEF, restore_hwnd=0xBEEF))
         move_mock.assert_called_once_with("right", 2)
-
-    @patch("src.infra.win_keyboard._restore_foreground")
-    @patch("src.infra.win_virtual_desktop.move_virtual_desktop", return_value=2)
-    def test_virtual_desktop_nav_skips_foreground_restore(
-        self,
-        _move: MagicMock,
-        restore: MagicMock,
-    ) -> None:
-        win_keyboard.press_system_hotkey_token(
-            "chord:ctrl+win|right|right",
-            restore_hwnd=0xBEEF,
-        )
-        restore.assert_not_called()
-
-    def test_is_virtual_desktop_nav_spec(self) -> None:
-        self.assertTrue(
-            win_keyboard.is_virtual_desktop_nav_spec("ctrl+win+right")
-        )
-        self.assertFalse(
-            win_keyboard.is_virtual_desktop_nav_spec("ctrl+win+d")
-        )
 
     def test_four_key_combo_holds_three_modifiers(self) -> None:
         events = self._capture_press_nav("[Ctrl+Alt+Shift+Tab*3]")

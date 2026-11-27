@@ -121,12 +121,8 @@ class TestRouterWinTap(unittest.TestCase):
         press.assert_called_once_with("win")
 
     @patch("src.infra.win_key.press_win_key")
-    @patch("src.infra.win_keyboard._prepare_system_hotkey_focus")
-    @patch("src.infra.win_keyboard._restore_foreground")
-    def test_win_tap_skips_shell_focus_dance(
+    def test_win_tap_uses_win_key(
         self,
-        restore: MagicMock,
-        prepare: MagicMock,
         press_win: MagicMock,
     ) -> None:
         from src.services.input_router import RouterContext, execute_token
@@ -136,8 +132,6 @@ class TestRouterWinTap(unittest.TestCase):
             RouterContext(target_hwnd=42, restore_hwnd=42),
         )
         press_win.assert_called_once()
-        prepare.assert_not_called()
-        restore.assert_not_called()
 
 
 if __name__ == "__main__":

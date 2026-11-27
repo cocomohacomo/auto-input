@@ -7,11 +7,13 @@ from src.infra import win_keyboard
 
 
 class TestTextTokenKeyboard(unittest.TestCase):
-    """press_nav_token の文字列トークン。"""
+    """文字列トークン。"""
 
     @patch("src.infra.win_keyboard.type_text")
     def test_press_text_token(self, mock_type_text: MagicMock) -> None:
-        win_keyboard.press_nav_token("text:こんにちは")
+        from src.services.input_router import execute_token
+
+        execute_token("text:こんにちは")
         mock_type_text.assert_called_once_with("こんにちは")
 
     @patch("src.infra.win_keyboard._send_unicode_units")

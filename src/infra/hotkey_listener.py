@@ -58,9 +58,6 @@ class HotkeyListener:
     def is_running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
-    def set_hotkey(self, hotkey: HotkeySpec) -> None:
-        self._hotkey = hotkey
-
     def start(self) -> bool:
         """監視を開始する。ホットキーを登録できたら True。"""
         if self.is_running:

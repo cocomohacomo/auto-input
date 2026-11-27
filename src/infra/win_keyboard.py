@@ -29,30 +29,15 @@ KEYEVENTF_EXTENDEDKEY = 0x0001
 KEYEVENTF_UNICODE = 0x0004
 KEYEVENTF_SCANCODE = 0x0008
 MAPVK_VK_TO_VSC = 0
-HOTKEY_PACED_INTERVAL_SEC = 0.015
-WIN_HOLD_DOWN_DELAY_SEC = 0.05
-WIN_ACTION_GAP_SEC = 0.03
-SYSTEM_HOTKEY_POST_DELAY_SEC = 0.12
 
 VK_TAB = 0x09
 VK_RETURN = 0x0D
 VK_SHIFT = 0x10
 VK_CONTROL = 0x11
 VK_MENU = 0x12
-VK_SPACE = 0x20
 VK_LEFT = 0x25
-VK_UP = 0x26
-VK_RIGHT = 0x27
-VK_DOWN = 0x28
-VK_ESCAPE = 0x1B
 VK_HOME = 0x24
-VK_END = 0x23
-VK_BACK = 0x08
-VK_DELETE = 0x2E
 VK_INSERT = 0x2D
-VK_PRIOR = 0x21
-VK_NEXT = 0x22
-VK_SNAPSHOT = 0x2C
 VK_LWIN = 0x5B
 VK_RWIN = 0x5C
 VK_LCONTROL = 0xA2
@@ -62,7 +47,6 @@ VK_RMENU = 0xA5
 VK_LSHIFT = 0xA0
 VK_RSHIFT = 0xA1
 VK_F1 = 0x70
-VK_F12 = 0x7B
 HOTKEY_RELEASE_TIMEOUT_SEC = 2.0
 HOTKEY_RELEASE_POLL_SEC = 0.02
 HOTKEY_RELEASE_SETTLE_SEC = 0.03
@@ -385,90 +369,6 @@ def wait_for_physical_release(
         raise KeyboardError(KEY_STILL_HELD)
 
 
-def _prepare_system_hotkey_focus() -> int | None:
-    """Win 系 OS ショートカット向けにデスクトップへフォーカスを移す。"""
-    from src.infra import win_window
-
-    _grant_foreground_permission()
-    previous = user32.GetForegroundWindow()
-    debug_log("keyboard.system_hotkey.prepare", previous_hwnd=int(previous or 0))
-    desktop = user32.FindWindowW("Progman", None)
-    debug_log("keyboard.system_hotkey.desktop", desktop_hwnd=int(desktop or 0))
-    if desktop:
-        try:
-            win_window.activate(desktop)
-        except win_window.WindowError:
-            user32.SetForegroundWindow(desktop)
-        time.sleep(HOTKEY_PACED_INTERVAL_SEC)
-    return previous
-
-
-def _restore_foreground(hwnd: int | None) -> None:
-    """以前の前面ウィンドウを復元する。"""
-    from src.infra import win_window
-
-    if not hwnd:
-        return
-    debug_log("keyboard.system_hotkey.restore.wait", seconds=SYSTEM_HOTKEY_POST_DELAY_SEC)
-    time.sleep(SYSTEM_HOTKEY_POST_DELAY_SEC)
-    _grant_foreground_permission()
-    try:
-        debug_log("keyboard.system_hotkey.restore.activate", hwnd=int(hwnd))
-        win_window.activate(hwnd)
-    except win_window.WindowError:
-        debug_log("keyboard.system_hotkey.restore.setforeground", hwnd=int(hwnd))
-        user32.SetForegroundWindow(hwnd)
-    time.sleep(HOTKEY_PACED_INTERVAL_SEC)
-
-
-def virtual_desktop_nav_direction(spec: str) -> str | None:
-    """仮想デスクトップ移動の方向 (left/right)。該当しなければ None。"""
-    parts = [part.strip().casefold() for part in spec.split("+") if part.strip()]
-    if len(parts) < 3:
-        return None
-    key = parts[-1]
-    mods = set(parts[:-1])
-    if key not in ("left", "right"):
-        return None
-    if not {"win", "ctrl"}.issubset(mods):
-        return None
-    return key
-
-
-def virtual_desktop_from_chord_token(token: str) -> tuple[str, int] | None:
-    """chord:ctrl+win|right|right から VD 移動 (方向, 回数)。"""
-    from src.infra.win_command import (
-        WinCommandKind,
-        plan_from_chord_token,
-    )
-
-    plan = plan_from_chord_token(token)
-    if plan is None or plan.kind != WinCommandKind.VIRTUAL_DESKTOP:
-        return None
-    assert plan.vd_direction is not None
-    return plan.vd_direction, plan.vd_count
-
-
-def is_system_hotkey_chord_token(token: str) -> bool:
-    """UI スレッド経由の特殊処理が必要なキー組み合わせトークンか。"""
-    from src.services.input_router import requires_ui_thread_for_token
-
-    return requires_ui_thread_for_token(token)
-
-
-def is_virtual_desktop_nav_spec(spec: str) -> bool:
-    """仮想デスクトップ移動 (Ctrl+Win+Left/Right) か。"""
-    return virtual_desktop_nav_direction(spec) is not None
-
-
-def is_system_hotkey_spec(spec: str) -> bool:
-    """Win 修飾キーを含む OS ショートカットか。"""
-    parts = [part.strip().casefold() for part in spec.split("+") if part.strip()]
-    if len(parts) < 2:
-        return False
-    return "win" in parts[:-1]
-
-
 def _finish_paired_send(
     sent: int,
     count: int,
@@ -561,10 +461,6 @@ def _send_unicode_units(code_units: list[int]) -> None:
         events,
         what="SendInput unicode failed",
     )
-
-
-def _send_unicode_unit(code_unit: int) -> None:
-    _send_unicode_units([code_unit])
 
 
 def _char_step_delay_sec() -> float:
@@ -740,21 +636,6 @@ def _ordered_hotkey_modifiers(mod_names: list[str]) -> list[int]:
     return mod_vks
 
 
-def _resolve_hold_vks(hold_names: list[str]) -> list[int] | None:
-    """長押しキー名から VK 列を返す。"""
-    hold_vks: list[int] = []
-    for name in hold_names:
-        if name in HOTKEY_MOD_MAP:
-            vk = HOTKEY_MOD_MAP[name]
-        else:
-            vk = _resolve_key_vk(name)
-        if vk is None:
-            return None
-        if vk not in hold_vks:
-            hold_vks.append(vk)
-    return hold_vks
-
-
 def _send_vk_hardware(
     vk: int,
     *,
@@ -792,33 +673,6 @@ def press_chord_keys(hold: list[str], action_keys: list[str]) -> None:
     except KeyChordError as exc:
         raise KeyboardError(str(exc)) from exc
     execute_token(token)
-
-
-def press_system_hotkey_token(
-    token: str,
-    *,
-    restore_hwnd: int | None = None,
-) -> None:
-    """Win 系 OS ショートカットを入力先ウィンドウ付きで送信する。"""
-    from src.services.input_router import RouterContext, execute_token
-
-    execute_token(
-        token,
-        RouterContext(restore_hwnd=restore_hwnd, target_hwnd=restore_hwnd),
-    )
-
-
-def press_nav_token(token: str) -> None:
-    """遷移トークン（キー / ホットキー / 文字列）を送信する。"""
-    from src.services.input_router import execute_token
-
-    execute_token(token)
-
-
-def press_tokens(tokens: list[str]) -> None:
-    """トークン列を連続送信する。"""
-    for token in tokens:
-        press_token(token)
 
 
 def hotkey_ctrl_v() -> None:

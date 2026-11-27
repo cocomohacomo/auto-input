@@ -9,13 +9,10 @@ from src.domain.cell_value import (
     VALUE_KINDS,
 )
 from src.domain import key_names
-from src.domain.key_chord import MODIFIER_KEYS
 
 # キャレット記法では略記（d=Down, e=Enter, l=Left …）の並びとぶつかる別名。
 # ブラケット内（[Del]）でだけ受け付ける。例: キャレットの del は Down,Enter,Left のまま。
 BRACKET_ONLY_KEY_ALIASES = frozenset({"del"})
-# 数字キーを単独で押すための記法 [Key:1]（[1] は 1ms 待機になるため）。
-KEY_BRACKET_PREFIX = "key:"
 
 HOTKEY_REPEAT_SUFFIX_RE = re.compile(r"^\*(?P<repeat>\d+)$")
 
@@ -26,7 +23,6 @@ CARET_TO_MOD: dict[str, str] = {
     "!": "alt",
     "#": "win",
 }
-MODIFIER_ORDER = MODIFIER_KEYS  # 表示・正規化の並び（key_chord と共通）
 MODIFIER_LABELS: dict[str, str] = {
     key.name: key.label for key in key_names.MODIFIER_KEYS
 }
@@ -54,7 +50,6 @@ KEY_ALIASES: tuple[tuple[str, str], ...] = tuple(
 DISPLAY_LABELS: dict[str, str] = key_names.display_labels()
 
 MODIFIER_ALIASES: dict[str, str] = key_names.modifier_spellings()
-STANDALONE_MODIFIER_TOKENS = frozenset(MODIFIER_ALIASES.values())
 MODIFIER_NAME_ALIASES: tuple[tuple[str, str], ...] = tuple(
     sorted(
         MODIFIER_ALIASES.items(),
@@ -120,5 +115,4 @@ EXCEL_MAX_COL = 16384
 EXCEL_MAX_ROW = 1_048_576
 EXCEL_MAX_SHEET_NAME = 31
 EXCEL_INVALID_SHEET_CHARS = frozenset(r"\/?*[]:")
-IMAGE_BRACKET_PREFIX_RE = re.compile(r"^Image:(.+)$", re.IGNORECASE)
 F_KEY_PATTERN = re.compile(r"f(1[0-2]|[1-9])", re.IGNORECASE)

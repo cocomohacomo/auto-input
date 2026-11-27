@@ -21,11 +21,3 @@ def config_path() -> Path:
     return app_dir() / "config.json"
 
 
-def legacy_setting_path() -> Path:
-    """旧 setting.txt のフルパス（移行用）。"""
-    return app_dir() / "setting.txt"
-
-
-def legacy_recent_nav_path() -> Path:
-    """旧 recent_nav.json のフルパス（移行用）。"""
-    return app_dir() / "recent_nav.json"

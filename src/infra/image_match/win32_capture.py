@@ -216,22 +216,6 @@ def mask_boxes(
     return image
 
 
-def capture_region(left: int, top: int, right: int, bottom: int) -> Image.Image:
-    """画面矩形をキャプチャする（DPI スケールを補正）。"""
-    width = max(0, right - left)
-    height = max(0, bottom - top)
-    if width == 0 or height == 0:
-        return Image.new("RGB", (1, 1), color=(0, 0, 0))
-    image, scale = grab_virtual_screen()
-    box = clamp_bbox(
-        scale.screen_to_image_bbox((left, top, right, bottom)),
-        image.size,
-    )
-    if box is None:
-        return Image.new("RGB", (1, 1), color=(0, 0, 0))
-    return image.crop(box)
-
-
 def capture_overlay_bbox(
     bbox: tuple[int, int, int, int],
     *,

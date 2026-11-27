@@ -9,7 +9,6 @@ from tkinter import ttk
 from src.domain.flow_control import (
     ON_MATCH_ABORT,
     ON_MATCH_SKIP_TO,
-    SOURCE_CLIPBOARD,
     SOURCE_IMAGE,
     SOURCE_NUMERIC,
     FlowControl,

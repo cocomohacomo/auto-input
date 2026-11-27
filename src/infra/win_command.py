@@ -41,15 +41,6 @@ class WinCommandContext:
     restore_hwnd: int | None = None
 
 
-def parse_hold_parts(hold_spec: str) -> list[str]:
-    """hold 修飾キー列を正規化する。"""
-    return [
-        part.strip().casefold()
-        for part in hold_spec.split("+")
-        if part.strip()
-    ]
-
-
 def split_hold_before_win(hold_names: list[str]) -> tuple[list[str], bool]:
     """Win 以前の修飾キーと Win の有無に分割する。"""
     pre_win: list[str] = []
@@ -126,11 +117,6 @@ def plan_from_chord_token(token: str) -> WinCommandPlan | None:
 def requires_ui_thread(plan: WinCommandPlan) -> bool:
     """UI スレッド実行が必要か（仮想デスクトップ API のみ）。"""
     return plan.kind == WinCommandKind.VIRTUAL_DESKTOP
-
-
-def is_win_command_token(token: str) -> bool:
-    """Win 関連コマンドトークンか。"""
-    return token_plan(token) is not None
 
 
 def token_plan(token: str) -> WinCommandPlan | None:
@@ -308,19 +294,6 @@ def execute_plan(plan: WinCommandPlan, ctx: WinCommandContext | None = None) -> 
     _execute_keyboard_chord(plan, exec_ctx)
 
 
-def execute_win_command(
-    hold_names: list[str],
-    action_keys: list[str],
-    ctx: WinCommandContext | None = None,
-) -> bool:
-    """hold + action を実行。Win 非含有なら False。"""
-    plan = classify_win_command(hold_names, action_keys)
-    if plan is None:
-        return False
-    execute_plan(plan, ctx)
-    return True
-
-
 def execute_token(
     token: str,
     ctx: WinCommandContext | None = None,
@@ -336,19 +309,3 @@ def execute_token(
     return True
 
 
-def execute_token_with_focus_restore(
-    token: str,
-    *,
-    restore_hwnd: int | None,
-    target_hwnd: int | None = None,
-    prepare_shell_focus: bool = True,
-) -> bool:
-    """Win コマンドを実行する（後方互換ラッパー）。"""
-    del prepare_shell_focus
-    return execute_token(
-        token,
-        WinCommandContext(
-            target_hwnd=target_hwnd,
-            restore_hwnd=restore_hwnd,
-        ),
-    )

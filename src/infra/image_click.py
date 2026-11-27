@@ -6,7 +6,6 @@ import os
 import time
 from collections.abc import Callable
 from pathlib import Path
-from threading import Event
 
 from PIL import Image
 
@@ -60,18 +59,6 @@ def _own_window_boxes(scale) -> list[tuple[int, int, int, int]]:
 
 class ImageMatchInterrupted(Exception):
     """画像マッチ処理の中断。"""
-
-
-def make_abort_check(
-    *,
-    stop_event: Event | None = None,
-) -> Callable[[], None]:
-    """FAILSAFE と停止要求を監視するコールバックを返す。"""
-    def check() -> None:
-        win_keyboard.check_failsafe()
-        if stop_event is not None and stop_event.is_set():
-            raise ImageMatchInterrupted()
-    return check
 
 
 def _sleep_interruptible(

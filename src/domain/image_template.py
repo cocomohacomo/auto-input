@@ -6,7 +6,6 @@ import re
 from dataclasses import dataclass
 
 MAX_IMAGE_TEMPLATES = 200
-MAX_COMPRESSED_BYTES = 200 * 1024
 DEFAULT_CONFIDENCE = 0.9
 
 _ID_PATTERN = re.compile(r"^[1-9]\d*$")

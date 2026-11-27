@@ -6,8 +6,6 @@ import re
 from dataclasses import dataclass
 
 DEFAULT_MAX_SKIP_COUNT = 10
-# 既定回数。実行時の上限は設定 max_skip_count（None は上限なし）。
-MAX_SKIP_COUNT = DEFAULT_MAX_SKIP_COUNT
 
 
 def normalize_max_skip_count(value: object) -> int | None:
@@ -63,7 +61,6 @@ TEXT_OPERATORS = frozenset(
     }
 )
 NUMERIC_OPERATORS = frozenset({"gt", "gte", "lt", "lte", "equals", "not_equals"})
-IMAGE_OPERATORS = frozenset({"equals", "not_equals"})
 
 OPERATORS = TEXT_OPERATORS | NUMERIC_OPERATORS
 

@@ -278,10 +278,6 @@ class DataPanel(ttk.Frame):
         if needs_scroll:
             self._hscroll.set(*self.tree.xview())
 
-    def reset_column_sync_width(self) -> None:
-        """次回同期で必ず列幅を再計算する。"""
-        self._last_visible_width = 0
-
     def sync_columns(self) -> None:
         """外部から列幅・横スクロールを再同期する。"""
         self._sync_columns()

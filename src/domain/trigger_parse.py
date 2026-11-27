@@ -134,8 +134,3 @@ def hotkey_description(line: str) -> str:
     return format_hotkey(spec)
 
 
-# 後方互換エイリアス
-DEFAULT_TRIGGER_COMMAND = DEFAULT_HOTKEY
-parse_trigger_command = parse_hotkey
-format_trigger_command = format_hotkey
-trigger_description = hotkey_description

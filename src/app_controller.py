@@ -9,7 +9,6 @@ from typing import Callable
 from src.controller.app_state import MIN_FLOWS, AppState
 from src.controller import nav_lists
 from src.domain.image_template import (
-    DEFAULT_CONFIDENCE,
     ImageTemplate,
     MAX_IMAGE_TEMPLATES,
     validate_template_id,
@@ -73,7 +72,6 @@ from src.messages import (
     HOTKEY_REGISTER_FAILED,
     INPUT_COMPLETE_LAST_ROW,
     NO_EXECUTION_TARGET,
-    UI_THREAD_TIMEOUT,
     NO_FOREGROUND_TARGET,
     NO_HEADER,
     NOT_INPUT_READY,

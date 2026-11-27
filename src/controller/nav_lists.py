@@ -17,12 +17,6 @@ def set_at(items: list[str], index: int, value: str, *, fill: str) -> None:
     items[index] = value
 
 
-def trim_to_length(items: list[str], length: int) -> None:
-    """リストを length 件に切り詰める。"""
-    if length < len(items):
-        del items[length:]
-
-
 def ensure_flow_controls(
     flow_controls: list[FlowControl],
     length: int,
@@ -30,12 +24,6 @@ def ensure_flow_controls(
     """flow_controls を length 件まで拡張する。"""
     while len(flow_controls) < length:
         flow_controls.append(FlowControl())
-
-
-def trim_flow_controls(flow_controls: list[FlowControl], length: int) -> None:
-    """flow_controls を length 件に切り詰める。"""
-    if length < len(flow_controls):
-        del flow_controls[length:]
 
 
 def insert_at(
