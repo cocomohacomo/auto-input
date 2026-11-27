@@ -1,0 +1,120 @@
+# コードレビュー・アーキテクチャ検証・ダウンサイジング検討（2026-11）
+
+対象: main `914f61d`（Q-01〜Q-23 のリファクタ後）。src 約 21,100 行 / テスト 64 ファイル・811 件。
+目的: 単一 exe で配布する前提で、バグ・冗長コードを除き、堅牢性と拡張性を上げる。その後に UI をリファクタする。
+
+各項目に ID（`R-xx`）を振る。区分: 🐛 バグ / 🧹 冗長 / 🏗 構造 / 📦 サイズ。
+
+---
+
+## 1. ダウンサイジング（実測）
+
+配布中の `dist/Auto-Input.exe` は **72.8 MB**。PyInstaller の中身を実測した内訳（圧縮後）:
+
+| 内容 | サイズ | 必要か |
+| --- | --- | --- |
+| OpenCV（`cv2`） | **38.3 MB** | 使うのは 4 関数だけ（グレースケール化・拡大縮小・`matchTemplate`・`minMaxLoc`）。numpy で置き換え可能（R-01） |
+| 純 Python（PYZ） | 9.5 MB | うち setuptools・distutils・bs4・soupsieve・pyreadline3・yaml・lxml・cffi・pycparser・packaging・unittest・pydoc 等、約 3 MB は不要（R-02） |
+| numpy（DLL＋Python 部分） | 10.5 MB | R-01 の置き換え先として必要 |
+| Tcl/Tk | 2.8 MB | 必要（画面） |
+| Python 本体 DLL | 2.3 MB | 必要 |
+| lxml | 3.4 MB | **不要**（openpyxl は無くても動く。ビルド環境に入っていたため同梱された） |
+| pythonnet | 1.6 MB | **不要**（どこからも使っていない） |
+| OpenSSL（libcrypto / libssl / `_ssl`） | 1.6 MB | **不要**（ネットワーク通信しない） |
+| Pillow | 1.8 MB | 必要（画面キャプチャ・PNG） |
+| pywin32（pythoncom / pywintypes） | 0.4 MB | 要確認（pyvda は comtypes を使う。spec で明示的に入れている） |
+| その他（yaml / cffi / psutil / decimal / lzma …） | 約 1 MB | 多くは不要 |
+
+### 見込み
+
+| 段階 | 内容 | 見込みサイズ |
+| --- | --- | --- |
+| 現在 | | 72.8 MB |
+| A. ビルドの整理（R-02） | 専用の仮想環境でビルドし、不要パッケージを spec の `excludes` に列挙。pywin32 の要否を確認 | 約 60 MB |
+| B. OpenCV を外す（R-01） | 画像マッチを numpy（FFT による正規化相互相関）で再実装。結果は OpenCV の `TM_CCOEFF_NORMED` と同じ式 | **約 22〜25 MB** |
+| C. さらに（任意） | tksheet を Treeview ベースの軽量ビューに置換（約 0.6 MB）、`--onefile` 起動を速くするため不要 DLL を除外 | 約 20〜22 MB |
+
+単一 exe（onefile）は起動のたびに中身を一時フォルダへ展開するため、サイズはそのまま**起動時間**に効く（72 MB → 25 MB で展開量は約 1/3）。
+
+UPX 圧縮（`upx=True`）でさらに 3〜4 割小さくできるが、ウイルス対策ソフトの誤検知が増えるため推奨しない。
+
+---
+
+## 2. バグ
+
+| ID | 区分 | 内容 | 影響 | 対応案 |
+| --- | --- | --- | --- | --- |
+| R-10 | 🐛 | 「最近使ったコマンド」を、確定した行をカンマで区切って記録している（`setting_store.record_recent_nav_tokens`）。コマンド自体にカンマが入るため断片になる。実測: `[Table:1,氏名,key]` → `[Table:1` / `氏名` / `key]` | 候補一覧に壊れた候補が出る。`config.json` に保存される | 解析して 1 トークンずつ正式表記で記録する |
+| R-11 | 🐛 | ログが上限 5 MB に達した後は、1 行書くたびに 5 MB 全体を読み直して書き直す（`app_log._append`） | デバッグ記録時、操作ごとに数 MB の I/O が発生し、実行が遅くなる | 上限を超えたら 8 割まで一度に削る（ヒステリシス） |
+| R-12 | 🐛 | ワーカー・ホットキー監視のスレッドから Tk を直接呼んでいる（`app._call_on_main` が `root.after` と `winfo_exists` を実行） | Tk はスレッド安全ではない。終了前後の固まり・`RuntimeError: main thread is not in main loop` の原因になりうる | スレッド安全なキュー＋画面スレッドでの定期取り出しに置き換える |
+| R-13 | 🐛 | xlsx を通常モード（`read_only=False`）で全体読み込み | 大きいブックで読込が遅く、メモリを多く使う | テーブル部分は `read_only=True` で読み、セル参照用の遅延読込と分ける（要計測） |
+| R-14 | 🐛（軽微） | CSV の区切りを `csv.Sniffer` に任せている | 1 列だけの CSV や、値に `;` を含む CSV で区切りを誤判定しうる | ヘッダー行での出現数を優先し、Sniffer は補助にする |
+
+---
+
+## 3. 冗長コード（使われていないもの）
+
+静的解析（vulture）で 91 件の候補を出し、grep で使用箇所を確かめた。
+
+| ID | 内容 | 規模 |
+| --- | --- | --- |
+| R-20 | **ウィンドウ検索機能の一式**（`win_window.find_windows` → `search_windows` → 本文スナップショット → `win_accessible` / `win_java_bridge`、`WindowMatch`）。入口の `find_windows` がどこからも呼ばれていない（v1 の名残） | **約 1,300 行**（`win_accessible.py` 375 行、`win_java_bridge.py` 466 行、`win_window.py` の約半分）＋専用テスト 3 ファイル |
+| R-21 | Pillow 版画像マッチエンジン（`PillowImageMatchEngine`）。実行時は未使用（型 `MatchResult` / 例外だけ使われている） | 約 270 行。型と例外は残して別モジュールへ |
+| R-22 | 旧ホットキー API（`press_system_hotkey_token`・`_prepare_system_hotkey_focus`・`_restore_foreground`・`is_system_hotkey_*`・`virtual_desktop_from_chord_token`・`press_tokens`・`press_nav_token`）、`win_command.execute_win_command` / `execute_token_with_focus_restore` / `is_win_command_token` | 約 150 行 |
+| R-23 | 使われていない VK 定数（`key_names` へ移した後の残り）、`trigger_parse` の旧名エイリアス、`now_format.DEFAULT_NOW_FORMAT`、`paths.legacy_*`、`data_reader.write_sample_test_data`、`nav_lists.trim_*`、`flow_label.validate_flow_label` など | 約 150 行 |
+| R-24 | コントローラの未使用メソッド（`set_trigger_command`・`set_command_interval_ms`・`insert_flow_before`・`add_image_template`・`remove_image_template`・`is_engine_running`・`set_current_row_index`）。テストからだけ呼ばれているものは、テストを公開 API 経由に直す | 約 100 行 |
+
+合計で src の **約 1 割（2,000 行前後）** を削れる見込み。exe サイズへの影響は小さいが、読む量・テスト量・誤って触る範囲が減る。
+
+---
+
+## 4. アーキテクチャ検証
+
+### 4.1 層の依存
+
+`gui → app_controller → domain / services → infra` の方向はおおむね守られている。例外:
+
+| ID | 内容 | 対応案 |
+| --- | --- | --- |
+| R-30 | `domain/recent_nav.py` が `infra.setting_store` を import（domain → infra の逆流） | 保存はコントローラが行い、domain は純粋な関数にする |
+
+### 4.2 モジュールの大きさと責務
+
+| ID | モジュール | 行数 | 問題 | 対応案 |
+| --- | --- | --- | --- | --- |
+| R-31 | `app_controller.py` | 1,527 | 設定・フロー編集・データ読込・実行・終了通知・ホットキー・画像テンプレートを 1 クラスで持つ | 「フロー編集」「データ」「実行」「設定・保存」の 4 つに分け、`AppController` は窓口だけにする（UI リファクタの前提） |
+| R-32 | `nav_parse/__init__.py` | 2,313 | 全コマンドの解析・書き出し・検証が 1 ファイル | コマンドの種類ごと（キー・値・画像・制御）に分割。公開 API は `nav_parse` に残す |
+| R-33 | `input_engine.py` | 1,166 | 実行ループ・待機・データ解決・画像・フロー制御・クリップボード | 「値の解決」と「フロー制御の評価」を外へ出す |
+| R-34 | `setting_store.py` | 846 | 読込・移行・検証・保存・インポート・最近使ったコマンド | 移行（v1/v2 → v3）と検証を分ける |
+
+### 4.3 拡張性
+
+| ID | 内容 | 対応案 |
+| --- | --- | --- |
+| R-35 | コマンドは解析後も文字列（`chord:ctrl|c`、`table:1:key:each=tab`）のまま扱われ、実行・書き出し・検証のたびに接頭辞で分岐・再分解している | 解析結果を型付きのデータ（dataclass）にする。新しいコマンドの追加が「型 1 つ＋解析＋実行」で済むようになる（大きい変更。段階的に） |
+| R-36 | 状態がモジュール全体の変数に分散（`nav_parse` のラベル提供元、キー打鍵間隔、`setting_store._active`、Win 配置の対象、候補の提供元） | 実行時の設定は `ExecutionContext` 経由で渡す。テストが前のテストの状態に左右される問題（実際に Q-02 で発生）も減る |
+| R-37 | 画像マッチのエンジンは `factory` で切り替える形だが、実際は OpenCV 固定 | R-01 の numpy 版に一本化し、切り替えの仕組みは削る |
+
+### 4.4 堅牢性
+
+| ID | 内容 | 対応案 |
+| --- | --- | --- |
+| R-38 | 画面まわりのテスト（7 ファイル）は tkinter が無い環境で実行されていない | ビルド・テスト環境に tkinter と仮想ディスプレイ（Xvfb）を用意し、UI リファクタ前に画面テストを動かす |
+| R-39 | 依存は `requirements.lock` で固定しているが、ビルド環境の余分なパッケージが exe に入っている（R-02） | ビルド専用の仮想環境と、それを作るスクリプトを用意 |
+
+---
+
+## 5. 進め方（提案）
+
+UI リファクタの前に、壊れにくい順に進める。各段階でテスト全体を前後比較する（これまでと同じ方法）。
+
+| 段階 | 内容 | ID | リスク |
+| --- | --- | --- | --- |
+| 1 | バグ修正（最近使ったコマンド・ログ・Tk のスレッド安全） | R-10, R-11, R-12 | 低 |
+| 2 | 使われていないコードの削除 | R-20〜R-24 | 低 |
+| 3 | ビルドの整理（専用仮想環境・excludes） | R-02, R-39 | 低（exe の動作確認は Windows で必要） |
+| 4 | 画像マッチを numpy 版へ置き換え（OpenCV 除去） | R-01, R-21, R-37 | **中**。合成画像で OpenCV と結果を突き合わせて確認できるが、実画面での確認は Windows で必要 |
+| 5 | 構造の分割（コントローラ・解析・エンジン・設定） | R-30〜R-34, R-36 | 中。挙動は変えない |
+| 6 | 画面テスト環境の用意 → UI リファクタ | R-38 | — |
+| 後回し可 | コマンドの型付き表現 | R-35 | 大 |
+| 後回し可 | xlsx 読込の高速化、CSV 区切り判定 | R-13, R-14 | 中（計測してから） |
