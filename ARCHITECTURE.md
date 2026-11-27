@@ -35,6 +35,7 @@ infra/        Win32・永続化（setting_store, win_*）
 | `input_engine.py` | トークン実行、クリップボードライフサイクル、フロー制御 |
 | `input_router.py` | トークン種別ごとの送信入口 |
 | `nav_parse.py` | コマンドパース・正規化（単独キー `*N` とホットキー `*N` を含む） |
+| `key_names.py` | キー名の表（正式名・別名・表示名・仮想キーコード・拡張キー）。コマンドの解析・開始ホットキー（`trigger_parse`）・キー送信（`win_keyboard`）が共通で使う |
 | `nav_suggestions.py` | 候補。`[Tab]` は `[tabl` まで `[Table]` と衝突しない |
 | `cell_value.py` | 値型 date / datetime / time / serial / text |
 | `scope.py` | 実行対象フロー数、`[Table:N]` / `[Data:sheet,A1]` 解決 |

@@ -329,7 +329,7 @@ Presentation（`gui`）→ Application（`app_controller`）→ Domain / Service
 
 | 要素 | 仕様 |
 | --- | --- |
-| 開始ホットキー | `trigger_command`。v1 `trigger_parse` と同形式（例: `Ctrl+Shift+I`）。登録できないときはダイアログで通知し、監視ループはコールバック例外では止めない |
+| 開始ホットキー | `trigger_command`。修飾キー（Ctrl / Shift / Alt。Win は不可）＋キー 1 つ（例: `Ctrl+Shift+I`）。キー名はコマンドと同じ表で、F1〜F12・英数・Tab / Enter / PageUp などと別名（`PgUp` `Del` `Return` …）が使える。保存は正式名（`Ctrl+Shift+PgUp` → `Ctrl+Shift+PageUp`）。解釈できない値は理由を示して確定しない（v2.6 までは黙って既定値になっていた）。`config.json` の値が壊れているときは既定値で起動する。登録できないときはダイアログで通知し、監視ループはコールバック例外では止めない |
 | コマンド間隔 (ms) | 0 以上の整数。`command_interval_ms`。フロー内のコマンド間の既定待機。既定 **100** |
 | フロー間隔 (ms) | 0 以上の整数。`flow_interval_ms`。フローが終わってから次のフローを始めるまでの待機（ジャンプ後も含む）。行頭・行末の `[N]` とは別に足す。既定 **0** |
 | キー打鍵間隔 (ms) | 0 以上の整数。`hardware_key_step_delay_ms`。1 キーごとの SendInput 間隔。既定 **50** |

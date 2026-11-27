@@ -19,16 +19,12 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from src.domain import key_names
+
 CHORD_PREFIX = "chord:"
-MODIFIER_KEYS: tuple[str, ...] = ("ctrl", "alt", "shift", "win")
-_MODIFIER_ALIASES: dict[str, str] = {
-    "ctrl": "ctrl",
-    "control": "ctrl",
-    "alt": "alt",
-    "shift": "shift",
-    "win": "win",
-    "windows": "win",
-}
+# 修飾キーの並び（Ctrl → Alt → Shift → Win）と別名は、キー名の表（key_names）から作る。
+MODIFIER_KEYS: tuple[str, ...] = tuple(key.name for key in key_names.MODIFIER_KEYS)
+_MODIFIER_ALIASES: dict[str, str] = key_names.modifier_spellings()
 CLIPBOARD_UPDATE_ACTIONS = frozenset({"c", "x"})
 
 

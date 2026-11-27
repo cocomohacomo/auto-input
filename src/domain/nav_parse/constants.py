@@ -8,6 +8,7 @@ from src.domain.cell_value import (
     VALUE_KIND_DISPLAY,
     VALUE_KINDS,
 )
+from src.domain import key_names
 from src.domain.key_chord import MODIFIER_KEYS
 
 # キャレット記法では略記（d=Down, e=Enter, l=Left …）の並びとぶつかる別名。
@@ -27,10 +28,7 @@ CARET_TO_MOD: dict[str, str] = {
 }
 MODIFIER_ORDER = MODIFIER_KEYS  # 表示・正規化の並び（key_chord と共通）
 MODIFIER_LABELS: dict[str, str] = {
-    "ctrl": "Ctrl",
-    "alt": "Alt",
-    "shift": "Shift",
-    "win": "Win",
+    key.name: key.label for key in key_names.MODIFIER_KEYS
 }
 
 ABBREV_TO_TOKEN: dict[str, str] = {
@@ -43,71 +41,19 @@ ABBREV_TO_TOKEN: dict[str, str] = {
     "r": "right",
 }
 
+# キー名の読み取り表。src/domain/key_names.py から作る（コマンドと開始ホットキーで共通）。
+# 長い書き方から照合する（"pagedown" を "pg…" より先に読む等）。
 KEY_ALIASES: tuple[tuple[str, str], ...] = tuple(
     sorted(
-        (
-            ("printscreen", "prtsc"),
-            ("prtsc", "prtsc"),
-            ("space", "space"),
-            ("enter", "enter"),
-            ("escape", "esc"),
-            ("tab", "tab"),
-            ("home", "home"),
-            ("right", "right"),
-            ("left", "left"),
-            ("down", "down"),
-            ("up", "up"),
-            ("end", "end"),
-            ("esc", "esc"),
-            ("backspace", "backspace"),
-            ("delete", "delete"),
-            ("pageup", "pageup"),
-            ("pagedown", "pagedown"),
-            ("insert", "insert"),
-            # 別名（Q-10）。正規化すると正式名になる。
-            ("del", "delete"),
-            ("ins", "insert"),
-            ("pgup", "pageup"),
-            ("pgdn", "pagedown"),
-            ("return", "enter"),
-            ("bksp", "backspace"),
-        ),
+        key_names.named_key_spellings(),
         key=lambda item: len(item[0]),
         reverse=True,
     )
 )
 
-DISPLAY_LABELS: dict[str, str] = {
-    "tab": "Tab",
-    "space": "Space",
-    "enter": "Enter",
-    "up": "Up",
-    "down": "Down",
-    "left": "Left",
-    "right": "Right",
-    "esc": "Esc",
-    "home": "Home",
-    "end": "End",
-    "prtsc": "PrtSc",
-    "backspace": "Backspace",
-    "delete": "Delete",
-    "pageup": "PageUp",
-    "pagedown": "PageDown",
-    "insert": "Insert",
-    "shift": "Shift",
-    "ctrl": "Ctrl",
-    "alt": "Alt",
-    "win": "Win",
-}
+DISPLAY_LABELS: dict[str, str] = key_names.display_labels()
 
-MODIFIER_ALIASES: dict[str, str] = {
-    "ctrl": "ctrl",
-    "control": "ctrl",
-    "alt": "alt",
-    "shift": "shift",
-    "win": "win",
-    "windows": "win",
-}
+MODIFIER_ALIASES: dict[str, str] = key_names.modifier_spellings()
 STANDALONE_MODIFIER_TOKENS = frozenset(MODIFIER_ALIASES.values())
 MODIFIER_NAME_ALIASES: tuple[tuple[str, str], ...] = tuple(
     sorted(

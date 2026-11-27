@@ -15,7 +15,7 @@ from src.domain.empty_data_policy import (
     normalize_on_empty_data,
 )
 from src.domain.flow_control import DEFAULT_MAX_SKIP_COUNT
-from src.domain.trigger_parse import DEFAULT_HOTKEY, parse_hotkey
+from src.domain.trigger_parse import DEFAULT_HOTKEY, hotkey_error
 from src.gui.window_utils import center_toplevel
 from src.infra.debug_log import debug_log
 from src.infra.app_log import (
@@ -514,10 +514,10 @@ class SettingsDialog(tk.Toplevel):
     def _commit_form(self) -> bool:
         """画面の値を controller へ適用する。成功時 True。"""
         trigger = self.trigger_var.get().strip() or DEFAULT_HOTKEY
-        try:
-            parse_hotkey(trigger)
-        except ValueError as exc:
-            messagebox.showwarning("開始ホットキー", str(exc), parent=self)
+        trigger_error = hotkey_error(trigger)
+        if trigger_error:
+            # 以前は打ち間違いが黙って既定値（Ctrl+Shift+I）に置き換わっていた。
+            messagebox.showwarning("開始ホットキー", trigger_error, parent=self)
             self._trigger_entry.focus_set()
             return False
         try:

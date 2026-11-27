@@ -50,6 +50,7 @@ from src.domain.scope import (
 from src.domain.trigger_parse import (
     DEFAULT_HOTKEY,
     hotkey_description,
+    hotkey_error,
     parse_hotkey,
 )
 from src.infra import setting_store, win_keyboard, win_window
@@ -473,10 +474,9 @@ class AppController:
 
         if self.state.is_inputting:
             return "実行中は設定を変更できません。"
-        try:
-            parse_hotkey(trigger_command.strip() or DEFAULT_HOTKEY)
-        except ValueError as exc:
-            return str(exc)
+        trigger_error = hotkey_error(trigger_command.strip() or DEFAULT_HOTKEY)
+        if trigger_error:
+            return trigger_error
         error = setting_store.scenario_name_error(scenario_name)
         if error:
             return error

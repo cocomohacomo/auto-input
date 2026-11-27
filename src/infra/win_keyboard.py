@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable
 from ctypes import wintypes
 
+from src.domain import key_names
 from src.domain.key_chord import KeyChord
 from src.infra.debug_log import debug_log
 
@@ -79,35 +80,19 @@ STUCK_MODIFIER_VKS: tuple[int, ...] = (
     VK_RWIN,
 )
 
-TOKEN_TO_VK: dict[str, int] = {
-    "tab": VK_TAB,
-    "space": VK_SPACE,
-    "enter": VK_RETURN,
-    "up": VK_UP,
-    "down": VK_DOWN,
-    "left": VK_LEFT,
-    "right": VK_RIGHT,
-    "esc": VK_ESCAPE,
-    "home": VK_HOME,
-    "end": VK_END,
-    "backspace": VK_BACK,
-    "delete": VK_DELETE,
-    "pageup": VK_PRIOR,
-    "pagedown": VK_NEXT,
-    "insert": VK_INSERT,
-    "prtsc": VK_SNAPSHOT,
-    "shift": VK_SHIFT,
-    "ctrl": VK_LCONTROL,
-    "alt": VK_LMENU,
-    "win": VK_LWIN,
-}
-
-EXTENDED_KEYS = frozenset(
+# 名前で書くキー → 仮想キーコード。キー名の表（domain/key_names.py）から作る。
+TOKEN_TO_VK: dict[str, int] = {key.name: key.vk for key in key_names.NAMED_KEYS}
+# 修飾キーを単独で押すとき（[Shift] 等）。Shift は左右を区別しない VK_SHIFT。
+TOKEN_TO_VK.update(
     {
-        "up", "down", "left", "right", "home", "end", "prtsc",
-        "pageup", "pagedown", "delete", "insert",
+        "shift": VK_SHIFT,
+        "ctrl": VK_LCONTROL,
+        "alt": VK_LMENU,
+        "win": VK_LWIN,
     }
 )
+
+EXTENDED_KEYS = frozenset(key.name for key in key_names.NAMED_KEYS if key.extended)
 
 HOTKEY_MOD_MAP: dict[str, int] = {
     "ctrl": VK_LCONTROL,
