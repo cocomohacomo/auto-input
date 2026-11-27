@@ -34,6 +34,7 @@ from src.domain.nav_parse import (
     upgrade_legacy_notation,
     validate_nav_line,
 )
+from src.domain.recent_nav import merge_recent_tokens, split_recent_tokens
 from src.domain.models import (
     DATA_VIEW_ROW_LEGACY,
     DATA_VIEW_SHEET,
@@ -588,19 +589,14 @@ def get_recent_nav_tokens() -> list[str]:
 
 def record_recent_nav_tokens(normalized_line: str) -> None:
     """正規化済み行から最近使用トークンを更新する（メモリのみ）。"""
-    if not normalized_line.strip():
-        return
-    # コマンド自体にカンマが入る（[Table:1,氏名,key] 等）ので、文字のカンマでは切らない。
-    parts = [format_nav_line([token]) for token in parse_nav_line(normalized_line)]
-    if not parts:
+    if not split_recent_tokens(normalized_line):
         return
     settings = load_settings()
-    recent = list(settings.recent_nav_tokens)
-    for token in reversed(parts):
-        if token in recent:
-            recent.remove(token)
-        recent.insert(0, token)
-    settings.recent_nav_tokens = recent[:_MAX_RECENT]
+    settings.recent_nav_tokens = merge_recent_tokens(
+        settings.recent_nav_tokens,
+        normalized_line,
+        limit=_MAX_RECENT,
+    )
 
 
 def save_settings(

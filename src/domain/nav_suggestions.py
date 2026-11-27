@@ -10,7 +10,6 @@ from src.domain.nav_catalog import (
     data_suggestions_for,
 )
 from src.domain.nav_parse import parse_nav_line
-from src.domain.recent_nav import load_recent_tokens
 
 CATEGORY_ORDER = (
     "最近",
@@ -27,6 +26,8 @@ CATEGORY_ORDER = (
 _data_column_provider: Callable[[], int] = lambda: 0
 _sheet_names_provider: Callable[[], list[str]] = lambda: []
 _image_templates_provider: Callable[[], list] = lambda: []
+# 最近使ったコマンド（保存先はコントローラが渡す。domain から infra を呼ばない、R-30）。
+_recent_tokens_provider: Callable[[], list[str]] = lambda: []
 
 
 def set_data_column_provider(provider: Callable[[], int]) -> None:
@@ -45,6 +46,12 @@ def set_image_templates_provider(provider: Callable[[], list]) -> None:
     """画像候補用のテンプレート一覧プロバイダを登録する。"""
     global _image_templates_provider
     _image_templates_provider = provider
+
+
+def set_recent_tokens_provider(provider: Callable[[], list[str]]) -> None:
+    """最近使ったコマンドの提供元を登録する。"""
+    global _recent_tokens_provider
+    _recent_tokens_provider = provider
 
 
 def data_column_count() -> int:
@@ -81,7 +88,7 @@ def _input_fragment(text: str) -> str:
 
 def _recent_suggestions() -> list[NavCommandSuggestion]:
     items: list[NavCommandSuggestion] = []
-    for token in load_recent_tokens():
+    for token in _recent_tokens_provider():
         items.append(
             NavCommandSuggestion(
                 token=token,

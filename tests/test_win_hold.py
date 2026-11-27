@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from src.domain.nav_parse import parse_nav_line
-from src.infra import win_keyboard
+from src.services import input_router
 from src.infra.win_window_snap import maximize_window
 from src.services.input_router import requires_ui_thread_for_token
 
@@ -43,7 +43,7 @@ class TestWinArrowApi(unittest.TestCase):
         _hwnd: MagicMock,
         show_window: MagicMock,
     ) -> None:
-        win_keyboard.press_chord_keys(["win"], ["up"])
+        input_router.execute_chord_keys(["win"], ["up"])
         show_window.assert_called_once_with(12345, 3)
 
     @patch("src.infra.win_window_snap.user32.ShowWindow", return_value=1)
@@ -55,7 +55,7 @@ class TestWinArrowApi(unittest.TestCase):
         _zoomed: MagicMock,
         show_window: MagicMock,
     ) -> None:
-        win_keyboard.press_chord_keys(["win"], ["down"])
+        input_router.execute_chord_keys(["win"], ["down"])
         show_window.assert_called_once_with(99, 9)
 
     @patch("src.infra.win_window_snap.user32.IsWindow", return_value=True)
@@ -75,7 +75,7 @@ class TestWinArrowApi(unittest.TestCase):
         self,
         chord: MagicMock,
     ) -> None:
-        win_keyboard.press_chord_keys(["win"], ["tab"])
+        input_router.execute_chord_keys(["win"], ["tab"])
         chord.assert_called_once_with(["win"], ["tab"])
 
     @patch(
@@ -88,7 +88,7 @@ class TestWinArrowApi(unittest.TestCase):
         chord: MagicMock,
         _confirm: MagicMock,
     ) -> None:
-        win_keyboard.press_chord_keys(["shift", "win"], ["s"])
+        input_router.execute_chord_keys(["shift", "win"], ["s"])
         chord.assert_called_once_with(["shift", "win"], ["s"])
 
 

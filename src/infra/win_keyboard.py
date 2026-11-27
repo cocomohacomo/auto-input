@@ -663,18 +663,6 @@ def press_chord(chord: KeyChord) -> None:
     send_chord_from_names(list(chord.hold), list(chord.actions))
 
 
-def press_chord_keys(hold: list[str], action_keys: list[str]) -> None:
-    """押下キーとアクション列を、通常のトークン実行経路で送る。"""
-    from src.domain.key_chord import KeyChordError, chord_token
-    from src.services.input_router import execute_token
-
-    try:
-        token = chord_token(hold, action_keys)
-    except KeyChordError as exc:
-        raise KeyboardError(str(exc)) from exc
-    execute_token(token)
-
-
 def hotkey_ctrl_v() -> None:
     """Ctrl+V を送信する。"""
     from src.infra.hardware_keyboard import send_chord_from_names

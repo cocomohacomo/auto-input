@@ -191,3 +191,15 @@ def _execute_win_token(token: str, ctx: RouterContext) -> None:
             restore_hwnd=ctx.restore_hwnd,
         ),
     )
+
+
+def execute_chord_keys(hold: list[str], action_keys: list[str]) -> None:
+    """押下キーとアクション列を、通常のトークン実行経路で送る。"""
+    from src.domain.key_chord import KeyChordError, chord_token
+    from src.infra import win_keyboard
+
+    try:
+        token = chord_token(hold, action_keys)
+    except KeyChordError as exc:
+        raise win_keyboard.KeyboardError(str(exc)) from exc
+    execute_token(token)

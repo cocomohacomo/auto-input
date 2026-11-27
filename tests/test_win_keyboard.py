@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from src.infra import win_keyboard
+from src.services import input_router
 
 
 class TestWinKeyboardStructure(unittest.TestCase):
@@ -39,7 +40,7 @@ class TestPressHotkeySpec(unittest.TestCase):
 
         with patch.object(win_keyboard.user32, "SendInput", side_effect=hook):
             parts = spec.split("+")
-            win_keyboard.press_chord_keys(parts[:-1], [parts[-1]] * repeat)
+            input_router.execute_chord_keys(parts[:-1], [parts[-1]] * repeat)
         return events
 
     def _assert_modifiers_held_last_key_repeated(
@@ -97,7 +98,7 @@ class TestPressHotkeySpec(unittest.TestCase):
                 "src.infra.win_virtual_desktop.move_virtual_desktop",
                 return_value=2,
             ):
-                win_keyboard.press_chord_keys(["ctrl", "win"], ["right", "right"])
+                input_router.execute_chord_keys(["ctrl", "win"], ["right", "right"])
         win_vks = {win_keyboard.VK_LWIN, 91, 0x5B}
         ctrl_vks = {win_keyboard.VK_LCONTROL, win_keyboard.VK_CONTROL, 162, 17}
         sent_vks = {vk for vk, _ in events}
@@ -146,7 +147,7 @@ class TestPressHotkeySpec(unittest.TestCase):
             return count
 
         with patch.object(win_keyboard.user32, "SendInput", side_effect=hook):
-            win_keyboard.press_chord_keys(["alt"], ["tab", "tab", "tab"])
+            input_router.execute_chord_keys(["alt"], ["tab", "tab", "tab"])
         self._assert_modifiers_held_last_key_repeated(
             events,
             mod_vks=[win_keyboard.VK_LMENU],
@@ -359,8 +360,8 @@ class TestCommandErrorTraps(unittest.TestCase):
 
     def test_hotkey_without_modifier_raises(self) -> None:
         with self.assertRaises(win_keyboard.KeyboardError):
-            win_keyboard.press_chord_keys([], ["tab"])
+            input_router.execute_chord_keys([], ["tab"])
 
     def test_hold_without_action_raises(self) -> None:
         with self.assertRaises(win_keyboard.KeyboardError):
-            win_keyboard.press_chord_keys(["ctrl"], [])
+            input_router.execute_chord_keys(["ctrl"], [])

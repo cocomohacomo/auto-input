@@ -1,15 +1,30 @@
-"""最近使用した遷移コマンドトークン。"""
+"""最近使ったコマンドの一覧を更新する（純粋な関数。保存は setting_store、R-30）。"""
 
 from __future__ import annotations
 
-from src.infra import setting_store
+from src.domain.nav_parse import format_nav_line, parse_nav_line
 
 
-def load_recent_tokens() -> list[str]:
-    """最近使用した正規化トークンを読込む。"""
-    return setting_store.get_recent_nav_tokens()
+def split_recent_tokens(normalized_line: str) -> list[str]:
+    """確定した 1 行を、最近使ったコマンドとして記録する単位（1 コマンドずつの正式表記）に分ける。
+
+    コマンド自体にカンマが入る（[Table:1,氏名,key] 等）ので、文字のカンマでは切らない（R-10）。
+    """
+    if not normalized_line.strip():
+        return []
+    return [format_nav_line([token]) for token in parse_nav_line(normalized_line)]
 
 
-def record_recent_tokens(normalized_line: str) -> None:
-    """正規化済み行からトークンを記録する。"""
-    setting_store.record_recent_nav_tokens(normalized_line)
+def merge_recent_tokens(
+    recent: list[str],
+    normalized_line: str,
+    *,
+    limit: int,
+) -> list[str]:
+    """行のコマンドを先頭へ足した新しい一覧（重複は前へ移す。最大 limit 件）。"""
+    merged = list(recent)
+    for token in reversed(split_recent_tokens(normalized_line)):
+        if token in merged:
+            merged.remove(token)
+        merged.insert(0, token)
+    return merged[:limit]

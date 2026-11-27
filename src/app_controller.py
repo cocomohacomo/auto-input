@@ -10,6 +10,7 @@ from src.domain.nav_parse import set_nav_label_providers
 from src.domain import nav_suggestions
 from src.domain.scope import calc_execution_flow_count
 from src.domain.trigger_parse import parse_hotkey
+from src.infra import setting_store
 from src.infra.hotkey_listener import HotkeyListener
 from src.services.input_engine import UI_INVOKE_TIMEOUT_SEC, InputEngine
 from src.controller.data_session import DataSessionMixin
@@ -62,6 +63,7 @@ class AppController(
 
     def _sync_nav_suggestions(self) -> None:
         nav_suggestions.set_data_column_provider(self.data_column_count)
+        nav_suggestions.set_recent_tokens_provider(setting_store.get_recent_nav_tokens)
         nav_suggestions.set_sheet_names_provider(self.data_sheet_names)
         nav_suggestions.set_image_templates_provider(
             lambda: list(self.state.image_templates),

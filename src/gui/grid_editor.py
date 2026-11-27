@@ -7,9 +7,9 @@ from collections.abc import Callable
 from tkinter import messagebox, ttk
 
 from src.domain.nav_parse import validate_nav_line
-from src.domain.recent_nav import record_recent_tokens
 from src.gui.nav_autocomplete import NavCommandAutocomplete
 from src.infra.debug_log import debug_log
+from src.infra.setting_store import record_recent_nav_tokens
 from src.messages import NAV_PARSE_WARNING
 
 
@@ -568,7 +568,7 @@ class DataGridEditor:
                                 error=repr(exc),
                             )
                         return
-                    record_recent_tokens(result.normalized)
+                    record_recent_nav_tokens(result.normalized)
                 self._on_command_commit(row_index, value)
             elif column == self.LABEL_COL:
                 if self._on_label_commit is not None:
