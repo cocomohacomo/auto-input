@@ -69,6 +69,7 @@ from src.messages import (
     FINISH_NOTIFY_ERROR_TITLE,
     FINISH_NOTIFY_STOPPED_DEFAULT,
     FINISH_NOTIFY_STOPPED_TITLE,
+    HOTKEY_PREVIOUS_STILL_RUNNING,
     HOTKEY_REGISTER_FAILED,
     INPUT_COMPLETE_LAST_ROW,
     NO_EXECUTION_TARGET,
@@ -112,6 +113,8 @@ class AppController:
         self._main_thread_runner: Callable[[Callable[[], None]], None] | None = None
         self._closing = False
         self._sheet_grid_cache: dict[str, SheetGrid] = {}
+        # 停止を要求したが終わらなかったホットキー監視（Q-19）。
+        self._stale_hotkey_listeners: list[HotkeyListener] = []
         # 完了時にカレント行を自動で次へ進めるか（実行開始時に決める）。
         self._auto_advance_row = True
         self._load_settings()
@@ -267,6 +270,7 @@ class AppController:
         """終了時処理（入力停止・ホットキー停止・必要なら保存）。"""
         self._closing = True
         self._hotkey_listener.stop()
+        self._stop_stale_hotkey_listeners()
         self._engine.stop()
         self._engine.join(timeout=UI_INVOKE_TIMEOUT_SEC + 1.0)
         self._release_excel()
@@ -335,10 +339,15 @@ class AppController:
         return self._engine.is_running
 
     def _restart_hotkey_listener(self) -> str | None:
-        """ホットキーを再登録する。失敗時は説明を返す。"""
-        was_running = self._hotkey_listener.is_running
-        if was_running:
-            self._hotkey_listener.stop()
+        """ホットキーを再登録する。失敗時は説明を返す。
+
+        古い監視が終わりきらない場合は参照を残し、次の再登録・終了時に
+        もう一度止める（そのスレッドが登録を持ったままだと新しい登録は失敗する）。
+        """
+        previous = self._hotkey_listener
+        if previous.is_running and not previous.stop():
+            self._stale_hotkey_listeners.append(previous)
+        self._stop_stale_hotkey_listeners()
         self._hotkey_listener = HotkeyListener(
             parse_hotkey(self.state.trigger_command),
             self._on_hotkey_fired,
@@ -348,7 +357,17 @@ class AppController:
             return None
         if self._hotkey_listener.start():
             return None
+        if self._stale_hotkey_listeners:
+            return HOTKEY_PREVIOUS_STILL_RUNNING
         return HOTKEY_REGISTER_FAILED
+
+    def _stop_stale_hotkey_listeners(self, timeout: float = 0.5) -> None:
+        """終わりきらなかった古い監視を、もう一度止める。"""
+        self._stale_hotkey_listeners = [
+            listener
+            for listener in self._stale_hotkey_listeners
+            if not listener.stop(timeout=timeout)
+        ]
 
     def _note_hotkey_error(self, error: str | None) -> None:
         """登録失敗をダイアログ表示用に残す。"""
