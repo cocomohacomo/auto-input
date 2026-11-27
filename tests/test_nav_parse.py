@@ -5,12 +5,11 @@ import unittest
 from src.domain.nav_parse import (
     delay_token_ms,
     format_nav_line,
+    chord_of,
     has_nav_tokens,
-    hotkey_token_repeat,
-    hotkey_token_spec,
+    is_chord_token,
     is_clipboard_update_hotkey,
     is_delay_token,
-    is_hotkey_token,
     key_token_base,
     key_token_repeat,
     normalize_nav_line,
@@ -55,7 +54,7 @@ class TestNavParse(unittest.TestCase):
     def test_caret_after_bracket(self) -> None:
         self.assertEqual(
             parse_nav_line("[Tab]^c"),
-            ["tab", "hotkey:ctrl+c"],
+            ["tab", "chord:ctrl|c"],
         )
         self.assertEqual(
             normalize_nav_line("[Tab]^c"),
@@ -107,10 +106,10 @@ class TestNavParse(unittest.TestCase):
         tokens = parse_nav_line("[^C],[!Tab],[^+Tab]")
         self.assertEqual(
             tokens,
-            ["hotkey:ctrl+c", "hotkey:alt+tab", "hotkey:ctrl+shift+tab"],
+            ["chord:ctrl|c", "chord:alt|tab", "chord:ctrl+shift|tab"],
         )
-        self.assertTrue(is_hotkey_token(tokens[0]))
-        self.assertEqual(hotkey_token_spec(tokens[0]), "ctrl+c")
+        self.assertTrue(is_chord_token(tokens[0]))
+        self.assertEqual(chord_of(tokens[0]).spec, "ctrl+c")
 
     def test_caret_stream_hotkeys(self) -> None:
         self.assertEqual(
@@ -119,8 +118,8 @@ class TestNavParse(unittest.TestCase):
                 "tab",
                 "tab",
                 "space",
-                "hotkey:ctrl+c",
-                "hotkey:ctrl+v",
+                "chord:ctrl|c",
+                "chord:ctrl|v",
             ],
         )
         self.assertEqual(
@@ -128,16 +127,14 @@ class TestNavParse(unittest.TestCase):
             "[Tab],[Tab],[Space],[Ctrl+C],[Ctrl+V]",
         )
 
-    def test_legacy_ctrl_bracket_parses_as_hold(self) -> None:
-        from src.domain.nav_parse import is_hold_token
-
+    def test_plus_bracket_parses_as_chord(self) -> None:
         tokens = parse_nav_line("[Ctrl+C],[Ctrl+Shift+Tab]")
-        self.assertTrue(all(is_hold_token(token) for token in tokens))
-        self.assertEqual(tokens[0], "hold:ctrl|c")
-        self.assertEqual(tokens[1], "hold:ctrl+shift|tab")
+        self.assertTrue(all(is_chord_token(token) for token in tokens))
+        self.assertEqual(tokens[0], "chord:ctrl|c")
+        self.assertEqual(tokens[1], "chord:ctrl+shift|tab")
         self.assertEqual(
             parse_nav_line("[Ctrl+5]"),
-            ["hold:ctrl|5"],
+            ["chord:ctrl|5"],
         )
         self.assertEqual(
             normalize_nav_line("[Ctrl+C]"),
@@ -157,17 +154,15 @@ class TestNavParse(unittest.TestCase):
     def test_win_modifier(self) -> None:
         self.assertEqual(
             parse_nav_line("[#Tab]"),
-            ["hotkey:win+tab"],
+            ["chord:win|tab"],
         )
 
     def test_hotkey_repeat_suffix(self) -> None:
-        from src.domain.nav_parse import is_hold_token
-
         tokens = parse_nav_line("[Alt+Tab*3],[Ctrl+Win+Right*3]")
-        self.assertTrue(is_hold_token(tokens[0]))
-        self.assertTrue(is_hold_token(tokens[1]))
-        self.assertEqual(hotkey_token_spec(tokens[0]), "alt+tab")
-        self.assertEqual(hotkey_token_repeat(tokens[0]), 3)
+        self.assertTrue(is_chord_token(tokens[0]))
+        self.assertTrue(is_chord_token(tokens[1]))
+        self.assertEqual(chord_of(tokens[0]).spec, "alt+tab")
+        self.assertEqual(chord_of(tokens[0]).repeat, 3)
         self.assertEqual(
             normalize_nav_line("[Alt+Tab*3]"),
             "[Alt+Tab*3]",
@@ -206,11 +201,9 @@ class TestNavParse(unittest.TestCase):
         )
 
     def test_hold_plus_syntax(self) -> None:
-        from src.domain.nav_parse import is_hold_token
-
         token = parse_nav_line("[Ctrl+Win+Right*2]")[0]
-        self.assertTrue(is_hold_token(token))
-        self.assertEqual(hotkey_token_repeat(token), 2)
+        self.assertTrue(is_chord_token(token))
+        self.assertEqual(chord_of(token).repeat, 2)
         self.assertEqual(
             normalize_nav_line("[(Win)+Up]"),
             "[Win+Up]",
@@ -228,25 +221,23 @@ class TestNavParse(unittest.TestCase):
             parse_nav_line("[Win+Up]"),
         )
         token_abc = parse_nav_line("[a+b+c]")[0]
-        self.assertTrue(is_hold_token(token_abc))
-        self.assertEqual(token_abc, "hold:a+b|c")
+        self.assertTrue(is_chord_token(token_abc))
+        self.assertEqual(token_abc, "chord:a+b|c")
 
     def test_shift_standalone(self) -> None:
         self.assertEqual(parse_nav_line("[Shift]"), ["shift"])
         self.assertEqual(normalize_nav_line("[Shift]"), "[Shift]")
-        self.assertEqual(parse_nav_line("[Shift+Tab]"), ["hold:shift|tab"])
+        self.assertEqual(parse_nav_line("[Shift+Tab]"), ["chord:shift|tab"])
 
     def test_repeat_applies_to_last_key_only_in_multi_key_hotkey(self) -> None:
-        from src.domain.nav_parse import is_hold_token
-
         token = parse_nav_line("[Ctrl+Win+Right*2]")[0]
-        self.assertTrue(is_hold_token(token))
-        self.assertEqual(hotkey_token_spec(token), "ctrl+win+right")
-        self.assertEqual(hotkey_token_repeat(token), 2)
+        self.assertTrue(is_chord_token(token))
+        self.assertEqual(chord_of(token).spec, "ctrl+win+right")
+        self.assertEqual(chord_of(token).repeat, 2)
         token4 = parse_nav_line("[Ctrl+Alt+Shift+Tab*5]")[0]
-        self.assertTrue(is_hold_token(token4))
-        self.assertEqual(hotkey_token_spec(token4), "ctrl+alt+shift+tab")
-        self.assertEqual(hotkey_token_repeat(token4), 5)
+        self.assertTrue(is_chord_token(token4))
+        self.assertEqual(chord_of(token4).spec, "ctrl+alt+shift+tab")
+        self.assertEqual(chord_of(token4).repeat, 5)
 
     def test_quoted_text_token(self) -> None:
         self.assertEqual(
@@ -395,15 +386,15 @@ class TestClipboardUpdateDetection(unittest.TestCase):
     """クリップボード更新トークン判定。"""
 
     def test_hotkey_ctrl_c_and_x(self) -> None:
-        self.assertTrue(is_clipboard_update_hotkey("hotkey:ctrl+c"))
-        self.assertTrue(is_clipboard_update_hotkey("hotkey:ctrl+x"))
+        self.assertTrue(is_clipboard_update_hotkey("chord:ctrl|c"))
+        self.assertTrue(is_clipboard_update_hotkey("chord:ctrl|x"))
 
     def test_hold_ctrl_c(self) -> None:
         token = parse_nav_line("[Ctrl+C]")[0]
         self.assertTrue(is_clipboard_update_hotkey(token))
 
     def test_ctrl_v_is_not_clipboard_update(self) -> None:
-        self.assertFalse(is_clipboard_update_hotkey("hotkey:ctrl+v"))
+        self.assertFalse(is_clipboard_update_hotkey("chord:ctrl|v"))
 
     def test_data_paste_is_clipboard_update(self) -> None:
         self.assertTrue(is_clipboard_update_hotkey("data:1"))

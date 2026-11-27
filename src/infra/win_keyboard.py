@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable
 from ctypes import wintypes
 
+from src.domain.key_chord import KeyChord
 from src.infra.debug_log import debug_log
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -432,22 +433,22 @@ def virtual_desktop_nav_direction(spec: str) -> str | None:
     return key
 
 
-def virtual_desktop_from_hold_token(token: str) -> tuple[str, int] | None:
-    """hold:ctrl+win|right|right から VD 移動 (方向, 回数)。"""
+def virtual_desktop_from_chord_token(token: str) -> tuple[str, int] | None:
+    """chord:ctrl+win|right|right から VD 移動 (方向, 回数)。"""
     from src.infra.win_command import (
         WinCommandKind,
-        plan_from_hold_token,
+        plan_from_chord_token,
     )
 
-    plan = plan_from_hold_token(token)
+    plan = plan_from_chord_token(token)
     if plan is None or plan.kind != WinCommandKind.VIRTUAL_DESKTOP:
         return None
     assert plan.vd_direction is not None
     return plan.vd_direction, plan.vd_count
 
 
-def is_system_hotkey_hold_token(token: str) -> bool:
-    """UI スレッド経由の特殊処理が必要な hold トークンか。"""
+def is_system_hotkey_chord_token(token: str) -> bool:
+    """UI スレッド経由の特殊処理が必要なキー組み合わせトークンか。"""
     from src.services.input_router import requires_ui_thread_for_token
 
     return requires_ui_thread_for_token(token)
@@ -659,66 +660,27 @@ def _send_vk_hardware(
         on_event(vk, key_up)
 
 
-def press_win_hold_spec(hold_names: list[str], action_keys: list[str]) -> None:
-    """Win を含む hold をハードウェアレベル SendInput で送る。"""
+def press_chord(chord: KeyChord) -> None:
+    """キー組み合わせをハードウェアレベル SendInput で送る。
+
+    Win の特別扱い（スタート・配置 API・仮想デスクトップ）はしない。
+    それは input_router / win_command が振り分ける。
+    """
     from src.infra.hardware_keyboard import send_chord_from_names
 
-    send_chord_from_names(hold_names, action_keys)
+    send_chord_from_names(list(chord.hold), list(chord.actions))
 
 
-def press_hold_spec_plain(hold_spec: str, action_keys: list[str]) -> None:
-    """Win を含まない hold をハードウェアレベル SendInput で送る。"""
-    from src.infra.hardware_keyboard import send_chord_from_names
-
-    hold_names = [
-        part.strip().casefold()
-        for part in hold_spec.split("+")
-        if part.strip()
-    ]
-    send_chord_from_names(hold_names, action_keys)
-
-
-def press_hotkey_spec_plain(spec: str, *, repeat: int = 1) -> None:
-    """Win を含まないホットキーをハードウェアレベル SendInput で送る。"""
-    from src.infra.hardware_keyboard import send_chord_from_names
-
-    if repeat < 1:
-        raise KeyboardError("ホットキーの繰り返し回数が不正です")
-    parts = [part.strip().casefold() for part in spec.split("+") if part.strip()]
-    if len(parts) < 2:
-        raise KeyboardError("ホットキー指定が不正です")
-    send_chord_from_names(parts[:-1], [parts[-1]], repeat=repeat)
-
-
-def press_hold_spec(hold_spec: str, action_keys: list[str]) -> None:
-    """修飾キー長押し＋順次キーを送信する。"""
-    if not action_keys:
-        raise KeyboardError("長押し後のキーがありません")
-    from src.domain.nav_parse import _build_hold_token
-
-    hold_names = [
-        part.strip().casefold()
-        for part in hold_spec.split("+")
-        if part.strip()
-    ]
+def press_chord_keys(hold: list[str], action_keys: list[str]) -> None:
+    """押下キーとアクション列を、通常のトークン実行経路で送る。"""
+    from src.domain.key_chord import KeyChordError, chord_token
     from src.services.input_router import execute_token
 
-    execute_token(_build_hold_token(hold_names, action_keys))
-
-
-def press_hotkey_spec(spec: str, *, repeat: int = 1) -> None:
-    """ctrl+shift+c 形式のホットキーを送信する。"""
-    if repeat < 1:
-        raise KeyboardError("ホットキーの繰り返し回数が不正です")
-    parts = [part.strip().casefold() for part in spec.split("+") if part.strip()]
-    if len(parts) < 2:
-        raise KeyboardError("ホットキー指定が不正です")
-    from src.domain.nav_parse import _build_hotkey_token
-    from src.services.input_router import execute_token
-
-    execute_token(
-        _build_hotkey_token(parts[:-1], parts[-1], repeat=repeat),
-    )
+    try:
+        token = chord_token(hold, action_keys)
+    except KeyChordError as exc:
+        raise KeyboardError(str(exc)) from exc
+    execute_token(token)
 
 
 def press_system_hotkey_token(
@@ -726,23 +688,13 @@ def press_system_hotkey_token(
     *,
     restore_hwnd: int | None = None,
 ) -> None:
-    """Win 系 OS ショートカットをデスクトップフォーカスで送信する。"""
+    """Win 系 OS ショートカットを入力先ウィンドウ付きで送信する。"""
     from src.services.input_router import RouterContext, execute_token
 
     execute_token(
         token,
         RouterContext(restore_hwnd=restore_hwnd, target_hwnd=restore_hwnd),
     )
-
-
-def press_hold_token(token: str) -> None:
-    """hold: トークンを送信する。"""
-    from src.domain.nav_parse import is_hold_token
-    from src.services.input_router import execute_token
-
-    if not is_hold_token(token):
-        return
-    execute_token(token)
 
 
 def press_nav_token(token: str) -> None:

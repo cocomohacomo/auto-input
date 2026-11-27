@@ -87,15 +87,16 @@ infra/        Win32・永続化（setting_store, win_*）
 
 ## キーボード注入アーキテクチャ（ハードウェアレベル送信）
 
-トークン実行の本番入口は `input_router.execute_token`。Win 以外のキー／ホットキー／hold は
-`hardware_keyboard.send_chord_from_names` に集約する。
+トークン実行の本番入口は `input_router.execute_token`。キー組み合わせは記法によらず
+`KeyChord`（`domain/key_chord.py`、内部トークン `chord:<押下キー>|<アクション>...`）1 形式で表し、
+Win 以外のキー組み合わせは `hardware_keyboard.send_chord_from_names` に集約する。
 
 ### 送信アルゴリズム（現行）
 
 ```
 input_router.execute_token
-    ├─ KEY / HOTKEY / HOLD（Win 非含有）
-    │       └─ send_chord_from_names
+    ├─ KEY（単独キー）     → win_keyboard.press_token
+    ├─ CHORD（Win 非含有） → win_keyboard.press_chord → send_chord_from_names
     └─ WIN
             ├─ WIN_TAP         → win_key（スタートメニュー）
             ├─ WINDOW_SNAP     → win_window_snap API
@@ -111,8 +112,9 @@ input_router.execute_token
 | Win 修飾かつアクション 1 個 | `send_chord_shell`（全部 DOWN → 逆順 UP。Home 等は EXTENDEDKEY） | `[Shift+Win+S]`, `[Win+Home]` |
 | それ以外（複数アクション含む） | `send_chord_hold`（修飾長押し＋順次タップ） | `[(Win)+Tab,Left]` |
 
-各 SendInput の前後で FAILSAFE（マウス左上）を確認する。間隔は 50ms 固定
-（`hardware_key_step_delay_ms` の設定化は将来）。
+押下キーは、修飾キーを Win → Ctrl → Alt → Shift の順に押し、続けて修飾キー以外（`[A+B+C]` の A・B）を記述順に押す。
+
+各 SendInput の前後で FAILSAFE（マウス左上）を確認する。間隔は `hardware_key_step_delay_ms`（既定 50ms）。
 
 ### API 例外（キーボード送信しない）
 

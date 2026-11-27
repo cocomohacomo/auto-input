@@ -5,6 +5,15 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
+from src.domain.key_chord import (  # noqa: F401
+    CHORD_PREFIX,
+    KeyChord,
+    KeyChordError,
+    chord_token,
+    is_chord_token,
+    parse_chord_token,
+    repeated_chord_token,
+)
 from src.domain.nav_validation import NavValidationResult
 from src.domain.now_format import (
     DEFAULT_NOW_FORMAT,
@@ -40,27 +49,14 @@ def is_delay_token(token: str) -> bool:
     return token.startswith(DELAY_PREFIX)
 
 
-def is_hotkey_token(token: str) -> bool:
-    """修飾キー付きホットキートークンか。"""
-    return token.startswith(HOTKEY_PREFIX)
-
-
-def is_hold_token(token: str) -> bool:
-    """修飾キー長押し＋順次キートークンか。"""
-    return token.startswith(HOLD_PREFIX)
-
-
-def hold_token_hold_spec(token: str) -> str:
-    """hold:ctrl+win|right|right の長押し部分 (ctrl+win)。"""
-    body = token[len(HOLD_PREFIX) :]
-    return body.split("|", 1)[0]
-
-
-def hold_token_action_keys(token: str) -> list[str]:
-    """hold:ctrl+win|right|right の順次キー列。"""
-    body = token[len(HOLD_PREFIX) :]
-    parts = body.split("|")
-    return parts[1:] if len(parts) > 1 else []
+def chord_of(token: str) -> KeyChord:
+    """キー組み合わせトークンを KeyChord にする。"""
+    chord = parse_chord_token(token)
+    if len(chord.actions) > MAX_COMMAND_REPEAT:
+        raise ValueError(
+            f"繰り返し回数は 1 から {MAX_COMMAND_REPEAT} にしてください。",
+        )
+    return chord
 
 
 def _normalize_legacy_hold_separators(text: str) -> str:
@@ -73,8 +69,8 @@ def delay_token_ms(token: str) -> int:
     return int(token[len(DELAY_PREFIX) :])
 
 
-def _split_hotkey_spec(spec: str) -> tuple[str, int]:
-    """ctrl+tab*3 形式を本体 spec と繰り返し回数に分解する。"""
+def split_repeat_suffix(spec: str) -> tuple[str, int]:
+    """tab*3 / alt+tab*3 形式を本体と繰り返し回数に分解する。"""
     star = spec.rfind("*")
     if star <= 0:
         return spec, 1
@@ -86,33 +82,6 @@ def _split_hotkey_spec(spec: str) -> tuple[str, int]:
     if repeat < 1:
         return spec, 1
     return spec[:star], repeat
-
-
-def hotkey_token_spec(token: str) -> str:
-    """hotkey:ctrl+c 形式の spec（*N なし）を返す。"""
-    if is_hold_token(token):
-        hold = hold_token_hold_spec(token)
-        actions = hold_token_action_keys(token)
-        if not actions:
-            return hold
-        return f"{hold}+{actions[0]}"
-    spec = token[len(HOTKEY_PREFIX) :]
-    base, _ = _split_hotkey_spec(spec)
-    return base
-
-
-def hotkey_token_repeat(token: str) -> int:
-    """hotkey:ctrl+tab*3 / hold:alt|tab|tab|tab の繰り返し回数。"""
-    if is_hold_token(token):
-        repeat = len(hold_token_action_keys(token))
-    else:
-        spec = token[len(HOTKEY_PREFIX) :]
-        _, repeat = _split_hotkey_spec(spec)
-    if repeat > MAX_COMMAND_REPEAT:
-        raise ValueError(
-            f"繰り返し回数は 1 から {MAX_COMMAND_REPEAT} にしてください。",
-        )
-    return repeat
 
 
 def is_text_token(token: str) -> bool:
@@ -837,26 +806,18 @@ def _parse_wait_image_bracket_inner(inner: str) -> str | None:
     return _parse_image_like_bracket(inner, wait_only=True)
 
 
-CLIPBOARD_UPDATE_HOTKEYS = frozenset({"ctrl+c", "ctrl+x"})
-
-
-def _clipboard_hotkey_spec(token: str) -> str | None:
-    """ホットキー / hold トークンから修飾+キー spec を返す。"""
-    if is_hotkey_token(token) or is_hold_token(token):
-        return hotkey_token_spec(token).casefold()
-    return None
-
-
 def is_clipboard_update_hotkey(token: str) -> bool:
     """評価値をクリップボードから取るトークンか。
 
-    対象は paste の [Table:] / [Data:] と [Ctrl+C] / [Ctrl+X]。
+    対象は paste の [Table:] / [Data:] と、Ctrl を押したまま最後に
+    C / X を押すキー組み合わせ（[Ctrl+C] / [Ctrl+X] / [Ctrl+C*2] 等）。
     [Now] と [CurrentSheet] は送信しても評価値にはしない。
     """
     if is_data_token(token) and data_token_mode(token) == "paste":
         return True
-    spec = _clipboard_hotkey_spec(token)
-    return spec in CLIPBOARD_UPDATE_HOTKEYS
+    if is_chord_token(token):
+        return parse_chord_token(token).updates_clipboard
+    return False
 
 
 def _escape_quoted_content(content: str) -> str:
@@ -888,10 +849,6 @@ def _parse_quoted_string_inner(inner: str) -> str | None:
         content_chars.append(char)
         index += 1
     return None
-
-
-def _order_modifiers(modifiers: list[str]) -> list[str]:
-    return [name for name in MODIFIER_ORDER if name in modifiers]
 
 
 def _parse_delay_token(inner: str) -> str | None:
@@ -1013,19 +970,6 @@ def _parse_key_with_repeat(
     return key, repeat, consumed
 
 
-def _build_hotkey_token(
-    modifiers: list[str],
-    key: str,
-    *,
-    repeat: int = 1,
-) -> str:
-    ordered = _order_modifiers(modifiers)
-    if repeat > 1:
-        return _build_hold_token(ordered, [key] * repeat)
-    spec = "+".join(ordered + [key])
-    return f"{HOTKEY_PREFIX}{spec}"
-
-
 def _build_key_token(key: str, *, repeat: int = 1) -> str:
     """単独キー token。*1 は省略する。"""
     if repeat <= 1:
@@ -1037,7 +981,7 @@ def _split_plain_key_token(token: str) -> tuple[str, int]:
     """単独キー token と *N を分解する。対象外は repeat=1。"""
     if not token or ":" in token or "|" in token:
         return token, 1
-    return _split_hotkey_spec(token)
+    return split_repeat_suffix(token)
 
 
 def key_token_base(token: str) -> str:
@@ -1054,13 +998,6 @@ def key_token_repeat(token: str) -> int:
             f"繰り返し回数は 1 から {MAX_COMMAND_REPEAT} にしてください。",
         )
     return max(1, repeat)
-
-
-def _build_hold_token(hold_keys: list[str], action_keys: list[str]) -> str:
-    """hold:ctrl+win|right|right 形式のトークンを組み立てる。"""
-    if not hold_keys or not action_keys:
-        raise ValueError("hold token requires hold keys and action keys")
-    return f"{HOLD_PREFIX}{'+'.join(hold_keys)}|{'|'.join(action_keys)}"
 
 
 def _parse_key_label(label: str) -> str | None:
@@ -1160,7 +1097,7 @@ def _parse_plus_hold_bracket(inner: str) -> str | None:
     hold_keys = keys[:-1]
     action_keys = [keys[-1]] * repeat
     try:
-        return _build_hold_token(hold_keys, action_keys)
+        return chord_token(hold_keys, action_keys)
     except ValueError:
         return None
 
@@ -1189,7 +1126,7 @@ def _parse_paren_hold_bracket(inner: str) -> str | None:
     if not action_keys:
         return None
     try:
-        return _build_hold_token(hold_keys, action_keys)
+        return chord_token(hold_keys, action_keys)
     except ValueError:
         return None
 
@@ -1216,7 +1153,7 @@ def _parse_legacy_arrow_hold_bracket(inner: str) -> str | None:
             return None
         action_keys.append(key)
     try:
-        return _build_hold_token(hold_keys, action_keys)
+        return chord_token(hold_keys, action_keys)
     except ValueError:
         return None
 
@@ -1355,7 +1292,7 @@ def _parse_bracket_inner(inner: str) -> str | None:
             return None
         key, repeat, _ = key_repeat
         if modifiers:
-            return _build_hotkey_token(modifiers, key, repeat=repeat)
+            return repeated_chord_token(modifiers, key, repeat=repeat)
         return _build_key_token(key, repeat=repeat)
     return None
 
@@ -1445,7 +1382,7 @@ def _try_parse_caret_plus_hold(
     if not action_keys:
         return None, 0
     try:
-        token = _build_hold_token(modifiers, action_keys)
+        token = chord_token(modifiers, action_keys)
     except ValueError:
         return None, 0
     return token, mod_len + 1 + action_len
@@ -1479,7 +1416,7 @@ def _try_parse_caret_paren_hold(
     if not action_keys:
         return None, 0
     try:
-        token = _build_hold_token(hold_keys, action_keys)
+        token = chord_token(hold_keys, action_keys)
     except ValueError:
         return None, 0
     return token, (close - start + 1) + 1 + action_len
@@ -1513,7 +1450,7 @@ def _parse_caret_stream(text: str) -> list[str]:
                 return []
             key, repeat, key_len = parsed
             tokens.append(
-                _build_hotkey_token(modifiers, key, repeat=repeat),
+                repeated_chord_token(modifiers, key, repeat=repeat),
             )
             index += consumed + key_len
             continue
@@ -1543,41 +1480,21 @@ def _key_display_label(key: str) -> str:
     return key
 
 
-def _format_hold_token(token: str) -> str:
-    hold = hold_token_hold_spec(token)
-    actions = hold_token_action_keys(token)
-    hold_labels = [
-        _key_display_label(part) for part in hold.split("+") if part
-    ]
-    if not actions:
-        return f"[{'+'.join(hold_labels)}]"
-    if all(key == actions[0] for key in actions):
-        action_label = _key_display_label(actions[0])
-        labels = hold_labels + [action_label]
-        if len(actions) > 1:
-            labels[-1] = f"{action_label}*{len(actions)}"
-        return f"[{'+'.join(labels)}]"
-    action_labels = [_key_display_label(key) for key in actions]
-    return f"[{'+'.join(hold_labels + action_labels)}]"
+def _format_chord_token(token: str) -> str:
+    """キー組み合わせの正式表記。
 
-
-def _format_hotkey_token(token: str) -> str:
-    full_spec = token[len(HOTKEY_PREFIX) :]
-    spec, repeat = _split_hotkey_spec(full_spec)
-    if repeat > 1:
-        parts = [part for part in spec.split("+") if part]
-        if len(parts) >= 2:
-            return _format_hold_token(
-                _build_hold_token(parts[:-1], [parts[-1]] * repeat),
-            )
-    parts = spec.split("+")
-    labels = [
-        MODIFIER_LABELS.get(part, part.capitalize())
-        for part in parts[:-1]
-    ]
-    labels.append(_key_display_label(parts[-1]))
-    body = "+".join(labels)
-    return f"[{body}]"
+    同じキーの繰り返しは [Alt+Tab*3]。異なるキーを順に押すときは、
+    押下キーとアクションの境目が読めるよう [(Alt)+Tab+Left] と書く。
+    """
+    chord = parse_chord_token(token)
+    hold_labels = [_key_display_label(key) for key in chord.hold]
+    if chord.is_uniform:
+        action_label = _key_display_label(chord.actions[0])
+        if chord.repeat > 1:
+            action_label = f"{action_label}*{chord.repeat}"
+        return f"[{'+'.join(hold_labels + [action_label])}]"
+    action_labels = [_key_display_label(key) for key in chord.actions]
+    return f"[({'+'.join(hold_labels)})+{'+'.join(action_labels)}]"
 
 
 def _format_text_token(token: str) -> str:
@@ -1721,10 +1638,8 @@ def _format_token(token: str) -> str:
         return f"[Repeat:{repeat_token_count(token)}]"
     if is_repeat_end_token(token):
         return "[EndRepeat]"
-    if is_hold_token(token):
-        return _format_hold_token(token)
-    if is_hotkey_token(token):
-        return _format_hotkey_token(token)
+    if is_chord_token(token):
+        return _format_chord_token(token)
     base, repeat = _split_plain_key_token(token)
     label = _key_display_label(base)
     if repeat > 1:

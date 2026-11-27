@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from tkinter import messagebox, ttk
 
 from src.domain.nav_catalog import NAV_COMMAND_CATALOG
-from src.domain.nav_parse import DISPLAY_LABELS, _format_hotkey_token, _format_token
+from src.domain.nav_parse import DISPLAY_LABELS, _format_token
 from src.domain.nav_suggestions import data_column_count, data_sheet_names, image_templates
 
 PALETTE_CATEGORY_COLUMNS: dict[str, int] = {
@@ -486,7 +486,7 @@ class MiniNavPalette(tk.Toplevel):
                 return
             token = _format_token(key)
         else:
-            from src.domain.nav_parse import _build_hotkey_token
+            from src.domain.nav_parse import chord_token
 
-            token = _format_hotkey_token(_build_hotkey_token(modifiers, key))
+            token = _format_token(chord_token(modifiers, [key]))
         self._insert_token(token)

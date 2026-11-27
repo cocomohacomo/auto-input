@@ -251,6 +251,7 @@ def send_chord_from_names(
     """修飾キー名・アクションキー名からハードウェアレベル送信する。"""
     from src.infra.win_keyboard import (
         EXTENDED_KEYS,
+        HOTKEY_MOD_MAP,
         HOTKEY_MOD_PRESS_ORDER,
         KeyboardError,
         _check_failsafe,
@@ -266,10 +267,26 @@ def send_chord_from_names(
     )
     if not action_names:
         raise KeyboardError("送信するキーがありません")
-    mod_vks = _ordered_hotkey_modifiers(mod_names)
-    expected_mods = [name for name in HOTKEY_MOD_PRESS_ORDER if name in mod_names]
+    # 押したままにするキー: 修飾キーは OS 向けの順（Win → Ctrl → Alt → Shift）、
+    # 修飾キー以外（[A+B+C] の A・B 等）はその後ろに記述順で押す。
+    normalized_holds = [name.casefold() for name in mod_names]
+    modifier_names = [
+        name for name in normalized_holds if name in HOTKEY_MOD_MAP
+    ]
+    mod_vks = _ordered_hotkey_modifiers(modifier_names)
+    expected_mods = [
+        name for name in HOTKEY_MOD_PRESS_ORDER if name in modifier_names
+    ]
     if len(mod_vks) != len(expected_mods):
         raise KeyboardError("修飾キー指定が不正です")
+    for name in normalized_holds:
+        if name in HOTKEY_MOD_MAP:
+            continue
+        vk = _resolve_key_vk(name)
+        if vk is None:
+            raise KeyboardError(f"キーが解決できません: {name}")
+        if vk not in mod_vks:
+            mod_vks.append(vk)
 
     action_vks: list[int] = []
     for name in action_names:

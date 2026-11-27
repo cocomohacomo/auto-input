@@ -14,8 +14,7 @@ class TokenRoute(Enum):
 
     KEY = auto()
     TEXT = auto()
-    HOLD = auto()
-    HOTKEY = auto()
+    CHORD = auto()
     WIN = auto()
 
 
@@ -40,9 +39,8 @@ class RouterContext:
 def plan_token(token: str) -> TokenExecutionPlan:
     """トークンから実行計画を返す（分類の唯一の入口）。"""
     from src.domain.nav_parse import (
+        is_chord_token,
         is_current_sheet_token,
-        is_hold_token,
-        is_hotkey_token,
         is_now_token,
         is_text_token,
     )
@@ -63,10 +61,8 @@ def plan_token(token: str) -> TokenExecutionPlan:
         or is_current_sheet_token(token)
     ):
         return TokenExecutionPlan(token=token, route=TokenRoute.TEXT)
-    if is_hold_token(token):
-        return TokenExecutionPlan(token=token, route=TokenRoute.HOLD)
-    if is_hotkey_token(token):
-        return TokenExecutionPlan(token=token, route=TokenRoute.HOTKEY)
+    if is_chord_token(token):
+        return TokenExecutionPlan(token=token, route=TokenRoute.CHORD)
     return TokenExecutionPlan(token=token, route=TokenRoute.KEY)
 
 
@@ -134,26 +130,11 @@ def _dispatch(plan: TokenExecutionPlan, ctx: RouterContext) -> None:
             return
         win_keyboard.type_text(text_token_content(token))
         return
-    if plan.route == TokenRoute.HOLD:
-        from src.domain.nav_parse import (
-            hold_token_action_keys,
-            hold_token_hold_spec,
-        )
-        from src.infra.win_keyboard import press_hold_spec_plain
+    if plan.route == TokenRoute.CHORD:
+        from src.domain.nav_parse import chord_of
+        from src.infra.win_keyboard import press_chord
 
-        press_hold_spec_plain(
-            hold_token_hold_spec(token),
-            hold_token_action_keys(token),
-        )
-        return
-    if plan.route == TokenRoute.HOTKEY:
-        from src.domain.nav_parse import hotkey_token_repeat, hotkey_token_spec
-        from src.infra.win_keyboard import press_hotkey_spec_plain
-
-        press_hotkey_spec_plain(
-            hotkey_token_spec(token),
-            repeat=hotkey_token_repeat(token),
-        )
+        press_chord(chord_of(token))
         return
     from src.infra import win_keyboard
 

@@ -98,7 +98,7 @@ class TestAppControllerHotkeyExecution(unittest.TestCase):
         pressed = [call.args[0] for call in mock_execute.call_args_list]
         self.assertEqual(
             pressed,
-            ["tab", "hold:alt|tab|tab", "hold:ctrl+win|right|right"],
+            ["tab", "chord:alt|tab|tab", "chord:ctrl+win|right|right"],
         )
 
     @patch("src.app_controller.win_window.get_foreground_hwnd", return_value=None)
@@ -166,7 +166,7 @@ class TestHotkeyCommandSendInput(unittest.TestCase):
         restore: MagicMock,
     ) -> None:
         win_keyboard.press_system_hotkey_token(
-            "hotkey:ctrl+win+right*2",
+            "chord:ctrl+win|right|right",
             restore_hwnd=0xBEEF,
         )
         restore.assert_not_called()

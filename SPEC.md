@@ -756,7 +756,7 @@ v1 の `wait_ms`（フロー別待機列）および「遷移後に必ず待機�
 | 項目 | 仕様 |
 | --- | --- |
 | UI 表記 | `[Alt+Tab*3]` `[Ctrl+Win+Right*3]` `[!Tab*3]`（ブラケット内キャレット可） |
-| 内部トークン | `hotkey:alt+tab*3`（`hotkey_token_spec` → `alt+tab`、`hotkey_token_repeat` → `3`） |
+| 内部トークン | `chord:alt|tab|tab|tab`（`KeyChord`: 押下キー `alt`、アクション `tab`×3。`chord_of(token).spec` → `alt+tab`、`.repeat` → `3`）。記法によらずキー組み合わせはすべて `chord:` 1 形式（`docs/COMMAND_SPEC.md` §2.4.1） |
 | SendInput 順序 | 修飾キー DOWN → （最終キー DOWN/UP）× N → 修飾キー UP |
 | 修飾 VK | 左側 VK（`VK_LCONTROL` 等）を使用。押下順は Win → Ctrl → Alt → Shift |
 | 正規化 | `[Alt+Tab*3]` 形式を維持（`*1` は省略し `[Alt+Tab]` と同等） |

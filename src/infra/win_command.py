@@ -112,26 +112,15 @@ def classify_win_command(
     )
 
 
-def plan_from_hold_token(token: str) -> WinCommandPlan | None:
-    """hold: トークンから実行計画を構築する。"""
-    from src.domain.nav_parse import hold_token_action_keys, hold_token_hold_spec
+def plan_from_chord_token(token: str) -> WinCommandPlan | None:
+    """キー組み合わせトークンから実行計画を構築する。Win 非含有なら None。"""
+    from src.domain.key_chord import is_chord_token
+    from src.domain.nav_parse import chord_of
 
-    if not token.startswith("hold:"):
+    if not is_chord_token(token):
         return None
-    hold_names = parse_hold_parts(hold_token_hold_spec(token))
-    return classify_win_command(hold_names, hold_token_action_keys(token))
-
-
-def plan_from_hotkey_spec(spec: str, *, repeat: int = 1) -> WinCommandPlan | None:
-    """hotkey spec (ctrl+win+right 等) から実行計画を構築する。"""
-    parts = parse_hold_parts(spec.replace("|", "+"))
-    if len(parts) < 2 or "win" not in parts[:-1]:
-        if parts == ["win"]:
-            return classify_win_command(["win"], [])
-        return None
-    hold_names = parts[:-1]
-    key = parts[-1]
-    return classify_win_command(hold_names, [key] * max(1, repeat))
+    chord = chord_of(token)
+    return classify_win_command(list(chord.hold), list(chord.actions))
 
 
 def requires_ui_thread(plan: WinCommandPlan) -> bool:
@@ -141,41 +130,14 @@ def requires_ui_thread(plan: WinCommandPlan) -> bool:
 
 def is_win_command_token(token: str) -> bool:
     """Win 関連コマンドトークンか。"""
-    from src.domain.nav_parse import (
-        hold_token_hold_spec,
-        hotkey_token_spec,
-        is_hold_token,
-        is_hotkey_token,
-    )
-
-    if token == "win":
-        return True
-    if is_hold_token(token):
-        return plan_from_hold_token(token) is not None
-    if is_hotkey_token(token):
-        return plan_from_hotkey_spec(hotkey_token_spec(token)) is not None
-    return False
+    return token_plan(token) is not None
 
 
 def token_plan(token: str) -> WinCommandPlan | None:
     """任意トークンから Win 実行計画を返す。"""
-    from src.domain.nav_parse import (
-        hotkey_token_repeat,
-        hotkey_token_spec,
-        is_hold_token,
-        is_hotkey_token,
-    )
-
     if token == "win":
         return classify_win_command(["win"], [])
-    if is_hold_token(token):
-        return plan_from_hold_token(token)
-    if is_hotkey_token(token):
-        return plan_from_hotkey_spec(
-            hotkey_token_spec(token),
-            repeat=hotkey_token_repeat(token),
-        )
-    return None
+    return plan_from_chord_token(token)
 
 
 def _execute_virtual_desktop(plan: WinCommandPlan) -> None:

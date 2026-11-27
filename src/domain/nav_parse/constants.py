@@ -8,6 +8,7 @@ from src.domain.cell_value import (
     VALUE_KIND_DISPLAY,
     VALUE_KINDS,
 )
+from src.domain.key_chord import MODIFIER_KEYS
 
 HOTKEY_REPEAT_SUFFIX_RE = re.compile(r"^\*(?P<repeat>\d+)$")
 
@@ -18,7 +19,7 @@ CARET_TO_MOD: dict[str, str] = {
     "!": "alt",
     "#": "win",
 }
-MODIFIER_ORDER = ("ctrl", "alt", "shift", "win")
+MODIFIER_ORDER = MODIFIER_KEYS  # 表示・正規化の並び（key_chord と共通）
 MODIFIER_LABELS: dict[str, str] = {
     "ctrl": "Ctrl",
     "alt": "Alt",
@@ -102,8 +103,6 @@ MODIFIER_NAME_ALIASES: tuple[tuple[str, str], ...] = tuple(
 )
 
 DELAY_PREFIX = "delay:"
-HOTKEY_PREFIX = "hotkey:"
-HOLD_PREFIX = "hold:"
 LEGACY_HOLD_SEP = "→"
 TEXT_PREFIX = "text:"
 IMAGE_PREFIX = "image:"

@@ -7,11 +7,10 @@ from dataclasses import dataclass
 from src.domain.nav_parse import (
     ABBREV_TO_TOKEN,
     DISPLAY_LABELS,
-    _format_hold_token,
     _format_token,
-    _build_hold_token,
-    _build_hotkey_token,
-    _split_hotkey_spec,
+    chord_token,
+    repeated_chord_token,
+    split_repeat_suffix,
 )
 
 
@@ -108,8 +107,8 @@ def _win_modifier_suggestions() -> list[NavCommandSuggestion]:
         ),
     )
     for hold_mods, actions, caret, tip in hold_examples:
-        token_internal = _build_hold_token(hold_mods, actions)
-        formatted = _format_hold_token(token_internal)
+        token_internal = chord_token(hold_mods, actions)
+        formatted = _format_token(token_internal)
         items.append(
             NavCommandSuggestion(
                 token=formatted,
@@ -124,9 +123,9 @@ def _win_modifier_suggestions() -> list[NavCommandSuggestion]:
         ("ctrl+win+right", "^#+Right", "仮想デスクトップを右へ"),
     )
     for spec, caret, tip in hotkey_specs:
-        base, repeat = _split_hotkey_spec(spec)
+        base, repeat = split_repeat_suffix(spec)
         parts = base.split("+")
-        token_internal = _build_hotkey_token(
+        token_internal = repeated_chord_token(
             parts[:-1],
             parts[-1],
             repeat=repeat,
@@ -163,9 +162,9 @@ def _hotkey_suggestions() -> list[NavCommandSuggestion]:
         ("ctrl+a", "^a", "全選択"),
     ]
     for spec, caret, tip in specs:
-        base, repeat = _split_hotkey_spec(spec)
+        base, repeat = split_repeat_suffix(spec)
         parts = base.split("+")
-        token_internal = _build_hotkey_token(
+        token_internal = repeated_chord_token(
             parts[:-1],
             parts[-1],
             repeat=repeat,
@@ -181,7 +180,7 @@ def _hotkey_suggestions() -> list[NavCommandSuggestion]:
             )
         )
     for number in range(1, 13):
-        token_internal = _build_hotkey_token(["ctrl"], f"f{number}")
+        token_internal = chord_token(["ctrl"], [f"f{number}"])
         formatted = _format_token(token_internal)
         items.append(
             NavCommandSuggestion(
