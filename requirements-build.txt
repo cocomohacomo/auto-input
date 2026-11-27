@@ -1,0 +1,4 @@
+# exe ビルド専用の依存（専用の仮想環境に入れる）。
+# python build_exe.py --clean-env で使う。
+-r requirements.lock
+pyinstaller==6.11.1

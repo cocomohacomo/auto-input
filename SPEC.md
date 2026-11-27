@@ -1009,7 +1009,7 @@ v1 の `wait_ms`（フロー別待機列）および「遷移後に必ず待機�
 | OS | Windows 10 以降 |
 | Python | 3.10+ |
 | 実行時依存 | **openpyxl**（xlsx）、**xlrd**（xls）、**opencv-python-headless**、**numpy**、**Pillow**（画像テンプレ）、**tksheet**（シートビュー）。csv は標準ライブラリ |
-| 配布 | PyInstaller onefile。`python build_exe.py` が `Auto-Input.spec` で exe を生成し、`readme.txt` / `SPEC.md` / `user_guide_commands.txt` を `dist/` へコピーする。`config.json` は上書きしない |
+| 配布 | PyInstaller onefile。`python build_exe.py --clean-env`（推奨。`requirements-build.txt` だけを入れた `.venv-build` でビルド）または `python build_exe.py` が `Auto-Input.spec` で exe を生成し、`readme.txt` / `SPEC.md` / `user_guide_commands.txt` を `dist/` へコピーする。`config.json` は上書きしない |
 | 応答性 | 実行はワーカースレッド。UI 更新は `root.after` |
 | エラー表示 | messagebox。文言は `messages.py`。実行中は出さず、実行が終わってから表示する。終了通知（§9.3）も同様 |
 

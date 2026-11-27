@@ -30,3 +30,6 @@ dist/config.json.tmp
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# build_exe.py --clean-env が作るビルド専用環境
+.venv-build/

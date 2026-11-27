@@ -1,28 +1,103 @@
 """最新ソースから Auto-Input.exe をビルドし、同梱ドキュメントを揃える。
 
-製品版は src.paths.APP_VERSION（現行 2.6）。config.json は dist へコピーしない。
+製品版は src.paths.APP_VERSION。config.json は dist へコピーしない。
+
+使い方:
+    python build_exe.py              いまの Python 環境でビルドする
+    python build_exe.py --clean-env  専用の仮想環境（.venv-build）を作ってビルドする（推奨）
+
+ビルド環境にアプリが使わないパッケージがあると、PyInstaller のフックや間接 import で
+exe に同梱されてしまう（docs/CODE_REVIEW.md R-02 / R-39）。--clean-env は
+requirements-build.txt だけを入れた環境でビルドするので、それが起きない。
 """
 
 from __future__ import annotations
 
+import argparse
 import shutil
 import subprocess
 import sys
+import venv
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT / "dist"
 SPEC = ROOT / "Auto-Input.spec"
 SIDECARS = ("readme.txt", "SPEC.md", "user_guide_commands.txt")
+BUILD_VENV = ROOT / ".venv-build"
+BUILD_REQUIREMENTS = ROOT / "requirements-build.txt"
+
+# 入っていると exe が大きくなる、アプリが使わないパッケージ（spec の excludes と同じ考え方）。
+UNWANTED_PACKAGES = (
+    "lxml",
+    "pythonnet",
+    "beautifulsoup4",
+    "PyYAML",
+    "cffi",
+    "psutil",
+    "cryptography",
+    "pytest",
+    "ipython",
+)
 
 
-def main() -> int:
-    """PyInstaller 実行後、ガイド類を dist へコピーする。"""
+def _venv_python(path: Path) -> Path:
+    if sys.platform == "win32":
+        return path / "Scripts" / "python.exe"
+    return path / "bin" / "python"
+
+
+def prepare_clean_env(path: Path = BUILD_VENV) -> Path:
+    """ビルド専用の仮想環境を用意し、その python のパスを返す。"""
+    python = _venv_python(path)
+    if not python.is_file():
+        print(f"ビルド用の仮想環境を作ります: {path}")
+        venv.EnvBuilder(with_pip=True, clear=True).create(path)
+    cmd = [
+        str(python),
+        "-m",
+        "pip",
+        "install",
+        "--disable-pip-version-check",
+        "-r",
+        str(BUILD_REQUIREMENTS),
+    ]
+    print(" ".join(cmd))
+    subprocess.run(cmd, cwd=ROOT, check=True)
+    return python
+
+
+def installed_unwanted(python: Path | str) -> list[str]:
+    """ビルド環境に入っている、exe に入れたくないパッケージ名。"""
+    completed = subprocess.run(
+        [str(python), "-m", "pip", "list", "--format=freeze"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    names = {
+        line.split("==", 1)[0].strip().casefold()
+        for line in completed.stdout.splitlines()
+        if line.strip()
+    }
+    return [name for name in UNWANTED_PACKAGES if name.casefold() in names]
+
+
+def build(python: Path | str) -> int:
+    """PyInstaller を実行し、ガイド類を dist へコピーする。"""
     if not SPEC.is_file():
         print(f"spec がありません: {SPEC}", file=sys.stderr)
         return 1
+    unwanted = installed_unwanted(python)
+    if unwanted:
+        print(
+            "警告: ビルド環境にアプリが使わないパッケージがあります: "
+            + ", ".join(unwanted)
+            + "（spec の excludes で除外しますが、--clean-env でのビルドを推奨します）",
+            file=sys.stderr,
+        )
     cmd = [
-        sys.executable,
+        str(python),
         "-m",
         "PyInstaller",
         "--noconfirm",
@@ -44,11 +119,26 @@ def main() -> int:
         print(f"copied {name} -> {dest}")
     exe = DIST / "Auto-Input.exe"
     if exe.is_file():
-        print(f"exe: {exe} ({exe.stat().st_size} bytes)")
+        size_mb = exe.stat().st_size / 1_000_000
+        print(f"exe: {exe} ({exe.stat().st_size} bytes, {size_mb:.1f} MB)")
     else:
         print("警告: Auto-Input.exe が見つかりません", file=sys.stderr)
         return 1
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Auto-Input.exe をビルドする")
+    parser.add_argument(
+        "--clean-env",
+        action="store_true",
+        help="専用の仮想環境（.venv-build）を用意してビルドする（推奨）",
+    )
+    args = parser.parse_args(argv)
+    python: Path | str = sys.executable
+    if args.clean_env:
+        python = prepare_clean_env()
+    return build(python)
 
 
 if __name__ == "__main__":
