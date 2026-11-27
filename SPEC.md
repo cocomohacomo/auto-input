@@ -464,7 +464,7 @@ Presentation（`gui`）→ Application（`app_controller`）→ Domain / Service
 | exe（PyInstaller） | `Path(sys.executable).parent` |
 | 開発時 | `main.py` があるディレクトリ |
 
-文字コード: **UTF-8**（BOM なし）。旧 `setting.txt` は初回読込時に移行後削除。
+文字コード: **UTF-8**（BOM なし）。v1 より前の `setting.txt` / `recent_nav.json` からの移行には対応しない（v2 系の `config.json` からは §6.4 のとおり移行する）。
 
 ### 6.2 スキーマ（version 3）
 
