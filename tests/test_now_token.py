@@ -252,10 +252,27 @@ class TestNowExecution(unittest.TestCase):
         sent.assert_called_once_with(1, "本日値")
         done.assert_called_once()
 
+    @patch("src.infra.win_clipboard.set_text")
+    @patch("src.infra.win_keyboard.type_text")
+    @patch("src.domain.now_format.local_now")
+    def test_standalone_now_types_datetime(
+        self,
+        mock_now: MagicMock,
+        type_text: MagicMock,
+        set_text: MagicMock,
+    ) -> None:
+        """書式なし [Now] も他の生成文字列と同じく既定は直接入力（Q-02）。"""
+        from src.services.input_router import execute_token
+
+        mock_now.return_value = datetime(2026, 9, 15, 22, 26, 0)
+        execute_token(parse_nav_line("[Now]")[0])
+        type_text.assert_called_once_with("2026/09/15 22:26")
+        set_text.assert_not_called()
+
     @patch("src.infra.win_keyboard.hotkey_ctrl_v")
     @patch("src.infra.win_clipboard.set_text")
     @patch("src.domain.now_format.local_now")
-    def test_standalone_now_pastes_datetime(
+    def test_now_with_paste_mode_pastes(
         self,
         mock_now: MagicMock,
         set_text: MagicMock,
@@ -264,7 +281,7 @@ class TestNowExecution(unittest.TestCase):
         from src.services.input_router import execute_token
 
         mock_now.return_value = datetime(2026, 9, 15, 22, 26, 0)
-        execute_token(parse_nav_line("[Now]")[0])
+        execute_token(parse_nav_line("[Now,paste]")[0])
         set_text.assert_called_once_with("2026/09/15 22:26")
         hotkey.assert_called_once()
 

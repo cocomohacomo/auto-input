@@ -15,6 +15,7 @@ from src.domain.nav_parse import (
     is_data_cell_token,
     is_data_column_token,
     parse_nav_line,
+    split_send_mode,
     validate_nav_line,
 )
 
@@ -137,7 +138,7 @@ def flow_requires_current_sheet(commands: list[str]) -> bool:
     """[CurrentSheet] または入れ子参照を含むか。"""
     for line in commands:
         for token in parse_nav_line(line):
-            if is_current_sheet_token(token):
+            if is_current_sheet_token(split_send_mode(token)[0]):
                 return True
             if is_data_cell_token(token):
                 if is_current_sheet_token(data_token_sheet(token)):

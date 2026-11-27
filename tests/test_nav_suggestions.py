@@ -59,7 +59,8 @@ class TestNavSuggestions(unittest.TestCase):
         self.assertIn("[Stop]", tokens)
         data_tokens = {item.token for item in build_catalog(data_column_count=1)}
         self.assertIn("[Table:1]", data_tokens)
-        self.assertIn("[Table:1,append]", data_tokens)
+        self.assertIn("[Table:1,type]", data_tokens)
+        self.assertIn("[Table:1,key]", data_tokens)
         self.assertIn("[Data:sheet1,A1]", data_tokens)
         self.assertIn("[Now]", data_tokens)
         self.assertIn("[Now:00]", data_tokens)

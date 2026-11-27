@@ -24,6 +24,7 @@ from src.domain.now_format import (
 from src.messages import (
     CELL_ADDRESS_REQUIRED,
     NESTED_ADDRESS_FORBIDDEN,
+    NESTED_SEND_MODE_FORBIDDEN,
     NESTED_SHEET_UNSUPPORTED,
     invalid_cell_address_message,
     invalid_now_format_message,
@@ -133,6 +134,54 @@ def format_now_token_value(token: str) -> str:
 def is_current_sheet_token(token: str) -> bool:
     """カレントシートトークンか。"""
     return token.casefold() == CURRENT_SHEET_TOKEN
+
+
+def wrap_send_mode(token: str, mode: str) -> str:
+    """文字列・日時・シート名の値トークンに送信モードを付ける。
+
+    既定（type）なら付けずにそのまま返す。
+    """
+    normalized = mode.casefold()
+    if normalized not in SEND_MODES:
+        raise ValueError(f"invalid send mode: {mode}")
+    if normalized == SEND_MODE_TYPE:
+        return token
+    return f"{SEND_PREFIX}{normalized}:{token}"
+
+
+def split_send_mode(token: str) -> tuple[str, str | None]:
+    """send:<mode>:<token> を (元のトークン, mode) に分ける。無指定は (token, None)。"""
+    if not token.startswith(SEND_PREFIX):
+        return token, None
+    body = token[len(SEND_PREFIX) :]
+    mode, sep, inner = body.partition(":")
+    if not sep or mode not in SEND_MODES:
+        return token, None
+    return inner, mode
+
+
+def is_generated_text_token(token: str) -> bool:
+    """文字列・日時・シート名など、アプリ内で文字列を作って送る値トークンか。"""
+    inner, _mode = split_send_mode(token)
+    return (
+        is_text_token(inner)
+        or is_now_token(inner)
+        or is_current_sheet_token(inner)
+    )
+
+
+def value_send_mode(token: str) -> str | None:
+    """値トークンの送信モード（paste / type / key）。値トークンでなければ None。
+
+    表・セルの既定は paste、文字列・日時・シート名の既定は type。旧 append は type。
+    """
+    if is_data_token(token):
+        mode = data_token_mode(token)
+        return SEND_MODE_TYPE if mode == "append" else mode
+    if is_generated_text_token(token):
+        _inner, mode = split_send_mode(token)
+        return mode or SEND_MODE_TYPE
+    return None
 
 
 def resolve_dynamic_sheet_name(
@@ -397,9 +446,14 @@ def _parse_sheet_field(sheet_raw: str) -> str | None:
 
 
 def _parse_now_sheet_field(sheet_raw: str) -> str | None:
-    """[Now:00] / Now:00 を内部 now トークンへ変換する。"""
+    """[Now:00] / Now:00 を内部 now トークンへ変換する。
+
+    入れ子は値を作るだけで送らないので、送信モード付き（[Now:00,key]）は受け付けない。
+    """
     text = sheet_raw.strip()
     inner = text[1:-1] if text.startswith("[") and text.endswith("]") else text
+    if _SEND_MODE_SUFFIX_RE.match(inner):
+        return None
     return _parse_now_bracket_inner(
         inner,
         bare_format=DEFAULT_NOW_FORMAT,
@@ -1224,6 +1278,31 @@ def _split_top_level_commas(text: str) -> list[str] | None:
     return parts
 
 
+_SEND_MODE_SUFFIX_RE = re.compile(
+    r"^(?P<head>.*),\s*(?P<mode>paste|type|key)\s*$",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _parse_generated_text_with_mode(inner: str) -> str | None:
+    """["文字列",key] / [Now:書式,paste] / [CurrentSheet,key] を解析する。
+
+    送信モードはトップレベルの値コマンドにだけ付けられる（入れ子のシート欄には付けない）。
+    """
+    match = _SEND_MODE_SUFFIX_RE.match(inner.strip())
+    if not match:
+        return None
+    head = match.group("head").strip()
+    base = (
+        _parse_quoted_string_inner(head)
+        or _parse_now_bracket_inner(head)
+        or _parse_current_sheet_bracket_inner(head)
+    )
+    if base is None:
+        return None
+    return wrap_send_mode(base, match.group("mode"))
+
+
 def _parse_bracket_inner(inner: str) -> str | None:
     delay = _parse_delay_token(inner)
     if delay is not None:
@@ -1231,6 +1310,9 @@ def _parse_bracket_inner(inner: str) -> str | None:
     quoted = _parse_quoted_string_inner(inner)
     if quoted is not None:
         return quoted
+    with_mode = _parse_generated_text_with_mode(inner)
+    if with_mode is not None:
+        return with_mode
     now_token = _parse_now_bracket_inner(inner)
     if now_token is not None:
         return now_token
@@ -1531,10 +1613,8 @@ def _format_data_qualifiers(kind: str, mode: str) -> str:
     parts: list[str] = []
     if kind in DATA_VALUE_KINDS:
         parts.append(kind)
-    if mode == "type":
-        parts.append("type")
-    elif mode == "append":
-        parts.append("append")
+    if mode in ("type", "append", SEND_MODE_KEY):
+        parts.append(mode)
     if not parts:
         return ""
     return "," + ",".join(parts)
@@ -1614,6 +1694,10 @@ def _format_image_token(token: str) -> str:
 
 
 def _format_token(token: str) -> str:
+    inner, mode = split_send_mode(token)
+    if mode is not None:
+        body = _format_token(inner)
+        return f"{body[:-1]},{mode}]"
     if is_delay_token(token):
         return f"[{delay_token_ms(token)}]"
     if is_text_token(token):
@@ -1784,6 +1868,12 @@ def _sheet_field_error(sheet_raw: str) -> str | None:
     inner = text
     if text.startswith("[") and text.endswith("]"):
         inner = text[1:-1].strip()
+    mode_match = _SEND_MODE_SUFFIX_RE.match(inner)
+    if mode_match and (
+        re.fullmatch(r"Now(?::.*)?", mode_match.group("head").strip(), re.I)
+        or mode_match.group("head").strip().casefold() == "currentsheet"
+    ):
+        return NESTED_SEND_MODE_FORBIDDEN
     match = re.fullmatch(r"Now(?::(.*))?", inner, re.IGNORECASE)
     if match:
         fmt = match.group(1)

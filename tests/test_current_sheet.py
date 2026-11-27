@@ -137,9 +137,26 @@ class TestCurrentSheetExecution(unittest.TestCase):
         token = parse_nav_line("[CurrentSheet]")[0]
         self.assertEqual(plan_token(token).route, TokenRoute.TEXT)
 
+    @patch("src.infra.win_clipboard.set_text")
+    @patch("src.infra.win_keyboard.type_text")
+    def test_standalone_types_sheet_name(
+        self,
+        type_text: MagicMock,
+        set_text: MagicMock,
+    ) -> None:
+        """既定は直接入力（SPEC §7.2.3 / Q-02）。クリップボードは使わない。"""
+        from src.services.input_router import execute_token
+
+        execute_token(
+            parse_nav_line("[CurrentSheet]")[0],
+            RouterContext(current_sheet_name="請求書"),
+        )
+        type_text.assert_called_once_with("請求書")
+        set_text.assert_not_called()
+
     @patch("src.infra.win_keyboard.hotkey_ctrl_v")
     @patch("src.infra.win_clipboard.set_text")
-    def test_standalone_pastes_sheet_name(
+    def test_paste_mode_pastes_sheet_name(
         self,
         set_text: MagicMock,
         hotkey: MagicMock,
@@ -147,7 +164,7 @@ class TestCurrentSheetExecution(unittest.TestCase):
         from src.services.input_router import execute_token
 
         execute_token(
-            parse_nav_line("[CurrentSheet]")[0],
+            parse_nav_line("[CurrentSheet,paste]")[0],
             RouterContext(current_sheet_name="請求書"),
         )
         set_text.assert_called_once_with("請求書")

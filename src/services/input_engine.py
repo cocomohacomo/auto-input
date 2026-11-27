@@ -28,7 +28,6 @@ from src.domain.nav_parse import (
     current_row_token_amount,
     data_token_address,
     data_token_index,
-    data_token_mode,
     data_token_sheet,
     data_token_value_kind,
     is_current_row_token,
@@ -576,12 +575,15 @@ class InputEngine:
 
     def _transmit_data_value(self, token: str, value: str) -> None:
         """解決済みの値を入力先へ送る。"""
-        mode = data_token_mode(token)
-        if mode in ("type", "append"):
-            win_keyboard.type_text(value)
-            return
-        win_clipboard.set_text(value)
-        win_keyboard.hotkey_ctrl_v()
+        from src.domain.nav_parse import value_send_mode
+        from src.services.input_router import send_text
+
+        send_text(
+            value,
+            value_send_mode(token) or "paste",
+            clipboard=win_clipboard,
+            keyboard=win_keyboard,
+        )
 
     def _resolve_column_data_value(
         self,

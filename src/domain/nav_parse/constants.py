@@ -119,7 +119,19 @@ STOP_TOKEN = "stop"
 REPEAT_START_PREFIX = "repeat:"
 REPEAT_END_TOKEN = "endrepeat"
 MAX_COMMAND_REPEAT = 999
-DATA_MODES = frozenset({"type", "append", "paste"})
+# 値を送る方法（送信モード）。値コマンド（文字列・日時・シート名・表・セル）で共通。
+#   paste: クリップボード経由で貼り付け（Ctrl+V）
+#   type : Unicode で 1 文字ずつ直接入力（VK_PACKET）
+#   key  : 現在のキー配列の実キーで 1 文字ずつ打鍵（VkKeyScan）
+SEND_MODE_PASTE = "paste"
+SEND_MODE_TYPE = "type"
+SEND_MODE_KEY = "key"
+SEND_MODES = frozenset({SEND_MODE_PASTE, SEND_MODE_TYPE, SEND_MODE_KEY})
+# 表・セルは旧 append（= type）も受け付ける。
+DATA_MODES = frozenset(SEND_MODES | {"append"})
+# 文字列・日時・シート名に既定以外の送信モードを付けた内部トークン:
+#   send:<mode>:<元の値トークン>   例: send:key:text:123456 / send:paste:now:
+SEND_PREFIX = "send:"
 DATA_VALUE_KINDS = VALUE_KINDS
 DATA_VALUE_KIND_DISPLAY = VALUE_KIND_DISPLAY
 IMAGE_CLICK_MODES = frozenset({"left", "right", "double"})

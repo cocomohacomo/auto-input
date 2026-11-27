@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum, auto
+from typing import Any
 
 from src.infra.debug_log import debug_log
 
@@ -40,9 +41,7 @@ def plan_token(token: str) -> TokenExecutionPlan:
     """トークンから実行計画を返す（分類の唯一の入口）。"""
     from src.domain.nav_parse import (
         is_chord_token,
-        is_current_sheet_token,
-        is_now_token,
-        is_text_token,
+        is_generated_text_token,
     )
     from src.infra.win_command import WinCommandKind, requires_ui_thread, token_plan
 
@@ -55,11 +54,7 @@ def plan_token(token: str) -> TokenExecutionPlan:
             route=TokenRoute.WIN,
             run_on_ui_thread=requires_ui_thread(win_plan),
         )
-    if (
-        is_text_token(token)
-        or is_now_token(token)
-        or is_current_sheet_token(token)
-    ):
+    if is_generated_text_token(token):
         return TokenExecutionPlan(token=token, route=TokenRoute.TEXT)
     if is_chord_token(token):
         return TokenExecutionPlan(token=token, route=TokenRoute.CHORD)
@@ -106,29 +101,25 @@ def _dispatch(plan: TokenExecutionPlan, ctx: RouterContext) -> None:
         return
     if plan.route == TokenRoute.TEXT:
         from src.domain.nav_parse import (
+            SEND_MODE_TYPE,
             format_now_token_value,
-            is_bare_now_token,
             is_current_sheet_token,
             is_now_token,
+            split_send_mode,
             text_token_content,
         )
-        from src.infra import win_keyboard
         from src.messages import CURRENT_SHEET_NOT_SELECTED
 
-        if is_now_token(token):
-            value = format_now_token_value(token)
-            if is_bare_now_token(token):
-                _paste_text(value)
-            else:
-                win_keyboard.type_text(value)
-            return
-        if is_current_sheet_token(token):
-            name = ctx.current_sheet_name.strip()
-            if not name:
+        inner, mode = split_send_mode(token)
+        if is_now_token(inner):
+            value = format_now_token_value(inner)
+        elif is_current_sheet_token(inner):
+            value = ctx.current_sheet_name.strip()
+            if not value:
                 raise ValueError(CURRENT_SHEET_NOT_SELECTED)
-            _paste_text(name)
-            return
-        win_keyboard.type_text(text_token_content(token))
+        else:
+            value = text_token_content(inner)
+        send_text(value, mode or SEND_MODE_TYPE)
         return
     if plan.route == TokenRoute.CHORD:
         from src.domain.nav_parse import chord_of
@@ -141,12 +132,35 @@ def _dispatch(plan: TokenExecutionPlan, ctx: RouterContext) -> None:
     win_keyboard.press_token(token)
 
 
-def _paste_text(value: str) -> None:
-    """[Table:N] / [Data:…] と同じ既定送信（クリップボード貼り付け）。"""
-    from src.infra import win_clipboard, win_keyboard
+def send_text(
+    value: str,
+    mode: str,
+    *,
+    clipboard: Any = None,
+    keyboard: Any = None,
+) -> None:
+    """値コマンドの文字列を送信モードどおりに送る（全値コマンド共通の出口）。
 
-    win_clipboard.set_text(value)
-    win_keyboard.hotkey_ctrl_v()
+    - paste: クリップボードに入れて Ctrl+V。長文・改行・IME の影響を受けない
+    - type : Unicode で 1 文字ずつ直接入力。クリップボードを使わない
+    - key  : 実キーで 1 文字ずつ打鍵。キー入力を監視する欄（ワンタイムコード等）向け
+    type / key は 1 文字ごとにキー打鍵間隔を空け、1 文字 1 欄の自動移動に追従させる。
+
+    clipboard / keyboard は送信に使うモジュール（既定は win_clipboard / win_keyboard）。
+    """
+    if clipboard is None:
+        from src.infra import win_clipboard as clipboard
+    if keyboard is None:
+        from src.infra import win_keyboard as keyboard
+
+    if mode == "paste":
+        clipboard.set_text(value)
+        keyboard.hotkey_ctrl_v()
+        return
+    if mode == "key":
+        keyboard.type_keys(value)
+        return
+    keyboard.type_text(value)
 
 
 def _execute_win_token(token: str, ctx: RouterContext) -> None:

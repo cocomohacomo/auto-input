@@ -226,6 +226,18 @@ def _text_suggestions() -> list[NavCommandSuggestion]:
             keywords='"" text 文字列 テキスト',
         ),
         NavCommandSuggestion(
+            token='["",key]',
+            tip="文字列を実キーで 1 文字ずつ打鍵（1 文字 1 欄のコード入力など）",
+            category="文字列",
+            keywords='"" text key 打鍵 ワンタイム パスコード',
+        ),
+        NavCommandSuggestion(
+            token='["",paste]',
+            tip="文字列をクリップボード経由で貼り付け",
+            category="文字列",
+            keywords='"" text paste 貼り付け',
+        ),
+        NavCommandSuggestion(
             token="[Image:",
             tip="画像マッチ指定の開始（ID を続けて入力）",
             category="画像",
@@ -315,10 +327,13 @@ def _data_column_suggestions(column_count: int) -> list[NavCommandSuggestion]:
         )
         items.append(
             NavCommandSuggestion(
-                token=f"[Table:{data_id},append]",
-                tip=f"表の列 {data_id} を Unicode 追記",
+                token=f"[Table:{data_id},key]",
+                tip=(
+                    f"表の列 {data_id} を実キーで 1 文字ずつ打鍵"
+                    "（1 文字 1 欄のコード入力など）"
+                ),
                 category="表",
-                keywords=f"table data append {data_id}",
+                keywords=f"table data key 打鍵 ワンタイム パスコード {data_id}",
             )
         )
     return items
@@ -341,14 +356,14 @@ def _data_cell_suggestions(
             keywords="data cell type シート",
         ),
         NavCommandSuggestion(
-            token="[Data:sheet1,A1,append]",
-            tip="指定シートのセルを Unicode 追記",
+            token="[Data:sheet1,A1,key]",
+            tip="指定シートのセルを実キーで 1 文字ずつ打鍵",
             category="データ",
-            keywords="data cell append シート",
+            keywords="data cell key 打鍵 シート",
         ),
         NavCommandSuggestion(
             token="[Now]",
-            tip="現在日時を yyyy/MM/dd HH:mm で貼り付け",
+            tip="現在日時を yyyy/MM/dd HH:mm で入力",
             category="データ",
             keywords="now date 日付 現在 日時 datetime",
         ),
@@ -372,7 +387,7 @@ def _data_cell_suggestions(
         ),
         NavCommandSuggestion(
             token="[CurrentSheet]",
-            tip="右ペインで選択中のシート名を貼り付け",
+            tip="右ペインで選択中のシート名を入力",
             category="データ",
             keywords="currentsheet カレントシート 現在シート",
         ),

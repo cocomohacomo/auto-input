@@ -68,6 +68,10 @@ def invalid_now_format_message(fmt: str) -> str:
 
 CELL_ADDRESS_REQUIRED = "セル番地がありません。"
 NESTED_ADDRESS_FORBIDDEN = "セル番地に入れ子コマンドは使えません。"
+NESTED_SEND_MODE_FORBIDDEN = (
+    "入れ子のコマンドには送信モード（paste / type / key）を付けられません。"
+    "送信モードは外側のコマンドに付けてください（例: [Data:[Now:00],A1,key]）。"
+)
 NESTED_SHEET_UNSUPPORTED = (
     "シート欄に使える入れ子は [Now:…] と [CurrentSheet] だけです。"
 )

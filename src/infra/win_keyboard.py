@@ -187,6 +187,8 @@ user32.SendInput.argtypes = [
     ctypes.c_int,
 ]
 user32.SendInput.restype = wintypes.UINT
+user32.VkKeyScanW.argtypes = [wintypes.WCHAR]
+user32.VkKeyScanW.restype = ctypes.c_short
 user32.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
 user32.MapVirtualKeyW.restype = wintypes.UINT
 user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
@@ -565,13 +567,95 @@ def _send_unicode_unit(code_unit: int) -> None:
     _send_unicode_units([code_unit])
 
 
+def _char_step_delay_sec() -> float:
+    """1 文字ごとの間隔（キー打鍵間隔）。"""
+    from src.infra.hardware_keyboard import configured_step_delay_sec
+
+    return configured_step_delay_sec()
+
+
 def type_text(text: str) -> None:
-    """Unicode 文字列を 1 文字ずつ送信する。サロゲートペアは分割しない。"""
+    """Unicode 文字列を 1 文字ずつ送信する（送信モード type）。
+
+    サロゲートペアは分割しない。文字と文字の間にキー打鍵間隔を空ける。
+    1 文字 1 欄で入力のたびに次の欄へ移る UI（ワンタイムコード等）が、
+    移動を終える前に次の文字を受け取って取りこぼさないようにするため。
+    """
     if not text:
         return
-    for chunk in _chunk_utf16_units(_utf16_units(text), _UNICODE_CHUNK):
+    chunks = _chunk_utf16_units(_utf16_units(text), _UNICODE_CHUNK)
+    delay = _char_step_delay_sec()
+    for index, chunk in enumerate(chunks):
         _check_failsafe()
         _send_unicode_units(chunk)
+        if delay > 0 and index < len(chunks) - 1:
+            time.sleep(delay)
+
+
+# VkKeyScanW の上位バイト（必要な修飾キー）
+_VKSCAN_SHIFT = 0x01
+_VKSCAN_CTRL = 0x02
+_VKSCAN_ALT = 0x04
+_VKSCAN_UNSUPPORTED = 0x38  # Hankaku 等の特殊シフト状態
+
+
+def _key_stroke_for_char(char: str) -> tuple[list[int], int] | None:
+    """1 文字を (押したままにする修飾 VK, 文字キー VK) にする。打てなければ None。"""
+    if char == "\n":
+        return [], VK_RETURN
+    if char == "\t":
+        return [], VK_TAB
+    if len(char) != 1 or ord(char) > 0xFFFF:
+        return None
+    result = int(user32.VkKeyScanW(char))
+    if result == -1:
+        return None
+    vk = result & 0xFF
+    shift_state = (result >> 8) & 0xFF
+    if vk in (0, 0xFF) or shift_state & _VKSCAN_UNSUPPORTED:
+        return None
+    modifiers: list[int] = []
+    if shift_state & _VKSCAN_CTRL:
+        modifiers.append(VK_LCONTROL)
+    if shift_state & _VKSCAN_ALT:
+        modifiers.append(VK_LMENU)
+    if shift_state & _VKSCAN_SHIFT:
+        modifiers.append(VK_LSHIFT)
+    return modifiers, vk
+
+
+def plan_key_strokes(text: str) -> list[tuple[list[int], int]]:
+    """文字列全体を打鍵列にする。打てない文字があれば 1 キーも送らずに失敗する。"""
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    strokes: list[tuple[list[int], int]] = []
+    for char in normalized:
+        stroke = _key_stroke_for_char(char)
+        if stroke is None:
+            raise KeyboardError(
+                f"キー入力（key）で打てない文字があります: {char!r}。"
+                "type または paste を使ってください。",
+            )
+        strokes.append(stroke)
+    return strokes
+
+
+def type_keys(text: str) -> None:
+    """文字列を、現在のキー配列の実キーで 1 文字ずつ打鍵する（送信モード key）。
+
+    キーダウン／キーアップで入力を判定する欄（1 文字 1 欄のワンタイムコード、
+    リモートデスクトップ、一部の Java / ゲーム等、Unicode 直接入力を受け付けない入力先）向け。
+    IME がオンだと変換対象になるため、英数入力の状態で使う。
+    """
+    if not text:
+        return
+    from src.infra.hardware_keyboard import send_chord_hold
+
+    strokes = plan_key_strokes(text)
+    delay = _char_step_delay_sec()
+    for modifiers, vk in strokes:
+        _check_failsafe()
+        # キーダウン・キーアップそれぞれの後にキー打鍵間隔を空ける。
+        send_chord_hold(modifiers, [vk], step_delay_sec=delay)
 
 
 def press_token(token: str) -> None:
