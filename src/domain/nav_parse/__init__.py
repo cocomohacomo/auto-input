@@ -909,7 +909,8 @@ def _parse_delay_token(inner: str) -> str | None:
     match = re.fullmatch(r"(\d+)(?:\(ms\))?", inner, re.IGNORECASE)
     if not match:
         return None
-    return f"{DELAY_PREFIX}{match.group(1)}"
+    # 全角数字（[５００]）も受け付け、内部では半角の整数にそろえる。
+    return f"{DELAY_PREFIX}{int(match.group(1))}"
 
 
 def _read_f_key(text: str, start: int) -> tuple[str, int] | None:
@@ -932,6 +933,8 @@ def _read_key_name(
     if f_key is not None:
         return f_key
     for alias, token in KEY_ALIASES:
+        if allow_abbrev and alias in BRACKET_ONLY_KEY_ALIASES:
+            continue
         end = start + len(alias)
         if text[start:end].casefold() == alias:
             return token, len(alias)
@@ -945,7 +948,8 @@ def _read_key_name(
             return abbrev, 1
     if allow_letter:
         char = text[start]
-        if len(char) == 1 and char.isalnum():
+        # キーとして押せるのは半角英数だけ（Q-06）。全角・かな・漢字は ["…"] で送る。
+        if char.isascii() and char.isalnum():
             return char.casefold(), 1
     return None
 
@@ -1212,6 +1216,21 @@ def _parse_legacy_arrow_hold_bracket(inner: str) -> str | None:
         return None
 
 
+def _parse_explicit_key_bracket(inner: str) -> str | None:
+    """[Key:1] / [Key:1*3] / [Key:Tab] を単独キーとして解析する（Q-07）。
+
+    [1] は待機（1ms）なので、数字キーを単独で押すときはこの記法を使う。
+    """
+    match = re.fullmatch(r"Key:\s*(.+?)\s*", inner, re.IGNORECASE)
+    if not match:
+        return None
+    parsed = _parse_key_with_repeat(match.group(1), 0, allow_letter=True)
+    if parsed is None:
+        return None
+    key, repeat, _consumed = parsed
+    return _build_key_token(key, repeat=repeat)
+
+
 def _parse_standalone_modifier(inner: str) -> str | None:
     """[Shift] 等の修飾キー単体を解析する。"""
     alias = MODIFIER_ALIASES.get(inner.strip().casefold())
@@ -1358,6 +1377,9 @@ def _parse_bracket_inner(inner: str) -> str | None:
     standalone = _parse_standalone_modifier(stripped)
     if standalone is not None:
         return standalone
+    explicit_key = _parse_explicit_key_bracket(stripped)
+    if explicit_key is not None:
+        return explicit_key
     if "+" in stripped:
         plus_hold = _parse_plus_hold_bracket(stripped)
         if plus_hold is not None:
@@ -1726,6 +1748,9 @@ def _format_token(token: str) -> str:
         return _format_chord_token(token)
     base, repeat = _split_plain_key_token(token)
     label = _key_display_label(base)
+    if base.isdigit():
+        # [1] は待機と読まれるので、数字キーは [Key:1] と書き出す。
+        label = f"Key:{label}"
     if repeat > 1:
         return f"[{label}*{repeat}]"
     return f"[{label}]"
@@ -1937,6 +1962,23 @@ def _now_bracket_error(inner: str) -> str | None:
     return invalid_now_format_message(match.group(1).strip())
 
 
+def _key_bracket_error(inner: str) -> str | None:
+    """キーとして押せない文字を含むときの説明。対象外は None。"""
+    stripped = inner.strip()
+    if stripped.startswith('"') or all(char.isascii() for char in stripped):
+        return None
+    if "+" in stripped or "*" in stripped:
+        return (
+            f"[{stripped}] はキーとして押せません。"
+            "キーにできるのは半角英数とキー名（Tab, Enter など）です。"
+        )
+    text = re.sub(r"^Key:\s*", "", stripped, flags=re.IGNORECASE)
+    return (
+        f"[{stripped}] はキーとして押せません（キーにできるのは半角英数とキー名）。"
+        f'文字を入力するなら ["{text}"] と書いてください。'
+    )
+
+
 def _locate_bracket_error(text: str) -> tuple[int, str]:
     spans = _iter_top_level_brackets(text)
     if spans is None:
@@ -1954,7 +1996,11 @@ def _locate_bracket_error(text: str) -> tuple[int, str]:
             _parse_table_bracket_tokens(inner) is None
             and _parse_bracket_inner(inner) is None
         ):
-            detail = _data_bracket_error(inner) or _now_bracket_error(inner)
+            detail = (
+                _data_bracket_error(inner)
+                or _now_bracket_error(inner)
+                or _key_bracket_error(inner)
+            )
             if detail:
                 return start, detail
             return start, f"不明なコマンド: [{inner}]"

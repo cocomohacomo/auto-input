@@ -6,7 +6,7 @@ import re
 import tkinter as tk
 from collections.abc import Callable
 from dataclasses import dataclass
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 from src.domain.nav_catalog import NAV_COMMAND_CATALOG
 from src.domain.nav_parse import DISPLAY_LABELS, _format_token
@@ -111,6 +111,7 @@ def _palette_key_rows() -> PaletteKeyRows:
         "enter",
         "backspace",
         "delete",
+        "insert",
         "home",
         "end",
         "pageup",
@@ -476,14 +477,7 @@ class MiniNavPalette(tk.Toplevel):
         if self._win.get():
             modifiers.append("win")
         if not modifiers:
-            if key.isdigit():
-                messagebox.showinfo(
-                    "修飾キー付き",
-                    "0〜9 は待機 [N] と区別されるため、\n"
-                    "Ctrl / Alt 等の修飾キーと組み合わせて使ってください。",
-                    parent=self,
-                )
-                return
+            # 数字キーは [1]（待機）と区別して [Key:1] になる。
             token = _format_token(key)
         else:
             from src.domain.nav_parse import chord_token

@@ -10,6 +10,12 @@ from src.domain.cell_value import (
 )
 from src.domain.key_chord import MODIFIER_KEYS
 
+# キャレット記法では略記（d=Down, e=Enter, l=Left …）の並びとぶつかる別名。
+# ブラケット内（[Del]）でだけ受け付ける。例: キャレットの del は Down,Enter,Left のまま。
+BRACKET_ONLY_KEY_ALIASES = frozenset({"del"})
+# 数字キーを単独で押すための記法 [Key:1]（[1] は 1ms 待機になるため）。
+KEY_BRACKET_PREFIX = "key:"
+
 HOTKEY_REPEAT_SUFFIX_RE = re.compile(r"^\*(?P<repeat>\d+)$")
 
 CARET_MODIFIER_CHARS = "^+!#"
@@ -57,6 +63,14 @@ KEY_ALIASES: tuple[tuple[str, str], ...] = tuple(
             ("delete", "delete"),
             ("pageup", "pageup"),
             ("pagedown", "pagedown"),
+            ("insert", "insert"),
+            # 別名（Q-10）。正規化すると正式名になる。
+            ("del", "delete"),
+            ("ins", "insert"),
+            ("pgup", "pageup"),
+            ("pgdn", "pagedown"),
+            ("return", "enter"),
+            ("bksp", "backspace"),
         ),
         key=lambda item: len(item[0]),
         reverse=True,
@@ -79,6 +93,7 @@ DISPLAY_LABELS: dict[str, str] = {
     "delete": "Delete",
     "pageup": "PageUp",
     "pagedown": "PageDown",
+    "insert": "Insert",
     "shift": "Shift",
     "ctrl": "Ctrl",
     "alt": "Alt",

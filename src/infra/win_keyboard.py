@@ -48,6 +48,7 @@ VK_HOME = 0x24
 VK_END = 0x23
 VK_BACK = 0x08
 VK_DELETE = 0x2E
+VK_INSERT = 0x2D
 VK_PRIOR = 0x21
 VK_NEXT = 0x22
 VK_SNAPSHOT = 0x2C
@@ -93,6 +94,7 @@ TOKEN_TO_VK: dict[str, int] = {
     "delete": VK_DELETE,
     "pageup": VK_PRIOR,
     "pagedown": VK_NEXT,
+    "insert": VK_INSERT,
     "prtsc": VK_SNAPSHOT,
     "shift": VK_SHIFT,
     "ctrl": VK_LCONTROL,
@@ -103,7 +105,7 @@ TOKEN_TO_VK: dict[str, int] = {
 EXTENDED_KEYS = frozenset(
     {
         "up", "down", "left", "right", "home", "end", "prtsc",
-        "pageup", "pagedown", "delete",
+        "pageup", "pagedown", "delete", "insert",
     }
 )
 
@@ -686,7 +688,7 @@ def press_token(token: str) -> None:
         return
     vk = TOKEN_TO_VK.get(lowered)
     if vk is None:
-        if len(token) == 1:
+        if len(token) == 1 and token.isascii() and token.isalnum():
             vk = ord(token.upper())
         elif re.fullmatch(r"f\d{1,2}", token, re.IGNORECASE):
             number = int(token[1:])
@@ -703,7 +705,7 @@ def _resolve_key_vk(key: str) -> int | None:
     vk = TOKEN_TO_VK.get(lowered)
     if vk is not None:
         return vk
-    if len(key) == 1 and key.isalnum():
+    if len(key) == 1 and key.isascii() and key.isalnum():
         return ord(key.upper())
     match = re.fullmatch(r"f(\d{1,2})", lowered)
     if match:

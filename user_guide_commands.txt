@@ -238,6 +238,10 @@
 
 ■ 単独キー
 
+  数字キーは [Key:1] と書きます（[1] は 1 ミリ秒待つ意味になるため）。
+  キーにできるのは半角英数とキー名です。[あ] は書けません。
+  文字を入力するときは ["あ"] と書きます。
+
   設定のコマンド間隔で連打します。
 
       [Tab*5]
@@ -567,7 +571,8 @@
       [Up] [Down] [Left] [Right] [Home] [End]
       [PageUp] [PageDown] [PrtSc]
       [F1] から [F12]
-      [A] から [Z]、[0] から [9]
+      [A] から [Z]、[Key:0] から [Key:9]（[1] は待機になるため）
+      [Insert]、別名 [Del] [Ins] [PgUp] [PgDn] [Return] [Bksp]
 
   修飾キー
       [Ctrl+C] [Ctrl+V] [Ctrl+X] [Ctrl+Z] [Ctrl+S] [Ctrl+A]

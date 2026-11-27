@@ -55,6 +55,7 @@ from src.domain.nav_parse import (
 from src.domain.scope import resolve_cell_value, resolve_data_value
 from src.infra import win_clipboard, win_keyboard, win_window
 from src.infra.image_click import (
+    ImageClickBlocked,
     ImageMatchInterrupted,
     press_image_token,
     wait_image_token,
@@ -1092,7 +1093,7 @@ class InputEngine:
             self._notify_complete(None)
         except ImageMatchInterrupted:
             self._notify_stopped(INPUT_ABORTED)
-        except SafetyStop as exc:
+        except (SafetyStop, ImageClickBlocked) as exc:
             self._notify_stopped(_exception_text(exc))
         except FailSafeError:
             self._notify_stopped(FAILSAFE_STOPPED)

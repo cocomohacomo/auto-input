@@ -190,6 +190,32 @@ def grab_virtual_screen() -> tuple[Image.Image, ScreenScale]:
     return image, ScreenScale.from_image(image)
 
 
+MASK_COLOR = (255, 0, 255)
+
+
+def mask_boxes(
+    image: Image.Image,
+    boxes: list[tuple[int, int, int, int]],
+) -> Image.Image:
+    """画像の指定矩形を単色で塗りつぶす（画像マッチの対象から外す）。
+
+    単色の領域は模様のあるテンプレートとほぼ一致しないため、
+    塗った部分にマッチ（＝クリック）することはない。
+    """
+    if not boxes:
+        return image
+    from PIL import ImageDraw
+
+    draw = ImageDraw.Draw(image)
+    for box in boxes:
+        clamped = clamp_bbox(box, image.size)
+        if clamped is None:
+            continue
+        left, top, right, bottom = clamped
+        draw.rectangle((left, top, right - 1, bottom - 1), fill=MASK_COLOR)
+    return image
+
+
 def capture_region(left: int, top: int, right: int, bottom: int) -> Image.Image:
     """画面矩形をキャプチャする（DPI スケールを補正）。"""
     width = max(0, right - left)
