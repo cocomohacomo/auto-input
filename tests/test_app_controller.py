@@ -59,15 +59,15 @@ class TestAppControllerRowNav(unittest.TestCase):
                 return_value=1,
             ),
             patch(
-                "src.app_controller.win_window.is_valid_target",
+                "src.infra.win_window.is_valid_target",
                 return_value=True,
             ),
             patch(
-                "src.app_controller.win_window.is_foreground",
+                "src.infra.win_window.is_foreground",
                 return_value=True,
             ),
             patch(
-                "src.app_controller.win_window.make_target",
+                "src.infra.win_window.make_target",
                 return_value=MagicMock(),
             ),
             patch.object(
@@ -103,7 +103,7 @@ class TestAppControllerRowNav(unittest.TestCase):
             except BaseException as exc:
                 errors.append(exc)
 
-        with patch("src.app_controller.UI_INVOKE_TIMEOUT_SEC", 0.05):
+        with patch("src.controller.run_control.UI_INVOKE_TIMEOUT_SEC", 0.05):
             thread = threading.Thread(target=worker)
             thread.start()
             thread.join(1.0)
@@ -123,7 +123,7 @@ class TestAppControllerRowNav(unittest.TestCase):
             _close_source=lambda: closed.append(True),
         )
         excel = ExcelData(headers=[], rows=[], workbook=book)
-        with patch("src.app_controller.read_data", return_value=excel):
+        with patch("src.controller.data_session.read_data", return_value=excel):
             message = self.controller.load_data("empty.xlsx")
         self.assertEqual(message, "シートがありません。")
         self.assertEqual(closed, [True])
@@ -611,7 +611,7 @@ class TestAppControllerFlows(unittest.TestCase):
             "無効なスキップ: フロー99（存在しません）",
         )
 
-    @patch("src.app_controller.setting_store.save_settings")
+    @patch("src.infra.setting_store.save_settings")
     def test_try_save_returns_error_on_permission_denied(
         self,
         save: MagicMock,
@@ -621,7 +621,7 @@ class TestAppControllerFlows(unittest.TestCase):
         self.assertIsNotNone(err)
         self.assertIn("保存に失敗", err or "")
 
-    @patch("src.app_controller.setting_store.save_settings")
+    @patch("src.infra.setting_store.save_settings")
     def test_autosave_sets_pending_error_on_save_failure(
         self,
         save: MagicMock,

@@ -43,7 +43,7 @@ class TestForceSaveWhileInputting(unittest.TestCase):
             )
             with patch("src.paths.config_path", return_value=cfg):
                 with patch(
-                    "src.app_controller.setting_store.load_settings",
+                    "src.infra.setting_store.load_settings",
                 ) as load:
                     from src.infra.setting_store import SettingFile
 
@@ -52,7 +52,7 @@ class TestForceSaveWhileInputting(unittest.TestCase):
                     controller.state.is_inputting = True
                     controller.state.scenario_name = "ForceSave"
                     with patch(
-                        "src.app_controller.setting_store.save_settings",
+                        "src.infra.setting_store.save_settings",
                     ) as save:
                         err = controller.try_save()
                         self.assertIsNone(err)
@@ -222,7 +222,7 @@ class TestMutationGuards(unittest.TestCase):
         from src.infra.setting_store import SettingFile
 
         with patch(
-            "src.app_controller.setting_store.load_settings",
+            "src.infra.setting_store.load_settings",
             return_value=SettingFile(commands=[""]),
         ):
             controller = AppController()
@@ -236,7 +236,7 @@ class TestMutationGuards(unittest.TestCase):
         from src.infra.setting_store import SettingFile
 
         with patch(
-            "src.app_controller.setting_store.load_settings",
+            "src.infra.setting_store.load_settings",
             return_value=SettingFile(commands=["[Tab]"]),
         ):
             controller = AppController()
@@ -250,7 +250,7 @@ class TestMutationGuards(unittest.TestCase):
         from src.infra.setting_store import SettingFile
 
         with patch(
-            "src.app_controller.setting_store.load_settings",
+            "src.infra.setting_store.load_settings",
             return_value=SettingFile(commands=["[Tab]", "[Space]"]),
         ):
             controller = AppController()

@@ -70,11 +70,11 @@ class TestAppControllerHotkeyExecution(unittest.TestCase):
         self.controller.state.command_interval_ms = 0
         self.controller._recalc_scope()
 
-    @patch("src.app_controller.win_window.activate")
-    @patch("src.app_controller.win_window.make_target")
-    @patch("src.app_controller.win_window.is_foreground", return_value=True)
-    @patch("src.app_controller.win_window.is_valid_target", return_value=True)
-    @patch("src.app_controller.win_window.get_foreground_hwnd", return_value=12345)
+    @patch("src.infra.win_window.activate")
+    @patch("src.infra.win_window.make_target")
+    @patch("src.infra.win_window.is_foreground", return_value=True)
+    @patch("src.infra.win_window.is_valid_target", return_value=True)
+    @patch("src.infra.win_window.get_foreground_hwnd", return_value=12345)
     @patch("src.services.input_engine.win_clipboard")
     @patch("src.services.input_engine.time.sleep")
     @patch("src.services.input_router.execute_token")
@@ -101,7 +101,7 @@ class TestAppControllerHotkeyExecution(unittest.TestCase):
             ["tab", "chord:alt|tab|tab", "chord:ctrl+win|right|right"],
         )
 
-    @patch("src.app_controller.win_window.get_foreground_hwnd", return_value=None)
+    @patch("src.infra.win_window.get_foreground_hwnd", return_value=None)
     def test_handle_hotkey_fired_without_foreground_target(
         self,
         _fg: MagicMock,

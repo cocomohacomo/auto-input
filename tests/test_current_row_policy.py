@@ -182,15 +182,15 @@ class _ControllerCase(unittest.TestCase):
         with (
             patch.object(controller, "_resolve_target_hwnd", return_value=1),
             patch(
-                "src.app_controller.win_window.is_valid_target",
+                "src.infra.win_window.is_valid_target",
                 return_value=True,
             ),
             patch(
-                "src.app_controller.win_window.is_foreground",
+                "src.infra.win_window.is_foreground",
                 return_value=True,
             ),
             patch(
-                "src.app_controller.win_window.make_target",
+                "src.infra.win_window.make_target",
                 return_value=MagicMock(),
             ),
             patch.object(controller._engine, "start", return_value=True),
