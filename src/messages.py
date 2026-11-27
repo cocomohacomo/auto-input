@@ -21,6 +21,26 @@ CURRENT_SHEET_NOT_SELECTED = "カレントシートが選択されていませ�
 IMAGE_MISS_SKIPPED = "画像が見つかりません（スキップ）"
 
 
+def invalid_command_message(flow_order: int, result: object) -> str:
+    """解釈できないコマンド行の説明（実行前に止めるとき）。"""
+    detail = str(getattr(result, "error_message", "") or "").strip()
+    detail = detail or NAV_PARSE_WARNING
+    index = getattr(result, "error_index", None)
+    where = f"{int(index) + 1} 文字目: " if isinstance(index, int) else ""
+    return f"フロー{flow_order}のコマンドを解釈できません（{where}{detail}）"
+
+
+def invalid_commands_loaded_message(orders: list[int]) -> str:
+    """読込んだシナリオに解釈できない行があったときの通知。"""
+    shown = "、".join(f"フロー{order}" for order in orders[:10])
+    more = f" ほか {len(orders) - 10} 件" if len(orders) > 10 else ""
+    return (
+        f"解釈できないコマンドがあります: {shown}{more}\n"
+        "内容はそのまま残しています。修正するまで、"
+        "そのフローを含むシナリオは実行できません。"
+    )
+
+
 def missing_data_id_message(data_id: int) -> str:
     """存在しない列 ID のエラー文言。"""
     return f"データ ID {data_id} が存在しません。"

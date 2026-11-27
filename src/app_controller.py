@@ -37,10 +37,12 @@ from src.domain.scope import (
     active_commands,
     build_flow_steps,
     calc_execution_flow_count,
+    find_invalid_command,
     flow_requires_cell_data,
     flow_requires_column_data,
     flow_requires_current_sheet,
     header_name_to_data_id,
+    invalid_command_orders,
     referenced_data_ids,
     referenced_data_sheets,
 )
@@ -72,6 +74,8 @@ from src.messages import (
     NO_HEADER,
     NOT_INPUT_READY,
     TARGET_NOT_FOUND,
+    invalid_command_message,
+    invalid_commands_loaded_message,
     invalid_sheet_name_message,
     missing_data_id_message,
     missing_sheet_message,
@@ -181,9 +185,15 @@ class AppController:
             len(self.state.commands),
         )
         nav_lists.ensure_length(self.state.flow_labels, len(self.state.commands), "")
+        notices: list[str] = []
         warning = setting_store.consume_load_warning()
         if warning:
-            self.pending_error = warning
+            notices.append(warning)
+        invalid_orders = invalid_command_orders(self.state.commands)
+        if invalid_orders:
+            notices.append(invalid_commands_loaded_message(invalid_orders))
+        if notices:
+            self.pending_error = "\n\n".join(notices)
 
     def set_self_hwnd(self, hwnd: int) -> None:
         """自ウィンドウ HWND を登録する。"""
@@ -551,7 +561,7 @@ class AppController:
         self.state.migration_fields.insert(insert_at, "")
         text = command.strip()
         if text:
-            self.state.commands[insert_at] = normalize_nav_line(text)
+            self.state.commands[insert_at] = self._normalized_or_raw(text)
         label_text = label.strip()
         if label_text:
             nav_lists.set_at(
@@ -811,12 +821,21 @@ class AppController:
         nav_lists.set_at(
             self.state.commands,
             row_index,
-            normalize_nav_line(text) if text else "",
+            self._normalized_or_raw(text) if text else "",
             fill="",
         )
         self._recalc_scope()
         self._autosave()
         self.notify_change()
+
+    @staticmethod
+    def _normalized_or_raw(text: str) -> str:
+        """正規化した行。解釈できない行は消さずに原文のまま残す。
+
+        空にすると、そこが実行対象の終わりになり後続フローが黙って実行されなくなる。
+        原文を残し、実行前チェック（input_block_reason）で止める。
+        """
+        return normalize_nav_line(text) or text
 
     def set_label(self, row_index: int, value: str) -> None:
         """ラベル列を更新する。"""
@@ -1067,6 +1086,10 @@ class AppController:
         commands = self._active_commands()
         if not commands:
             return COMMAND_NOT_SET
+        invalid = find_invalid_command(commands)
+        if invalid is not None:
+            order, result = invalid
+            return invalid_command_message(order, result)
         needs_column = flow_requires_column_data(commands)
         needs_cell = flow_requires_cell_data(commands)
         excel = self.state.excel
@@ -1113,11 +1136,14 @@ class AppController:
             debug_log("controller.start_input.invalid_target", hwnd=int(hwnd))
             return TARGET_NOT_FOUND
 
-        steps = build_flow_steps(
-            self.state.commands,
-            self.state.flow_controls,
-            exec_count=self.state.execution_flow_count,
-        )
+        try:
+            steps = build_flow_steps(
+                self.state.commands,
+                self.state.flow_controls,
+                exec_count=self.state.execution_flow_count,
+            )
+        except ValueError as exc:
+            return str(exc)
         if not steps:
             return NO_EXECUTION_TARGET
 
