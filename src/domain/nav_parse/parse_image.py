@@ -1,0 +1,222 @@
+"""[Image:…] / [WaitImage:…] の解析と、紛らわしい指定の検出。"""
+
+from __future__ import annotations
+
+import re
+
+from src.domain.nav_parse.constants import IMAGE_CLICK_MODES, IMAGE_MISS_MODES
+from src.domain.nav_parse.providers import _sanitize_display_label, lookup_image_label
+from src.domain.nav_parse.tokens import _IMAGE_INT_RE, _IMAGE_NUMBER_RE, _build_image_token
+
+
+_IMAGE_WORDS = frozenset(IMAGE_CLICK_MODES | IMAGE_MISS_MODES | {"offset"})
+IMAGE_SYNTAX_HINT = (
+    "書き方: [Image:ID,ラベル,一致度,タイムアウト(ms),クリック,offset,x,y,skip]"
+    "（ID 以外は省略可。クリックは left / right / double）"
+)
+
+
+def _looks_like_image_param(text: str) -> bool:
+    """画像コマンドの指定（数値・予約語）として読まれる文字列か。"""
+    stripped = text.strip()
+    return bool(_IMAGE_NUMBER_RE.fullmatch(stripped)) or (
+        stripped.casefold() in _IMAGE_WORDS
+    )
+
+
+def _image_label_field(label: str) -> str:
+    """正規化で書き出すラベル欄。指定と区別できないラベルは引用符で囲む。"""
+    text = _sanitize_display_label(label).replace('"', "").strip()
+    if not text:
+        return ""
+    if _looks_like_image_param(text) or _is_near_image_word(text):
+        return f'"{text}"'
+    return text
+
+
+def _is_near_image_word(text: str) -> bool:
+    """予約語（right / skip …）に近い語か（書き間違いと区別できない）。"""
+    import difflib
+
+    return bool(
+        difflib.get_close_matches(
+            text.casefold(),
+            sorted(_IMAGE_WORDS),
+            n=1,
+            cutoff=0.75,
+        ),
+    )
+
+
+def _image_word_typo(template_id: str, field: str) -> str | None:
+    """ラベル欄の語が、予約語（right / skip …）の書き間違いらしいときの説明。
+
+    ラベルは表示用で読み捨てるため、"rigth" を黙ってラベル扱いすると
+    右クリックのつもりが左クリックになる。登録済みのラベルと同じなら問題ない。
+    """
+    import difflib
+
+    registered = lookup_image_label(template_id)
+    if registered and _sanitize_display_label(registered).replace('"', "") == field:
+        return None
+    if not _is_near_image_word(field):
+        return None
+    close = difflib.get_close_matches(
+        field.casefold(),
+        sorted(_IMAGE_WORDS),
+        n=1,
+        cutoff=0.75,
+    )
+    return (
+        f"「{field}」は {close[0]} の書き間違いではありませんか。"
+        f'ラベルとして書くなら "{field}" と引用符で囲んでください。'
+    )
+
+
+def _is_valid_confidence(text: str) -> bool:
+    try:
+        value = float(text)
+    except ValueError:
+        return False
+    return 0.0 < value <= 1.0
+
+
+def _analyze_image_bracket(
+    inner: str,
+    *,
+    wait_only: bool,
+) -> tuple[str | None, str | None]:
+    """[Image:…] / [WaitImage:…] を解析する。(内部トークン, エラー説明)。
+
+    Image でなければ (None, None)。推測で読み替えない（Q-13）:
+    - 一致度は 0 より大きく 1 以下、タイムアウトは 0 以上の整数（ms）
+    - 位置ずらしは offset,x,y。知らない語・重複したクリック種別はエラー
+    - ラベルは ID の直後に 1 つだけ（指定と同じ字面なら "…" で囲む）
+    旧形式は、意味が一通りに決まる 2 つだけ受け付ける:
+    - [Image:ID,right,10,5]（クリック種別のあとに整数 2 つ）→ offset,10,5
+    - [Image:ID,0.9,3000,10,5]（数値 4 つ）→ 0.9,3000,offset,10,5
+    """
+    prefix = "WaitImage:" if wait_only else "Image:"
+    match = re.match(
+        rf"^{re.escape(prefix)}(.*)$",
+        inner.strip(),
+        re.IGNORECASE | re.DOTALL,
+    )
+    if not match:
+        return None, None
+    fields = [field.strip() for field in match.group(1).split(",")]
+    if not fields or not fields[0]:
+        return None, f"画像 ID がありません。{IMAGE_SYNTAX_HINT}"
+    if any(not field for field in fields):
+        return None, f"空の欄があります。{IMAGE_SYNTAX_HINT}"
+    template_id = fields[0]
+    if ":" in template_id or _looks_like_image_param(template_id) and not template_id.isdigit():
+        return None, f"画像 ID が不正です: {template_id}"
+    rest = fields[1:]
+    if rest and rest[0].startswith('"') and rest[0].endswith('"') and len(rest[0]) >= 2:
+        rest = rest[1:]  # 引用符付きのラベル（表示用。読み捨てる）
+    elif rest and not _looks_like_image_param(rest[0]):
+        typo = _image_word_typo(template_id, rest[0])
+        if typo:
+            return None, typo
+        rest = rest[1:]  # ラベル（表示用。読み捨てる）
+    numbers: list[str] = []
+    click: str | None = None
+    offset: tuple[int, int] | None = None
+    skip_on_miss = False
+    index = 0
+    while index < len(rest):
+        field = rest[index]
+        lowered = field.casefold()
+        if lowered in IMAGE_CLICK_MODES:
+            if click is not None and click != lowered:
+                return None, f"クリックの種類が 2 つあります（{click} と {lowered}）。"
+            click = lowered
+        elif lowered in IMAGE_MISS_MODES:
+            skip_on_miss = True
+        elif lowered == "offset":
+            pair = rest[index + 1 : index + 3]
+            if (
+                offset is not None
+                or len(pair) != 2
+                or not all(_IMAGE_INT_RE.fullmatch(item) for item in pair)
+            ):
+                return None, "offset のあとには x,y を整数で書いてください（例: offset,10,-5）。"
+            offset = (int(pair[0]), int(pair[1]))
+            index += 2
+        elif _IMAGE_NUMBER_RE.fullmatch(field):
+            numbers.append(field)
+        else:
+            return None, f"画像コマンドの指定として読めません: {field}。{IMAGE_SYNTAX_HINT}"
+        index += 1
+    if offset is None:
+        if len(numbers) == 4 and all(_IMAGE_INT_RE.fullmatch(n) for n in numbers[2:]):
+            offset = (int(numbers[2]), int(numbers[3]))
+            numbers = numbers[:2]
+        elif (
+            len(numbers) == 2
+            and click in ("right", "double")
+            and all(_IMAGE_INT_RE.fullmatch(n) for n in numbers)
+            and not _is_valid_confidence(numbers[0])
+        ):
+            offset = (int(numbers[0]), int(numbers[1]))
+            numbers = []
+    if len(numbers) > 2:
+        return None, (
+            "数値が多すぎます。数値は「一致度, タイムアウト(ms)」の順に 2 つまでです。"
+            "位置をずらすときは offset,x,y と書いてください。"
+        )
+    confidence = ""
+    timeout_ms = ""
+    if numbers:
+        if not _is_valid_confidence(numbers[0]):
+            return None, (
+                f"一致度は 0 より大きく 1 以下で書いてください: {numbers[0]}"
+                "（位置をずらすときは offset,x,y）。"
+            )
+        confidence = str(float(numbers[0]))
+    if len(numbers) == 2:
+        if not re.fullmatch(r"\d+", numbers[1]):
+            return None, f"タイムアウトは 0 以上の整数（ミリ秒）で書いてください: {numbers[1]}"
+        timeout_ms = str(int(numbers[1]))
+    if wait_only:
+        # WaitImage はクリックしないので、クリック種別・位置ずらしは意味を持たない。
+        click = None
+        offset = None
+    return (
+        _build_image_token(
+            template_id,
+            confidence,
+            timeout_ms,
+            click=click or "left",
+            offset_x=offset[0] if offset else 0,
+            offset_y=offset[1] if offset else 0,
+            skip_on_miss=skip_on_miss,
+            wait_only=wait_only,
+        ),
+        None,
+    )
+
+
+def _parse_image_like_bracket(
+    inner: str,
+    *,
+    wait_only: bool,
+) -> str | None:
+    token, _error = _analyze_image_bracket(inner, wait_only=wait_only)
+    return token
+
+
+def _image_bracket_error(inner: str) -> str | None:
+    """画像コマンドとして読めないときの説明。画像コマンドでなければ None。"""
+    for wait_only in (True, False):
+        token, error = _analyze_image_bracket(inner, wait_only=wait_only)
+        if token is not None:
+            return None
+        if error is not None:
+            return error
+    return None
+
+
+def _parse_wait_image_bracket_inner(inner: str) -> str | None:
+    return _parse_image_like_bracket(inner, wait_only=True)
