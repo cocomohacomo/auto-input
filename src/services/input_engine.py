@@ -79,6 +79,7 @@ from src.messages import (
     MODIFIER_RELEASE_FAILED,
     TARGET_CLOSED,
     TARGET_FOCUS_LOST,
+    current_row_end_message,
     invalid_cell_address_message,
     invalid_sheet_name_message,
     missing_data_id_message,
@@ -687,8 +688,13 @@ class InputEngine:
         self,
         token: str,
         context: ExecutionContext,
-    ) -> None:
-        """カレント行を Up / Down / Set する。"""
+    ) -> bool:
+        """カレント行を Up / Down / Set する。
+
+        Up / Down でデータの端を越えるときは行を動かさず False を返す
+        （呼び出し側が実行を終える）。端で止めて同じ行を何度も送らないため。
+        Set の範囲外とデータ行なしは設定の誤りとして ValueError。
+        """
         if context.excel is None or not context.excel.rows:
             raise ValueError(CURRENT_ROW_NO_DATA)
         row_count = len(context.excel.rows)
@@ -696,19 +702,23 @@ class InputEngine:
         action = current_row_token_action(token)
         current = context.current_row_index
         if action == "up":
-            next_index = max(0, current - amount)
+            next_index = current - amount
+            if next_index < 0:
+                return False
         elif action == "down":
-            next_index = min(row_count - 1, current + amount)
+            next_index = current + amount
+            if next_index >= row_count:
+                return False
         else:
             target = amount - 1
             if target < 0 or target >= row_count:
                 raise ValueError(CURRENT_ROW_SET_OUT_OF_RANGE)
             next_index = target
         if next_index == current:
-            return
+            return True
         context.current_row_index = next_index
         if self._on_current_row is None:
-            return
+            return True
         try:
             self._on_current_row(next_index)
         except Exception as exc:
@@ -716,6 +726,7 @@ class InputEngine:
                 "engine.current_row_callback_failed",
                 error=repr(exc),
             )
+        return True
 
     def _find_repeat_end(self, tokens: list[str], start: int) -> int | None:
         depth = 1
@@ -840,8 +851,16 @@ class InputEngine:
             )
             return "continue", None, None
         if is_current_row_token(token):
-            self._apply_current_row_token(token, context)
-            return "continue", None, None
+            if self._apply_current_row_token(token, context):
+                return "continue", None, None
+            return (
+                "abort",
+                None,
+                current_row_end_message(
+                    steps[pc].order,
+                    forward=current_row_token_action(token) == "down",
+                ),
+            )
         image_template_id: str | None = None
         flow_order = steps[pc].order
         if is_data_token(token):

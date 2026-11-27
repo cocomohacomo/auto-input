@@ -40,6 +40,7 @@ from src.domain.scope import (
     find_invalid_command,
     flow_requires_cell_data,
     flow_requires_column_data,
+    flow_requires_current_row,
     flow_requires_current_sheet,
     header_name_to_data_id,
     invalid_command_orders,
@@ -108,6 +109,8 @@ class AppController:
         self._main_thread_runner: Callable[[Callable[[], None]], None] | None = None
         self._closing = False
         self._sheet_grid_cache: dict[str, SheetGrid] = {}
+        # 完了時にカレント行を自動で次へ進めるか（実行開始時に決める）。
+        self._auto_advance_row = True
         self._load_settings()
         self._hotkey_listener = HotkeyListener(
             parse_hotkey(self.state.trigger_command),
@@ -1093,6 +1096,9 @@ class AppController:
         needs_column = flow_requires_column_data(commands)
         needs_cell = flow_requires_cell_data(commands)
         excel = self.state.excel
+        if flow_requires_current_row(commands):
+            if excel is None or not excel.rows:
+                return DATA_NOT_READY
         if needs_column or needs_cell:
             if excel is None:
                 return DATA_NOT_READY
@@ -1157,6 +1163,11 @@ class AppController:
             return str(exc)
 
         self.state.flow_sent_data = [""] * len(self.state.commands)
+        # 行操作（[CurrentRow…]）を使うシナリオは、行の移動をシナリオ自身が
+        # 受け持つ。完了時の自動行送りを重ねると、処理していない行を飛ばす。
+        self._auto_advance_row = not flow_requires_current_row(
+            self._active_commands(),
+        )
         self.state.is_inputting = True
         self.state.processing_flow_order = steps[0].order
         self.state.status_message = "実行中..."
@@ -1262,15 +1273,19 @@ class AppController:
                 is_last_row = (
                     self.state.current_row_index >= len(self.state.excel.rows) - 1
                 )
+            advance = self._auto_advance_row and message is None
             if (
-                self.state.excel
+                advance
+                and self.state.excel
                 and self.state.current_row_index < len(self.state.excel.rows) - 1
-                and message is None
             ):
                 self.state.current_row_index += 1
             if message:
                 self.state.status_message = message
                 notice = message
+            elif not self._auto_advance_row:
+                self.state.status_message = self._waiting_status_message()
+                notice = FINISH_NOTIFY_COMPLETE_DEFAULT
             elif is_last_row:
                 self.state.status_message = INPUT_COMPLETE_LAST_ROW
                 notice = INPUT_COMPLETE_LAST_ROW

@@ -17,6 +17,12 @@ DATA_NOT_LOADED = "データが読み込まれていません。"
 CURRENT_ROW_OUT_OF_RANGE = "カレント行が範囲外です。"
 CURRENT_ROW_NO_DATA = "データ行がありません。"
 CURRENT_ROW_SET_OUT_OF_RANGE = "カレント行の指定が範囲外です。"
+
+
+def current_row_end_message(flow_order: int, *, forward: bool) -> str:
+    """行操作がデータの端を越えたため、実行を終えたときの完了文。"""
+    edge = "最終行" if forward else "先頭行"
+    return f"完了（フロー{flow_order}: {edge}を越えるため終了）"
 CURRENT_SHEET_NOT_SELECTED = "カレントシートが選択されていません。"
 IMAGE_MISS_SKIPPED = "画像が見つかりません（スキップ）"
 

@@ -399,13 +399,13 @@ def _data_cell_suggestions(
         ),
         NavCommandSuggestion(
             token="[CurrentRowUp:1]",
-            tip="テーブルのカレント行を 1 行戻す",
+            tip="テーブルのカレント行を 1 行戻す（先頭行を越えるときは実行を終える）",
             category="データ",
             keywords="currentrow up カレント行 行戻す",
         ),
         NavCommandSuggestion(
             token="[CurrentRowDown:1]",
-            tip="テーブルのカレント行を 1 行進める",
+            tip="テーブルのカレント行を 1 行進める（最終行を越えるときは実行を終える）",
             category="データ",
             keywords="currentrow down カレント行 行送り",
         ),
@@ -414,18 +414,6 @@ def _data_cell_suggestions(
             tip="テーブルのカレント行を 1 行目に設定（1 始まり）",
             category="データ",
             keywords="currentrow set カレント行 行指定",
-        ),
-        NavCommandSuggestion(
-            token="[Table:[CurrentRowDown:1]]",
-            tip="カレント行を進める（Table 入れ子記法）",
-            category="データ",
-            keywords="table currentrow 入れ子 カレント行",
-        ),
-        NavCommandSuggestion(
-            token="[Table:[CurrentRowDown:1],1]",
-            tip="カレント行を進めて列 1 を貼り付け",
-            category="データ",
-            keywords="table currentrow 入れ子 列 貼付",
         ),
         NavCommandSuggestion(
             token="[Table:1]",
