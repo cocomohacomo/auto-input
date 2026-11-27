@@ -1,0 +1,85 @@
+"""エラーメッセージ文言。"""
+
+from __future__ import annotations
+
+NO_HEADER = "ヘッダー行が見つかりません。"
+CELL_REF_NO_SHEET = "セル参照できるシートがありません。"
+XLS_XLRD_REQUIRED = (
+    "Excel 97-2003（.xls）の読込には xlrd が必要です。"
+)
+NAV_PARSE_WARNING = "遷移コマンドの形式が不正です。"
+FAILSAFE_STOPPED = "FAILSAFE により入力を停止しました。"
+INPUT_ABORTED = "入力処理を中止しました。"
+NOT_INPUT_READY = "入力条件を満たしていません。"
+DATA_NOT_READY = "データ未準備"
+COMMAND_NOT_SET = "コマンド未設定"
+DATA_NOT_LOADED = "データが読み込まれていません。"
+CURRENT_ROW_OUT_OF_RANGE = "カレント行が範囲外です。"
+CURRENT_ROW_NO_DATA = "データ行がありません。"
+CURRENT_ROW_SET_OUT_OF_RANGE = "カレント行の指定が範囲外です。"
+CURRENT_SHEET_NOT_SELECTED = "カレントシートが選択されていません。"
+IMAGE_MISS_SKIPPED = "画像が見つかりません（スキップ）"
+
+
+def missing_data_id_message(data_id: int) -> str:
+    """存在しない列 ID のエラー文言。"""
+    return f"データ ID {data_id} が存在しません。"
+
+
+def missing_sheet_message(name: str) -> str:
+    """存在しないシートのエラー文言。"""
+    return f"シート「{name}」が見つかりません。"
+
+
+def invalid_sheet_name_message(name: str) -> str:
+    """不正なシート名のエラー文言。"""
+    return f"シート名「{name}」が不正です。"
+
+
+def invalid_cell_address_message(address: str) -> str:
+    """不正なセル番地のエラー文言。"""
+    return f"セル番地「{address}」が不正です。"
+
+
+def invalid_now_format_message(fmt: str) -> str:
+    """不正な日時書式のエラー文言。"""
+    return f"日時書式「{fmt}」が不正です。"
+
+
+CELL_ADDRESS_REQUIRED = "セル番地がありません。"
+NESTED_ADDRESS_FORBIDDEN = "セル番地に入れ子コマンドは使えません。"
+NESTED_SHEET_UNSUPPORTED = (
+    "シート欄に使える入れ子は [Now:…] と [CurrentSheet] だけです。"
+)
+NO_FOREGROUND_TARGET = "対象ウィンドウを前面にしてください。"
+TARGET_NOT_FOUND = "対象ウィンドウが見つかりません。"
+TARGET_CLOSED = "入力先ウィンドウが閉じられました"
+TARGET_FOCUS_LOST = "入力先ウィンドウが前面ではなくなりました"
+CLIPBOARD_UNCHANGED = "クリップボードが変わりませんでした"
+MODIFIER_RELEASE_FAILED = "修飾キーの解放に失敗した可能性があります"
+NO_EXECUTION_TARGET = "実行対象がありません。"
+INPUT_COMPLETE_LAST_ROW = "入力完了（最終行）"
+CONFIG_SAVE_ERROR = "設定ファイルの保存に失敗しました。"
+ENGINE_BUSY = (
+    "直前の実行が終了していません。少し待ってから再実行してください。"
+)
+ENGINE_STILL_RUNNING = (
+    "入力処理が終了しません。しばらく待ってから再度お試しください。"
+)
+CLOSE_WHILE_RUNNING = "入力を実行中です。停止して終了しますか？"
+INPUT_STOPPED_ON_CLOSE_CANCEL = (
+    "入力は停止しました。必要なら再度ホットキーで開始してください。"
+)
+HOTKEY_REGISTER_FAILED = (
+    "開始ホットキーを登録できません。"
+    "同じキーが他で使われている可能性があります。"
+)
+KEY_STILL_HELD = (
+    "開始キーが押されたままです。キーを離してから再実行してください。"
+)
+UI_THREAD_TIMEOUT = "画面の処理が終わらないため入力を止めました。"
+FINISH_NOTIFY_COMPLETE_TITLE = "実行完了"
+FINISH_NOTIFY_STOPPED_TITLE = "実行中断"
+FINISH_NOTIFY_ERROR_TITLE = "実行エラー"
+FINISH_NOTIFY_COMPLETE_DEFAULT = "シナリオの実行が完了しました。"
+FINISH_NOTIFY_STOPPED_DEFAULT = "シナリオの実行を中断しました。"

@@ -1,0 +1,1013 @@
+"""入力シーケンス実行エンジン。"""
+
+from __future__ import annotations
+
+import threading
+import time
+from typing import Callable, Literal
+
+from src.domain.flow_control import (
+    DEFAULT_MAX_SKIP_COUNT,
+    ON_MATCH_SKIP_TO,
+    SOURCE_IMAGE,
+    FlowControl,
+    evaluate_flow_control,
+)
+from src.domain.image_template import ImageTemplate
+from src.domain.empty_data_policy import (
+    ON_EMPTY_ERROR,
+    ON_EMPTY_WARN,
+    empty_data_error,
+    empty_data_notice,
+    empty_data_warn,
+    normalize_on_empty_data,
+)
+from src.domain.models import ExecutionContext, InputStep, WindowTarget
+from src.domain.nav_parse import (
+    current_row_token_action,
+    current_row_token_amount,
+    data_token_address,
+    data_token_index,
+    data_token_mode,
+    data_token_sheet,
+    data_token_value_kind,
+    is_current_row_token,
+    is_current_sheet_token,
+    is_valid_sheet_name,
+    normalize_cell_address,
+    resolve_dynamic_sheet_name,
+    delay_token_ms,
+    is_clipboard_update_hotkey,
+    is_data_cell_token,
+    is_data_token,
+    is_delay_token,
+    is_image_token,
+    is_repeat_end_token,
+    is_repeat_start_token,
+    is_skip_token,
+    is_stop_token,
+    is_wait_image_token,
+    key_token_base,
+    key_token_repeat,
+    repeat_token_count,
+    skip_token_flow,
+)
+from src.domain.scope import resolve_cell_value, resolve_data_value
+from src.infra import win_clipboard, win_keyboard, win_window
+from src.infra.image_click import (
+    ImageMatchInterrupted,
+    press_image_token,
+    wait_image_token,
+)
+from src.infra.image_match.factory import ENGINE_NAME
+from src.infra.image_match.win32_capture import virtual_screen_rect
+from src.infra.image_match.opencv_engine import ImageMatchError
+from src.infra.win_clipboard import ClipboardError
+from src.infra.win_keyboard import FailSafeError, KeyboardError
+from src.infra.win_window import WindowError
+from src.messages import (
+    CELL_REF_NO_SHEET,
+    CLIPBOARD_UNCHANGED,
+    CURRENT_ROW_NO_DATA,
+    CURRENT_ROW_OUT_OF_RANGE,
+    CURRENT_ROW_SET_OUT_OF_RANGE,
+    CURRENT_SHEET_NOT_SELECTED,
+    DATA_NOT_LOADED,
+    FAILSAFE_STOPPED,
+    IMAGE_MISS_SKIPPED,
+    INPUT_ABORTED,
+    MODIFIER_RELEASE_FAILED,
+    TARGET_CLOSED,
+    TARGET_FOCUS_LOST,
+    invalid_cell_address_message,
+    invalid_sheet_name_message,
+    missing_data_id_message,
+    missing_sheet_message,
+)
+from src.infra.debug_log import debug_log
+from src.infra.hardware_keyboard import configure_step_delay_ms
+from src.infra.ui_invoke import (
+    DEFAULT_UI_INVOKE_TIMEOUT_SEC,
+    invoke_sync,
+)
+
+FlowAction = Literal["continue", "abort", "skip"]
+CLIPBOARD_SYNC_POLL_MS = 40
+CLIPBOARD_SYNC_TIMEOUT_MS = 400
+UI_INVOKE_TIMEOUT_SEC = DEFAULT_UI_INVOKE_TIMEOUT_SEC
+
+
+def _exception_text(exc: BaseException) -> str:
+    """例外を、空にならない表示文にする。"""
+    detail = str(exc).strip()
+    if detail:
+        return detail
+    return type(exc).__name__
+
+
+def _log_fault(
+    event: str,
+    exc: BaseException,
+    *,
+    level: str = "error",
+) -> None:
+    """通知に失敗しても実行側が落ちないよう、ログだけ残す。"""
+    from src.infra.app_log import write
+
+    write(
+        level,
+        event,
+        error_type=type(exc).__name__,
+        error=_exception_text(exc),
+    )
+
+
+class InputEngine:
+    """カレント行を Win32 API で順次入力する。"""
+
+    def __init__(
+        self,
+        on_complete: Callable[[str | None], None] | None = None,
+        on_error: Callable[[str], None] | None = None,
+        on_stopped: Callable[[str | None], None] | None = None,
+        on_progress: Callable[[int], None] | None = None,
+        on_sent_data: Callable[[int, str], None] | None = None,
+        on_notice: Callable[[str], None] | None = None,
+        on_warning: Callable[[str], None] | None = None,
+        on_current_row: Callable[[int], None] | None = None,
+    ) -> None:
+        self._on_complete = on_complete
+        self._on_error = on_error
+        self._on_stopped = on_stopped
+        self._on_progress = on_progress
+        self._on_sent_data = on_sent_data
+        self._on_notice = on_notice
+        self._on_warning = on_warning
+        self._on_current_row = on_current_row
+        self._thread: threading.Thread | None = None
+        self._start_lock = threading.Lock()
+        self._stop = threading.Event()
+        self._ui_thread_invoke: Callable[[Callable[[], None]], None] | None = None
+        self._release_vks: list[int] = []
+        self._watch_target_hwnd = 0
+        self._pause_on_focus_loss = False
+
+    def set_ui_thread_invoke(
+        self,
+        invoke: Callable[[Callable[[], None]], None] | None,
+    ) -> None:
+        """システムホットキー送信を UI スレッドへ委譲する。"""
+        self._ui_thread_invoke = invoke
+
+    def _invoke_ui(self, fn: Callable[[], None]) -> None:
+        """UI スレッドで fn を同期的に実行する。"""
+        if self._ui_thread_invoke is None:
+            fn()
+            return
+        invoke_sync(
+            self._ui_thread_invoke,
+            fn,
+            timeout_sec=UI_INVOKE_TIMEOUT_SEC,
+        )
+
+    @property
+    def is_running(self) -> bool:
+        """ワーカー実行中か。"""
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(
+        self,
+        steps: list[InputStep],
+        target: WindowTarget,
+        command_interval_ms: int,
+        context: ExecutionContext | None = None,
+        release_vks: list[int] | None = None,
+        *,
+        max_skip_count: int | None = DEFAULT_MAX_SKIP_COUNT,
+    ) -> bool:
+        """入力処理を開始する。既に実行中なら False。"""
+        with self._start_lock:
+            if self.is_running:
+                return False
+            self._stop.clear()
+            self._release_vks = list(release_vks or [])
+            debug_log(
+                "engine.start",
+                steps=len(steps),
+                target_hwnd=getattr(target, "hwnd", None),
+                interval_ms=command_interval_ms,
+                max_skip_count=max_skip_count,
+                thread=threading.current_thread().name,
+            )
+            thread = threading.Thread(
+                target=self._run,
+                args=(
+                    steps,
+                    target,
+                    command_interval_ms,
+                    context,
+                    max_skip_count,
+                ),
+                daemon=True,
+            )
+            self._thread = thread
+            try:
+                thread.start()
+            except Exception:
+                self._thread = None
+                raise
+        return True
+
+    def stop(self) -> None:
+        """入力処理の中止を要求する。"""
+        self._stop.set()
+
+    def join(self, timeout: float | None = None) -> None:
+        """ワーカーの終了を待つ。呼び出し元がワーカーなら待たない。"""
+        thread = self._thread
+        if thread is None or not thread.is_alive():
+            return
+        if thread is threading.current_thread():
+            return
+        thread.join(timeout)
+
+    def _sleep_ms(self, ms: int) -> None:
+        if ms <= 0:
+            return
+        remaining = ms / 1000.0
+        while remaining > 0:
+            if self._stop.is_set():
+                raise ImageMatchInterrupted()
+            win_keyboard.check_failsafe()
+            step = min(0.05, remaining)
+            time.sleep(step)
+            remaining -= step
+
+    def _abort_check(self) -> None:
+        """FAILSAFE・停止要求・対象ウィンドウを確認する。"""
+        win_keyboard.check_failsafe()
+        if self._stop.is_set():
+            raise ImageMatchInterrupted()
+        if self._watch_target_hwnd and not win_window.window_exists(
+            self._watch_target_hwnd,
+        ):
+            raise WindowError(TARGET_CLOSED)
+        if (
+            self._pause_on_focus_loss
+            and self._watch_target_hwnd
+            and not win_window.is_foreground(self._watch_target_hwnd)
+        ):
+            raise WindowError(TARGET_FOCUS_LOST)
+
+    @staticmethod
+    def _find_step_index(steps: list[InputStep], target_flow: int) -> int | None:
+        for index, step in enumerate(steps):
+            if step.order == target_flow:
+                return index
+        return None
+
+    def _notify_sent_data(self, flow_order: int, text: str) -> None:
+        if self._on_sent_data is None:
+            return
+        try:
+            self._on_sent_data(flow_order, text)
+        except Exception as exc:
+            _log_fault(
+                "engine.sent_data_callback_failed",
+                exc,
+                level="warning",
+            )
+
+    def _notice(self, message: str) -> None:
+        debug_log("engine.notice", message=message)
+        if self._on_notice is None:
+            return
+        try:
+            self._on_notice(message)
+        except Exception as exc:
+            _log_fault(
+                "engine.notice_callback_failed",
+                exc,
+                level="warning",
+            )
+
+    def _warn(self, message: str) -> None:
+        """実行継続のまま、完了後確認用の警告を残す。"""
+        debug_log("engine.warning", message=message)
+        if self._on_warning is None:
+            self._notice(message)
+            return
+        try:
+            self._on_warning(message)
+        except Exception as exc:
+            _log_fault(
+                "engine.warning_callback_failed",
+                exc,
+                level="warning",
+            )
+
+    def _warn_invalid_skip_target(
+        self,
+        *,
+        target_flow: int,
+        current_flow: int,
+        target_index: int | None,
+    ) -> None:
+        if target_flow == current_flow:
+            self._notice(
+                f"無効なスキップ: フロー{target_flow}（自フローへのスキップ）",
+            )
+            return
+        self._notice(f"無効なスキップ: フロー{target_flow}（存在しません）")
+
+    def _resolve_flow_action(
+        self,
+        control: FlowControl | None,
+        *,
+        actual: str = "",
+        image_template_id: str | None = None,
+        steps: list[InputStep],
+        pc: int,
+    ) -> tuple[FlowAction, int | None, str | None]:
+        """フロー制御を評価し (action, skip_index, message) を返す。"""
+        if not evaluate_flow_control(
+            control,
+            actual,
+            image_template_id=image_template_id,
+        ):
+            return "continue", None, None
+        assert control is not None
+        item = control.normalized()
+        if item.on_match != ON_MATCH_SKIP_TO:
+            return (
+                "abort",
+                None,
+                f"完了（フロー{steps[pc].order}: フロー制御で中止）",
+            )
+        target_index = self._find_step_index(steps, item.target_flow)
+        if target_index is None or target_index == pc:
+            self._warn_invalid_skip_target(
+                target_flow=item.target_flow,
+                current_flow=steps[pc].order,
+                target_index=target_index,
+            )
+            return "continue", None, None
+        return (
+            "skip",
+            target_index,
+            (
+                f"完了（フロー{steps[pc].order}: "
+                f"フロー{steps[target_index].order}へスキップ）"
+            ),
+        )
+
+    def _evaluate_flow_control(
+        self,
+        control: FlowControl | None,
+        *,
+        clipboard_updated: bool,
+        image_template_id: str | None,
+        steps: list[InputStep],
+        pc: int,
+        clipboard_text: str | None = None,
+    ) -> tuple[FlowAction, int | None, str | None]:
+        if control is None or not control.enabled:
+            return "continue", None, None
+        item = control.normalized()
+        if item.source == SOURCE_IMAGE:
+            if image_template_id is None:
+                return "continue", None, None
+            return self._resolve_flow_action(
+                control,
+                image_template_id=image_template_id,
+                steps=steps,
+                pc=pc,
+            )
+        if not clipboard_updated:
+            return "continue", None, None
+        actual = (
+            clipboard_text
+            if clipboard_text is not None
+            else win_clipboard.get_text()
+        )
+        return self._resolve_flow_action(
+            control,
+            actual=actual,
+            steps=steps,
+            pc=pc,
+        )
+
+    def _check_flow_control_after_clipboard(
+        self,
+        control: FlowControl | None,
+        *,
+        steps: list[InputStep],
+        pc: int,
+        flow_order: int,
+        previous: str,
+        timeout_ms: int = CLIPBOARD_SYNC_TIMEOUT_MS,
+        expected: str | None = None,
+        previous_sequence: int | None = None,
+    ) -> tuple[FlowAction, int | None, str | None]:
+        """クリップボードが変わるまで待ってからフロー制御を行う。"""
+        before_seq = (
+            previous_sequence
+            if previous_sequence is not None
+            else win_clipboard.get_sequence_number()
+        )
+        actual = self._wait_clipboard_text(
+            previous,
+            timeout_ms=timeout_ms,
+            expected=expected,
+            previous_sequence=before_seq,
+        )
+        after_seq = win_clipboard.get_sequence_number()
+        updated = (
+            actual != previous
+            or after_seq != before_seq
+            or (expected is not None and actual == expected)
+        )
+        if not updated:
+            self._notice(CLIPBOARD_UNCHANGED)
+            self._notify_sent_data(flow_order, actual)
+            return self._evaluate_flow_control(
+                control,
+                clipboard_updated=False,
+                image_template_id=None,
+                steps=steps,
+                pc=pc,
+                clipboard_text=actual,
+            )
+        self._notify_sent_data(flow_order, actual)
+        return self._evaluate_flow_control(
+            control,
+            clipboard_updated=True,
+            image_template_id=None,
+            steps=steps,
+            pc=pc,
+            clipboard_text=actual,
+        )
+
+    def _wait_clipboard_text(
+        self,
+        previous: str,
+        *,
+        timeout_ms: int = CLIPBOARD_SYNC_TIMEOUT_MS,
+        expected: str | None = None,
+        previous_sequence: int | None = None,
+    ) -> str:
+        """コピー結果が previous と違うか、expected と一致するまで待つ。
+
+        シーケンス番号が増えていれば同値の再コピーも更新とみなす。
+        """
+        deadline = time.monotonic() + (max(0, timeout_ms) / 1000.0)
+        actual = previous
+        while True:
+            self._abort_check()
+            actual = win_clipboard.get_text()
+            sequence = win_clipboard.get_sequence_number()
+            sequence_changed = (
+                previous_sequence is not None
+                and sequence != previous_sequence
+            )
+            if expected is not None and actual == expected:
+                return actual
+            if actual != previous or sequence_changed:
+                return actual
+            if time.monotonic() >= deadline:
+                return actual
+            self._sleep_ms(CLIPBOARD_SYNC_POLL_MS)
+
+    def _match_rect(
+        self,
+        target: WindowTarget,
+        context: ExecutionContext,
+    ) -> tuple[int, int, int, int]:
+        if context.image_match_full_desktop:
+            return virtual_screen_rect()
+        return target.rect
+
+    def _run_image_token(
+        self,
+        token: str,
+        *,
+        target: WindowTarget,
+        context: ExecutionContext,
+    ) -> str | None:
+        from src.domain.nav_parse import image_token_parts
+
+        templates: dict[str, ImageTemplate] = context.image_templates
+        match_rect = self._match_rect(target, context)
+        full_desktop = context.image_match_full_desktop
+        target_hwnd = None if full_desktop else target.hwnd
+        if is_wait_image_token(token):
+            template_id = wait_image_token(
+                token,
+                templates=templates,
+                engine_name=ENGINE_NAME,
+                window_rect=match_rect,
+                default_timeout_ms=context.image_timeout_ms,
+                abort_check=self._abort_check,
+                target_hwnd=target_hwnd,
+                full_desktop=full_desktop,
+            )
+        else:
+            template_id = press_image_token(
+                token,
+                templates=templates,
+                engine_name=ENGINE_NAME,
+                window_rect=match_rect,
+                default_timeout_ms=context.image_timeout_ms,
+                abort_check=self._abort_check,
+                target_hwnd=target_hwnd,
+                full_desktop=full_desktop,
+            )
+        if template_id is None:
+            template_id_hint = image_token_parts(token)[0]
+            self._notice(f"{IMAGE_MISS_SKIPPED}: {template_id_hint}")
+            return None
+        context.last_image_template_id = template_id
+        return template_id
+
+    def _press_token(
+        self,
+        token: str,
+        *,
+        target: WindowTarget,
+        context: ExecutionContext,
+    ) -> str | None:
+        """トークンを実行する。画像マッチ時は template_id を返す。"""
+        debug_log(
+            "engine.press_token",
+            token=token,
+            target_hwnd=getattr(target, "hwnd", None),
+            thread=threading.current_thread().name,
+        )
+        if is_image_token(token) or is_wait_image_token(token):
+            return self._run_image_token(token, target=target, context=context)
+        from src.services.input_router import RouterContext, execute_token
+
+        execute_token(
+            token,
+            RouterContext(
+                target_hwnd=target.hwnd,
+                restore_hwnd=target.hwnd,
+                current_sheet_name=context.current_sheet_name,
+            ),
+            ui_invoke=self._invoke_ui,
+        )
+        return None
+
+    def _resolve_data_token_value(
+        self,
+        token: str,
+        context: ExecutionContext,
+    ) -> str | None:
+        """送信前の評価文字列を返す。空なら None。"""
+        if context.excel is None:
+            raise ValueError(DATA_NOT_LOADED)
+        if is_data_cell_token(token):
+            value = self._resolve_cell_data_value(token, context)
+        else:
+            value = self._resolve_column_data_value(token, context)
+        if value is None or not str(value).strip():
+            return None
+        return value
+
+    def _transmit_data_value(self, token: str, value: str) -> None:
+        """解決済みの値を入力先へ送る。"""
+        mode = data_token_mode(token)
+        if mode in ("type", "append"):
+            win_keyboard.type_text(value)
+            return
+        win_clipboard.set_text(value)
+        win_keyboard.hotkey_ctrl_v()
+
+    def _resolve_column_data_value(
+        self,
+        token: str,
+        context: ExecutionContext,
+    ) -> str | None:
+        assert context.excel is not None
+        data_id = data_token_index(token)
+        kind = data_token_value_kind(token)
+        row_index = context.current_row_index
+        if row_index < 0 or row_index >= len(context.excel.rows):
+            raise ValueError(CURRENT_ROW_OUT_OF_RANGE)
+        value = resolve_data_value(
+            context.excel,
+            row_index,
+            data_id,
+            kind=kind,
+        )
+        if value is None:
+            raise ValueError(missing_data_id_message(data_id))
+        return value
+
+    def _resolve_cell_data_value(
+        self,
+        token: str,
+        context: ExecutionContext,
+    ) -> str | None:
+        assert context.excel is not None
+        sheet_key = data_token_sheet(token)
+        if is_current_sheet_token(sheet_key):
+            if not context.current_sheet_name.strip():
+                raise ValueError(CURRENT_SHEET_NOT_SELECTED)
+        sheet = resolve_dynamic_sheet_name(
+            sheet_key,
+            context.current_sheet_name,
+        )
+        address = data_token_address(token)
+        kind = data_token_value_kind(token)
+        if context.excel.workbook is None:
+            raise ValueError(CELL_REF_NO_SHEET)
+        if not is_valid_sheet_name(sheet):
+            raise ValueError(invalid_sheet_name_message(sheet))
+        if normalize_cell_address(address) is None:
+            raise ValueError(invalid_cell_address_message(address))
+        value = resolve_cell_value(
+            context.excel,
+            sheet,
+            address,
+            kind=kind,
+        )
+        if value is None:
+            raise ValueError(missing_sheet_message(sheet))
+        return value
+
+    def _maybe_clear_clipboard(self, context: ExecutionContext) -> None:
+        """設定に応じてクリップボードを初期化する。"""
+        if context.clear_clipboard_per_flow:
+            win_clipboard.clear()
+
+    def _apply_current_row_token(
+        self,
+        token: str,
+        context: ExecutionContext,
+    ) -> None:
+        """カレント行を Up / Down / Set する。"""
+        if context.excel is None or not context.excel.rows:
+            raise ValueError(CURRENT_ROW_NO_DATA)
+        row_count = len(context.excel.rows)
+        amount = current_row_token_amount(token)
+        action = current_row_token_action(token)
+        current = context.current_row_index
+        if action == "up":
+            next_index = max(0, current - amount)
+        elif action == "down":
+            next_index = min(row_count - 1, current + amount)
+        else:
+            target = amount - 1
+            if target < 0 or target >= row_count:
+                raise ValueError(CURRENT_ROW_SET_OUT_OF_RANGE)
+            next_index = target
+        if next_index == current:
+            return
+        context.current_row_index = next_index
+        if self._on_current_row is None:
+            return
+        try:
+            self._on_current_row(next_index)
+        except Exception as exc:
+            debug_log(
+                "engine.current_row_callback_failed",
+                error=repr(exc),
+            )
+
+    def _find_repeat_end(self, tokens: list[str], start: int) -> int | None:
+        depth = 1
+        index = start + 1
+        while index < len(tokens):
+            if is_repeat_start_token(tokens[index]):
+                depth += 1
+            elif is_repeat_end_token(tokens[index]):
+                depth -= 1
+                if depth == 0:
+                    return index
+            index += 1
+        return None
+
+    def _execute_token_block(
+        self,
+        tokens: list[str],
+        start: int,
+        end: int,
+        default_interval_ms: int,
+        *,
+        target: WindowTarget,
+        context: ExecutionContext,
+        steps: list[InputStep],
+        pc: int,
+        control: FlowControl | None,
+    ) -> tuple[FlowAction, int | None, str | None]:
+        """tokens[start:end] を順次実行する。"""
+        default_ms = max(0, default_interval_ms)
+        index = start
+        while index < end:
+            self._abort_check()
+            if (
+                self._watch_target_hwnd
+                and not win_window.window_exists(self._watch_target_hwnd)
+            ):
+                raise WindowError(TARGET_CLOSED)
+            if (
+                context.pause_on_focus_loss
+                and self._watch_target_hwnd
+                and not win_window.is_foreground(self._watch_target_hwnd)
+            ):
+                raise WindowError(TARGET_FOCUS_LOST)
+            token = tokens[index]
+            if is_delay_token(token):
+                self._sleep_ms(delay_token_ms(token))
+                index += 1
+                continue
+            if is_stop_token(token):
+                return (
+                    "abort",
+                    None,
+                    f"完了（フロー{steps[pc].order}: [Stop]）",
+                )
+            if is_skip_token(token):
+                target_flow = skip_token_flow(token)
+                target_index = self._find_step_index(steps, target_flow)
+                if target_index is not None and target_index != pc:
+                    return (
+                        "skip",
+                        target_index,
+                        (
+                            f"完了（フロー{steps[pc].order}: "
+                            f"フロー{target_flow}へスキップ）"
+                        ),
+                    )
+                self._warn_invalid_skip_target(
+                    target_flow=target_flow,
+                    current_flow=steps[pc].order,
+                    target_index=target_index,
+                )
+                index += 1
+                continue
+            if is_current_row_token(token):
+                self._apply_current_row_token(token, context)
+                index += 1
+                if index < end:
+                    self._sleep_ms(default_ms)
+                continue
+            if is_repeat_start_token(token):
+                repeat_count = repeat_token_count(token)
+                end_repeat = self._find_repeat_end(tokens, index)
+                if end_repeat is None:
+                    raise ValueError("[Repeat] に対応する [EndRepeat] がありません")
+                for _ in range(repeat_count):
+                    action, skip_index, message = self._execute_token_block(
+                        tokens,
+                        index + 1,
+                        end_repeat,
+                        default_interval_ms,
+                        target=target,
+                        context=context,
+                        steps=steps,
+                        pc=pc,
+                        control=control,
+                    )
+                    if action != "continue":
+                        return action, skip_index, message
+                index = end_repeat + 1
+                continue
+            if is_repeat_end_token(token):
+                raise ValueError(
+                    "[EndRepeat] に対応する [Repeat] がありません",
+                )
+            image_template_id: str | None = None
+            flow_order = steps[pc].order
+            if is_data_token(token):
+                pending = self._resolve_data_token_value(token, context)
+                if pending is None:
+                    policy = normalize_on_empty_data(context.on_empty_data)
+                    if policy == ON_EMPTY_ERROR:
+                        raise ValueError(empty_data_error(flow_order))
+                    if policy == ON_EMPTY_WARN:
+                        warn = empty_data_warn(flow_order)
+                        if self._on_warning is not None:
+                            self._notice(warn)
+                        self._warn(warn)
+                    else:
+                        self._notice(empty_data_notice(flow_order))
+                    action, skip_index, message = "continue", None, None
+                else:
+                    self._notify_sent_data(flow_order, pending)
+                    action, skip_index, message = self._evaluate_flow_control(
+                        control,
+                        clipboard_updated=True,
+                        image_template_id=None,
+                        steps=steps,
+                        pc=pc,
+                        clipboard_text=pending,
+                    )
+                    if action == "continue":
+                        self._transmit_data_value(token, pending)
+            else:
+                image_template_id = None
+                clipboard_before = ""
+                clipboard_seq = 0
+                if is_clipboard_update_hotkey(token):
+                    clipboard_before = win_clipboard.get_text()
+                    clipboard_seq = win_clipboard.get_sequence_number()
+                repeat = key_token_repeat(token)
+                base = key_token_base(token)
+                for tap_index in range(repeat):
+                    image_template_id = self._press_token(
+                        base,
+                        target=target,
+                        context=context,
+                    )
+                    if tap_index < repeat - 1:
+                        self._sleep_ms(default_ms)
+                if is_clipboard_update_hotkey(token):
+                    action, skip_index, message = (
+                        self._check_flow_control_after_clipboard(
+                            control,
+                            steps=steps,
+                            pc=pc,
+                            flow_order=flow_order,
+                            previous=clipboard_before,
+                            timeout_ms=(
+                                context.clipboard_sync_timeout_ms
+                            ),
+                            previous_sequence=clipboard_seq,
+                        )
+                    )
+                else:
+                    action, skip_index, message = self._evaluate_flow_control(
+                        control,
+                        clipboard_updated=False,
+                        image_template_id=image_template_id,
+                        steps=steps,
+                        pc=pc,
+                    )
+            if action != "continue":
+                return action, skip_index, message
+            index += 1
+            if index >= end:
+                break
+            if is_delay_token(tokens[index]):
+                self._sleep_ms(delay_token_ms(tokens[index]))
+                index += 1
+            else:
+                self._sleep_ms(default_ms)
+        return "continue", None, None
+
+    def _execute_flow_tokens(
+        self,
+        step: InputStep,
+        default_interval_ms: int,
+        *,
+        target: WindowTarget,
+        context: ExecutionContext,
+        steps: list[InputStep],
+        pc: int,
+    ) -> tuple[FlowAction, int | None, str | None]:
+        """1 フロー分のトークンを実行する。"""
+        return self._execute_token_block(
+            step.tokens,
+            0,
+            len(step.tokens),
+            default_interval_ms,
+            target=target,
+            context=context,
+            steps=steps,
+            pc=pc,
+            control=step.flow_control,
+        )
+
+    def _run(
+        self,
+        steps: list[InputStep],
+        target: WindowTarget,
+        command_interval_ms: int,
+        context: ExecutionContext | None,
+        max_skip_count: int | None = DEFAULT_MAX_SKIP_COUNT,
+    ) -> None:
+        try:
+            exec_context = context or ExecutionContext(image_templates={})
+            from src.infra.win_window_snap import set_snap_target_hwnd
+
+            win_keyboard.wait_for_physical_release(self._release_vks)
+            configure_step_delay_ms(exec_context.hardware_key_step_delay_ms)
+            set_snap_target_hwnd(target.hwnd)
+            if not win_window.is_foreground(target.hwnd):
+                win_window.activate(target.hwnd)
+            self._watch_target_hwnd = (
+                target.hwnd if win_window.window_exists(target.hwnd) else 0
+            )
+            self._pause_on_focus_loss = bool(
+                exec_context.pause_on_focus_loss,
+            )
+            pc = 0
+            skip_count = 0
+            while pc < len(steps):
+                if self._stop.is_set():
+                    self._notify_stopped(INPUT_ABORTED)
+                    return
+                step = steps[pc]
+                if self._on_progress is not None:
+                    try:
+                        self._on_progress(step.order)
+                    except Exception as exc:
+                        _log_fault(
+                            "engine.progress_callback_failed",
+                            exc,
+                            level="warning",
+                        )
+                token_action, skip_index, message = self._execute_flow_tokens(
+                    step,
+                    command_interval_ms,
+                    target=target,
+                    context=exec_context,
+                    steps=steps,
+                    pc=pc,
+                )
+                self._maybe_clear_clipboard(exec_context)
+                if self._stop.is_set():
+                    self._notify_stopped(INPUT_ABORTED)
+                    return
+                if token_action == "abort":
+                    self._notify_complete(message)
+                    return
+                if token_action == "skip" and skip_index is not None:
+                    skip_count += 1
+                    if (
+                        max_skip_count is not None
+                        and skip_count > max_skip_count
+                    ):
+                        self._notify_error("スキップ回数の上限に達しました")
+                        return
+                    if message:
+                        self._notice(message)
+                    pc = skip_index
+                    continue
+                pc += 1
+            self._notify_complete(None)
+        except ImageMatchInterrupted:
+            self._notify_stopped(INPUT_ABORTED)
+        except FailSafeError:
+            self._notify_stopped(FAILSAFE_STOPPED)
+        except (
+            KeyboardError,
+            ClipboardError,
+            WindowError,
+            ImageMatchError,
+            ValueError,
+        ) as exc:
+            _log_fault("engine.error", exc)
+            self._notify_error(_exception_text(exc))
+        except Exception as exc:
+            _log_fault("engine.unhandled", exc)
+            self._notify_error(_exception_text(exc))
+        finally:
+            from src.infra.win_window_snap import set_snap_target_hwnd
+
+            set_snap_target_hwnd(None)
+            self._watch_target_hwnd = 0
+            self._pause_on_focus_loss = False
+            try:
+                from src.infra.hardware_keyboard import (
+                    release_stuck_modifiers,
+                )
+
+                failed = release_stuck_modifiers()
+                if failed:
+                    self._notice(MODIFIER_RELEASE_FAILED)
+            except Exception as exc:
+                _log_fault(
+                    "engine.release_modifiers",
+                    exc,
+                    level="warning",
+                )
+                self._notice(MODIFIER_RELEASE_FAILED)
+
+    def _safe_callback(
+        self,
+        callback: Callable[..., None] | None,
+        *args: object,
+    ) -> None:
+        """UI 通知の例外でワーカーを落とさない。"""
+        if callback is None:
+            return
+        try:
+            callback(*args)
+        except Exception as exc:
+            _log_fault(
+                "engine.callback_failed",
+                exc,
+                level="warning",
+            )
+
+    def _notify_complete(self, message: str | None = None) -> None:
+        self._safe_callback(self._on_complete, message)
+
+    def _notify_error(self, message: str) -> None:
+        self._safe_callback(self._on_error, message)
+
+    def _notify_stopped(self, reason: str | None = None) -> None:
+        self._safe_callback(self._on_stopped, reason)

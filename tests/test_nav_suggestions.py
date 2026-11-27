@@ -1,0 +1,109 @@
+"""nav_suggestions のテスト。"""
+
+import unittest
+
+from src.domain.nav_catalog import NAV_COMMAND_CATALOG, build_catalog
+from src.domain.nav_suggestions import (
+    apply_suggestion,
+    context_tip_for,
+    filter_suggestions,
+)
+
+
+def _catalog_tokens() -> set[str]:
+    return {item.token for item in NAV_COMMAND_CATALOG}
+
+
+class TestNavSuggestions(unittest.TestCase):
+    """候補フィルタと挿入。"""
+
+    def test_filter_empty_shows_all(self) -> None:
+        self.assertGreaterEqual(len(filter_suggestions("")), len(NAV_COMMAND_CATALOG))
+
+    def test_filter_by_token(self) -> None:
+        items = filter_suggestions("[Ta")
+        tokens = {item.token for item in items}
+        self.assertIn("[Tab]", tokens)
+        self.assertFalse(any(token.startswith("[Table") for token in tokens))
+        self.assertTrue(all("Tab" in item.token for item in items))
+
+    def test_filter_after_bracket_typing(self) -> None:
+        items = filter_suggestions("[Sp")
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].token, "[Space]")
+
+    def test_apply_to_empty(self) -> None:
+        self.assertEqual(apply_suggestion("", "[Tab]"), "[Tab]")
+
+    def test_apply_append(self) -> None:
+        self.assertEqual(apply_suggestion("[Tab]", "[Space]"), "[Tab],[Space]")
+
+    def test_filter_caret_fragment(self) -> None:
+        items = filter_suggestions("tts^c")
+        self.assertTrue(
+            any("^c" in item.caret or "Ctrl+C" in item.token for item in items)
+        )
+
+    def test_apply_replace_partial(self) -> None:
+        self.assertEqual(apply_suggestion("[Ta", "[Tab]"), "[Tab]")
+
+    def test_catalog_includes_win_and_control_commands(self) -> None:
+        tokens = _catalog_tokens()
+        self.assertIn("[Win]", tokens)
+        self.assertIn("[Tab*3]", tokens)
+        self.assertIn("[Win+Down]", tokens)
+        self.assertIn("[Shift+Win+S]", tokens)
+        self.assertIn("[Ctrl+Tab]", tokens)
+        self.assertIn("[Alt+F4]", tokens)
+        self.assertIn("[F1]", tokens)
+        self.assertIn("[Stop]", tokens)
+        data_tokens = {item.token for item in build_catalog(data_column_count=1)}
+        self.assertIn("[Table:1]", data_tokens)
+        self.assertIn("[Table:1,append]", data_tokens)
+        self.assertIn("[Data:sheet1,A1]", data_tokens)
+        self.assertIn("[Now]", data_tokens)
+        self.assertIn("[Now:00]", data_tokens)
+        self.assertIn("[Data:[Now:00],A1]", data_tokens)
+        self.assertIn("[CurrentSheet]", data_tokens)
+        self.assertIn("[Data:[CurrentSheet],A1]", data_tokens)
+        self.assertIn("[Table:1,date]", data_tokens)
+
+    def test_filter_win_commands_under_modifier_category(self) -> None:
+        items = filter_suggestions("[Win+")
+        tokens = {item.token for item in items}
+        self.assertIn("[Win+Left]", tokens)
+        self.assertTrue(all(item.category == "修飾キー" for item in items if "Win" in item.token))
+
+    def test_context_tip_for_waitimage(self) -> None:
+        self.assertIn("WaitImage", context_tip_for("[WaitImage:1"))
+
+    def test_context_tip_for_now_and_current_sheet(self) -> None:
+        now_tip = context_tip_for("[Now]")
+        self.assertIn("[Now]", now_tip)
+        self.assertIn("yyyy/MM/dd HH:mm", now_tip)
+        sheet_tip = context_tip_for("[CurrentSheet]")
+        self.assertIn("貼り付け", sheet_tip)
+
+    def test_tab_filter_excludes_table(self) -> None:
+        items = filter_suggestions("[Tab")
+        tokens = {item.token for item in items}
+        self.assertIn("[Tab]", tokens)
+        self.assertFalse(any(token.startswith("[Table") for token in tokens))
+
+    def test_t_and_ta_filter_exclude_table(self) -> None:
+        for fragment in ("[T", "[Ta", "[Tab"):
+            tokens = {item.token for item in filter_suggestions(fragment)}
+            self.assertFalse(
+                any(token.startswith("[Table") for token in tokens),
+                fragment,
+            )
+
+    def test_table_filter_includes_table(self) -> None:
+        items = filter_suggestions("[Table")
+        tokens = {item.token for item in items}
+        self.assertTrue(any(token.startswith("[Table") for token in tokens))
+        self.assertNotIn("[Tab]", tokens)
+
+
+if __name__ == "__main__":
+    unittest.main()

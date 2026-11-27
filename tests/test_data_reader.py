@@ -1,0 +1,329 @@
+"""data_reader のテスト。"""
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from openpyxl import Workbook
+
+from src.domain.models import ExcelData
+from src.services.data_reader import (
+    build_worksheet_grid,
+    cell_workbook_from_grids,
+    read_csv,
+    read_data,
+    read_excel,
+    read_xls,
+    sheet_grid_from_table,
+    table_as_cell_grid,
+    write_sample_test_data,
+)
+
+
+def _create_sample_xlsx(path: Path) -> None:
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["name", "rel"])
+    ws.append(["Yamada", "Tokyo"])
+    ws.append(["", ""])
+    wb.save(path)
+    wb.close()
+
+
+class TestDataReader(unittest.TestCase):
+    """Excel / CSV 読込。"""
+
+    def test_read_excel_skips_empty_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sample.xlsx"
+            _create_sample_xlsx(path)
+            data = read_excel(path)
+            try:
+                self.assertEqual(data.headers, ["name", "rel"])
+                self.assertEqual(len(data.rows), 1)
+            finally:
+                if data.workbook is not None:
+                    data.workbook.close()
+
+    def test_read_csv(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sample.csv"
+            path.write_text(
+                "name,rel\nYamada,Tokyo\n\n",
+                encoding="utf-8-sig",
+            )
+            data = read_csv(path)
+            try:
+                self.assertEqual(data.headers, ["name", "rel"])
+                self.assertEqual(data.rows, [["Yamada", "Tokyo"]])
+                self.assertIsNotNone(data.workbook)
+                assert data.workbook is not None
+                self.assertEqual(data.workbook.sheet_names, ["sample"])
+                self.assertEqual(
+                    data.workbook.resolve("sample", "A1"),
+                    "name",
+                )
+                self.assertEqual(
+                    data.workbook.resolve("sample", "B2"),
+                    "Tokyo",
+                )
+            finally:
+                if data.workbook is not None:
+                    data.workbook.close()
+
+    def test_read_data_by_extension(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = Path(tmp) / "a.csv"
+            csv_path.write_text("a,b\n1,2\n", encoding="utf-8")
+            xlsx_path = Path(tmp) / "a.xlsx"
+            _create_sample_xlsx(xlsx_path)
+            csv_data = read_data(csv_path)
+            self.assertEqual(csv_data.headers, ["a", "b"])
+            try:
+                self.assertIsNotNone(csv_data.workbook)
+                assert csv_data.workbook is not None
+                self.assertEqual(
+                    csv_data.workbook.resolve("a", "B2"),
+                    "2",
+                )
+            finally:
+                if csv_data.workbook is not None:
+                    csv_data.workbook.close()
+            xlsx_data = read_data(xlsx_path)
+            try:
+                self.assertEqual(xlsx_data.headers, ["name", "rel"])
+            finally:
+                if xlsx_data.workbook is not None:
+                    xlsx_data.workbook.close()
+
+    def test_not_found(self) -> None:
+        with self.assertRaises(FileNotFoundError):
+            read_excel("missing.xlsx")
+
+    def test_read_excel_cell_lookup_other_sheet(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "form.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.title = "一覧"
+            ws.append(["name"])
+            ws.append(["Yamada"])
+            form = wb.create_sheet("請求書")
+            form["B5"] = "帳票タイトル"
+            form.merge_cells("D2:E2")
+            form["D2"] = "結合値"
+            wb.save(path)
+            wb.close()
+            data = read_excel(path)
+            try:
+                self.assertIsNotNone(data.workbook)
+                assert data.workbook is not None
+                self.assertEqual(data.workbook.cells, {})
+                self.assertIn("請求書", data.workbook.sheet_names)
+                self.assertEqual(
+                    data.workbook.resolve("請求書", "B5"),
+                    "帳票タイトル",
+                )
+                self.assertEqual(data.workbook.resolve("請求書", "E2"), "結合値")
+                self.assertEqual(data.workbook.resolve("一覧", "A2"), "Yamada")
+                grid = data.workbook.load_grid("請求書")
+                self.assertIsNotNone(grid)
+                assert grid is not None
+                self.assertEqual(grid.name, "請求書")
+                self.assertGreaterEqual(grid.row_count, 5)
+                self.assertGreaterEqual(grid.column_count, 2)
+                self.assertEqual(grid.values[4][1], "帳票タイトル")
+                self.assertEqual(grid.values[1][3], "結合値")
+                self.assertIsNone(data.workbook.load_grid("存在しない"))
+            finally:
+                if data.workbook is not None:
+                    data.workbook.close()
+                    self.assertIsNone(data.workbook.load_grid("請求書"))
+
+    def test_write_sample_test_data(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "test_data"
+            write_sample_test_data(out)
+            self.assertTrue((out / "sample.csv").exists())
+            self.assertTrue((out / "sample.xlsx").exists())
+            csv_data = read_csv(out / "sample.csv")
+            try:
+                self.assertEqual(len(csv_data.rows), 2)
+                assert csv_data.workbook is not None
+                self.assertEqual(
+                    csv_data.workbook.resolve("sample", "B2"),
+                    "東京",
+                )
+            finally:
+                if csv_data.workbook is not None:
+                    csv_data.workbook.close()
+
+    def test_sheet_grid_from_table_includes_header_row(self) -> None:
+        grid = sheet_grid_from_table(
+            ["name", "rel"],
+            [["Yamada", "Tokyo"]],
+            name="sample",
+        )
+        self.assertEqual(grid.name, "sample")
+        self.assertEqual(grid.values[0], ["name", "rel"])
+        self.assertEqual(grid.values[1], ["Yamada", "Tokyo"])
+        self.assertEqual(grid.row_count, 2)
+        self.assertEqual(grid.column_count, 2)
+        self.assertFalse(grid.truncated)
+
+    def test_sheet_grid_from_table_caps_size(self) -> None:
+        headers = ["a", "b", "c"]
+        rows = [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"]]
+        grid = sheet_grid_from_table(
+            headers,
+            rows,
+            name="wide",
+            max_rows=2,
+            max_cols=2,
+        )
+        self.assertEqual(grid.row_count, 2)
+        self.assertEqual(grid.column_count, 2)
+        self.assertTrue(grid.truncated)
+        self.assertEqual(grid.values[0], ["a", "b"])
+        self.assertEqual(grid.values[1], ["1", "2"])
+
+    def test_build_worksheet_grid_caps_size(self) -> None:
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "wide"
+        ws["A1"] = "a"
+        ws["C3"] = "c3"
+        grid = build_worksheet_grid(ws, max_rows=2, max_cols=2)
+        wb.close()
+        self.assertEqual(grid.row_count, 2)
+        self.assertEqual(grid.column_count, 2)
+        self.assertTrue(grid.truncated)
+        self.assertEqual(grid.values[0][0], "a")
+
+    def test_read_excel_keeps_raw_serial_for_value_kind(self) -> None:
+        from datetime import datetime
+
+        from openpyxl.utils.datetime import to_excel
+
+        from src.domain.cell_value import format_cell_value
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "dates.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.title = "data"
+            ws.append(["day"])
+            ws.append([datetime(2023, 1, 1)])
+            ws["A2"].number_format = "General"
+            wb.save(path)
+            wb.close()
+            data = read_excel(path)
+            try:
+                self.assertEqual(len(data.rows), 1)
+                self.assertEqual(len(data.raw_rows), 1)
+                raw = data.raw_rows[0][0]
+                self.assertEqual(
+                    format_cell_value(
+                        raw.value,
+                        raw.number_format,
+                        "date",
+                    ),
+                    "2023/01/01",
+                )
+                self.assertEqual(
+                    data.workbook.resolve("data", "A2", kind="date"),
+                    "2023/01/01",
+                )
+                serial = str(int(to_excel(datetime(2023, 1, 1))))
+                self.assertEqual(
+                    data.workbook.resolve("data", "A2", kind="serial"),
+                    serial,
+                )
+            finally:
+                if data.workbook is not None:
+                    data.workbook.close()
+
+    def test_cell_workbook_from_grids_maps_header_and_data(self) -> None:
+        from src.domain.cell_value import CellRaw
+        from src.domain.scope import resolve_cell_value, resolve_data_value
+
+        grid = table_as_cell_grid(
+            ["name", "rel"],
+            [["Yamada", "Tokyo"]],
+        )
+        workbook = cell_workbook_from_grids({"sample": grid})
+        excel = ExcelData(
+            headers=["name", "rel"],
+            rows=[["Yamada", "Tokyo"]],
+            workbook=workbook,
+            raw_rows=[[CellRaw("Yamada"), CellRaw("Tokyo")]],
+        )
+        try:
+            self.assertEqual(workbook.resolve("sample", "A1"), "name")
+            self.assertEqual(workbook.resolve("sample", "B2"), "Tokyo")
+            self.assertEqual(workbook.resolve("SAMPLE", "A2"), "Yamada")
+            self.assertEqual(
+                resolve_cell_value(excel, "sample", "B2"),
+                "Tokyo",
+            )
+            self.assertEqual(resolve_data_value(excel, 0, 1), "Yamada")
+            self.assertEqual(resolve_data_value(excel, 0, 2), "Tokyo")
+            loaded = workbook.load_grid("sample")
+            self.assertIsNotNone(loaded)
+            assert loaded is not None
+            self.assertEqual(loaded.values[0], ["name", "rel"])
+            self.assertEqual(loaded.values[1], ["Yamada", "Tokyo"])
+        finally:
+            workbook.close()
+
+    def test_read_xls_missing_xlrd(self) -> None:
+        from unittest.mock import patch
+
+        from src.messages import XLS_XLRD_REQUIRED
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sample.xls"
+            path.write_bytes(b"placeholder")
+            with patch("src.services.data_reader.xlrd", None):
+                with self.assertRaises(ValueError) as ctx:
+                    read_xls(path)
+        self.assertEqual(str(ctx.exception), XLS_XLRD_REQUIRED)
+
+    def test_read_xls_and_cells(self) -> None:
+        try:
+            import xlwt
+        except ImportError:
+            self.skipTest("xlwt が無いため .xls フィクスチャを作れません")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "form.xls"
+            book = xlwt.Workbook()
+            sheet = book.add_sheet("data")
+            sheet.write(0, 0, "name")
+            sheet.write(0, 1, "rel")
+            sheet.write(1, 0, "Yamada")
+            sheet.write(1, 1, "Tokyo")
+            form = book.add_sheet("請求書")
+            form.write(4, 1, "帳票タイトル")
+            book.save(str(path))
+            data = read_data(path)
+            try:
+                self.assertEqual(data.headers, ["name", "rel"])
+                self.assertEqual(data.rows, [["Yamada", "Tokyo"]])
+                self.assertIsNotNone(data.workbook)
+                assert data.workbook is not None
+                self.assertIn("請求書", data.workbook.sheet_names)
+                self.assertEqual(
+                    data.workbook.resolve("data", "B2"),
+                    "Tokyo",
+                )
+                self.assertEqual(
+                    data.workbook.resolve("請求書", "B5"),
+                    "帳票タイトル",
+                )
+            finally:
+                if data.workbook is not None:
+                    data.workbook.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

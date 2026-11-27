@@ -1,0 +1,705 @@
+"""Excel（xlsx / xls）/ CSV 読込。"""
+
+from __future__ import annotations
+
+import csv
+import io
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from openpyxl import Workbook, load_workbook
+from openpyxl.utils import range_boundaries
+from openpyxl.utils.cell import coordinate_to_tuple
+from openpyxl.utils.datetime import (
+    CALENDAR_MAC_1904,
+    CALENDAR_WINDOWS_1900,
+)
+from openpyxl.worksheet.worksheet import Worksheet
+
+from src.domain.cell_value import CellRaw, format_cell_value
+from src.domain.models import (
+    SHEET_VIEW_MAX_COLS,
+    SHEET_VIEW_MAX_ROWS,
+    CellWorkbook,
+    ExcelData,
+    SheetGrid,
+)
+from src.messages import XLS_XLRD_REQUIRED
+
+try:
+    import xlrd
+except ImportError:  # pragma: no cover - 実行環境依存
+    xlrd = None
+
+
+def _format_cell(value: object, number_format: str = "") -> str:
+    """セル値を表示に近い文字列に変換する。"""
+    return format_cell_value(value, number_format, "display")
+
+
+def _normalize_rows(
+    headers: list[str],
+    rows: list[list[str]],
+    workbook: CellWorkbook | None = None,
+    raw_rows: list[list[CellRaw]] | None = None,
+) -> ExcelData:
+    col_count = len(headers)
+    data_rows: list[list[str]] = []
+    data_raw: list[list[CellRaw]] = []
+    for index, row in enumerate(rows):
+        values = [str(v).strip() for v in row[:col_count]]
+        if len(values) < col_count:
+            values.extend([""] * (col_count - len(values)))
+        if all(not v for v in values):
+            continue
+        data_rows.append(values)
+        if raw_rows is not None and index < len(raw_rows):
+            raw = list(raw_rows[index][:col_count])
+            if len(raw) < col_count:
+                raw.extend([CellRaw("")] * (col_count - len(raw)))
+            data_raw.append(raw)
+        else:
+            data_raw.append([CellRaw(value) for value in values])
+    return ExcelData(
+        headers=headers,
+        rows=data_rows,
+        workbook=workbook,
+        raw_rows=data_raw,
+    )
+
+
+def _merge_origin_map(
+    sheet: Worksheet,
+) -> dict[tuple[int, int], tuple[int, int]]:
+    mapping: dict[tuple[int, int], tuple[int, int]] = {}
+    for merged in sheet.merged_cells.ranges:
+        origin = (merged.min_row, merged.min_col)
+        for row, col in merged.cells:
+            mapping[(row, col)] = origin
+    return mapping
+
+
+def _cell_raw_value(
+    sheet: Worksheet,
+    row: int,
+    column: int,
+    merge_map: dict[tuple[int, int], tuple[int, int]],
+) -> CellRaw:
+    origin = merge_map.get((row, column), (row, column))
+    cell = sheet.cell(origin[0], origin[1])
+    return CellRaw(cell.value, str(cell.number_format or ""))
+
+
+def _cell_display_value(
+    sheet: Worksheet,
+    row: int,
+    column: int,
+    merge_map: dict[tuple[int, int], tuple[int, int]],
+) -> str:
+    raw = _cell_raw_value(sheet, row, column, merge_map)
+    return format_cell_value(raw.value, raw.number_format, "display")
+
+
+def build_worksheet_grid(
+    sheet: Worksheet,
+    merge_map: dict[tuple[int, int], tuple[int, int]] | None = None,
+    *,
+    max_rows: int = SHEET_VIEW_MAX_ROWS,
+    max_cols: int = SHEET_VIEW_MAX_COLS,
+) -> SheetGrid:
+    """使用範囲を行番号・列番号付き表示用グリッドにする。"""
+    mapping = merge_map if merge_map is not None else _merge_origin_map(sheet)
+    try:
+        _min_c, _min_r, last_col, last_row = range_boundaries(
+            sheet.calculate_dimension(),
+        )
+    except ValueError:
+        last_col, last_row = 1, 1
+    last_row = max(1, int(last_row or 1))
+    last_col = max(1, int(last_col or 1))
+    show_rows = min(last_row, max_rows)
+    show_cols = min(last_col, max_cols)
+    values: list[list[str]] = []
+    for row in range(1, show_rows + 1):
+        line: list[str] = []
+        for column in range(1, show_cols + 1):
+            line.append(_cell_display_value(sheet, row, column, mapping))
+        values.append(line)
+    return SheetGrid(
+        name=str(sheet.title),
+        values=values,
+        row_count=show_rows,
+        column_count=show_cols,
+        truncated=last_row > max_rows or last_col > max_cols,
+    )
+
+
+def table_as_cell_grid(
+    headers: list[str],
+    rows: list[list[str]],
+    raw_rows: list[list[CellRaw]] | None = None,
+) -> list[list[CellRaw]]:
+    """ヘッダー＋データ行を A1=ヘッダー先頭のセル格子にする。"""
+    width = len(headers)
+    if width < 1:
+        return [[CellRaw("")]]
+    grid: list[list[CellRaw]] = [[CellRaw(cell) for cell in headers]]
+    for index, row in enumerate(rows):
+        if raw_rows is not None and index < len(raw_rows):
+            raw = list(raw_rows[index][:width])
+            if len(raw) < width:
+                raw.extend([CellRaw("")] * (width - len(raw)))
+            grid.append(raw)
+            continue
+        values = [str(cell) for cell in row[:width]]
+        if len(values) < width:
+            values.extend([""] * (width - len(values)))
+        grid.append([CellRaw(value) for value in values])
+    return grid
+
+
+def sheet_grid_from_cell_grid(
+    name: str,
+    grid: list[list[CellRaw]],
+    *,
+    max_rows: int = SHEET_VIEW_MAX_ROWS,
+    max_cols: int = SHEET_VIEW_MAX_COLS,
+) -> SheetGrid:
+    """セル格子をシート表示用グリッドにする。"""
+    full_rows = max(len(grid), 1)
+    full_cols = max((len(row) for row in grid), default=1)
+    show_rows = min(full_rows, max_rows)
+    show_cols = min(full_cols, max_cols) if full_cols else 1
+    values: list[list[str]] = []
+    for row_index in range(show_rows):
+        source = grid[row_index] if row_index < len(grid) else []
+        line: list[str] = []
+        for column in range(show_cols):
+            raw = source[column] if column < len(source) else CellRaw("")
+            line.append(
+                format_cell_value(raw.value, raw.number_format, "display"),
+            )
+        values.append(line)
+    if not values:
+        values = [[""]]
+        show_cols = 1
+    return SheetGrid(
+        name=name,
+        values=values,
+        row_count=len(values),
+        column_count=show_cols,
+        truncated=full_rows > max_rows or full_cols > max_cols,
+    )
+
+
+def sheet_grid_from_table(
+    headers: list[str],
+    rows: list[list[str]],
+    *,
+    name: str = "CSV",
+    max_rows: int = SHEET_VIEW_MAX_ROWS,
+    max_cols: int = SHEET_VIEW_MAX_COLS,
+) -> SheetGrid:
+    """表形式（ヘッダー＋データ行）をシート表示用にする。"""
+    return sheet_grid_from_cell_grid(
+        name,
+        table_as_cell_grid(headers, rows),
+        max_rows=max_rows,
+        max_cols=max_cols,
+    )
+
+
+def cell_workbook_from_grids(
+    sheets: dict[str, list[list[CellRaw]]],
+    *,
+    epoch: datetime | None = None,
+) -> CellWorkbook:
+    """メモリ上の格子から CellWorkbook を作る。A1 は 1 行 1 列。"""
+    sheet_names: list[str] = []
+    sheet_name_map: dict[str, str] = {}
+    grids: dict[str, list[list[CellRaw]]] = {}
+    for title, grid in sheets.items():
+        name = str(title)
+        key = name.casefold()
+        sheet_names.append(name)
+        sheet_name_map[key] = name
+        grids[key] = grid
+
+    def read_cell(sheet_key: str, coord: str) -> CellRaw:
+        grid = grids.get(sheet_key)
+        if grid is None:
+            return CellRaw("")
+        try:
+            row, column = coordinate_to_tuple(coord)
+        except ValueError:
+            return CellRaw("")
+        row_index = row - 1
+        col_index = column - 1
+        if row_index < 0 or row_index >= len(grid):
+            return CellRaw("")
+        line = grid[row_index]
+        if col_index < 0 or col_index >= len(line):
+            return CellRaw("")
+        return line[col_index]
+
+    def read_grid(sheet_name: str) -> SheetGrid | None:
+        key = sheet_name.casefold()
+        title = sheet_name_map.get(key)
+        if title is None:
+            return None
+        return sheet_grid_from_cell_grid(title, grids.get(key, []))
+
+    return CellWorkbook(
+        sheet_names=sheet_names,
+        sheet_name_map=sheet_name_map,
+        cells={},
+        epoch=epoch,
+        _read_cell=read_cell,
+        _read_grid=read_grid,
+    )
+
+
+def extract_cell_workbook(workbook: Workbook) -> CellWorkbook:
+    """openpyxl ブックからシート名を抽出し、セルは遅延解決する。"""
+    sheet_names: list[str] = []
+    sheet_name_map: dict[str, str] = {}
+    merge_maps: dict[str, dict[tuple[int, int], tuple[int, int]]] = {}
+    for sheet in workbook.worksheets:
+        title = str(sheet.title)
+        key = title.casefold()
+        sheet_names.append(title)
+        sheet_name_map[key] = title
+        merge_maps[key] = _merge_origin_map(sheet)
+
+    def read_cell(sheet_key: str, coord: str) -> CellRaw:
+        title = sheet_name_map.get(sheet_key)
+        if title is None:
+            return CellRaw("")
+        try:
+            row, column = coordinate_to_tuple(coord)
+        except ValueError:
+            return CellRaw("")
+        sheet = workbook[title]
+        return _cell_raw_value(
+            sheet,
+            row,
+            column,
+            merge_maps.get(sheet_key, {}),
+        )
+
+    def read_grid(sheet_name: str) -> SheetGrid | None:
+        key = sheet_name.casefold()
+        title = sheet_name_map.get(key)
+        if title is None:
+            return None
+        return build_worksheet_grid(
+            workbook[title],
+            merge_maps.get(key, {}),
+        )
+
+    def close_source() -> None:
+        workbook.close()
+
+    return CellWorkbook(
+        sheet_names=sheet_names,
+        sheet_name_map=sheet_name_map,
+        cells={},
+        epoch=getattr(workbook, "epoch", None),
+        _read_cell=read_cell,
+        _read_grid=read_grid,
+        _close_source=close_source,
+    )
+
+
+def _csv_replacement_ratio(text: str) -> float:
+    """デコード置換文字の割合。"""
+    if not text:
+        return 0.0
+    return text.count("\ufffd") / len(text)
+
+
+def _detect_csv_dialect(sample: str) -> csv.Dialect:
+    """カンマ／タブ／セミコロン／パイプを推定する。失敗時は excel。"""
+    try:
+        return csv.Sniffer().sniff(sample, delimiters=",\t;|")
+    except csv.Error:
+        return csv.excel
+
+
+def read_csv(path: str | Path) -> ExcelData:
+    """CSV を読込む（1 行目 = ヘッダー）。
+
+    区切りは Sniffer で推定。文字コードは utf-8-sig / utf-8 / cp932。
+    """
+    file_path = Path(path)
+    if not file_path.exists():
+        raise FileNotFoundError(f"CSVファイルが見つかりません: {file_path}")
+
+    raw = file_path.read_bytes()
+    for encoding in ("utf-8-sig", "utf-8", "cp932"):
+        try:
+            text = raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+        if _csv_replacement_ratio(text) > 0.01:
+            continue
+        sample = text[:8192]
+        dialect = _detect_csv_dialect(sample)
+        reader = csv.reader(io.StringIO(text), dialect)
+        header_row = next(reader, None)
+        if header_row is None:
+            return ExcelData(headers=[], rows=[])
+        headers = [cell.strip() for cell in header_row]
+        rows = [[cell.strip() for cell in row] for row in reader]
+        data = _normalize_rows(headers, rows)
+        return _attach_table_workbook(
+            data,
+            file_path.stem or "CSV",
+        )
+    raise ValueError(f"CSVの文字コードを判別できません: {file_path}")
+
+
+def read_excel(path: str | Path) -> ExcelData:
+    """xlsx を読込む。"""
+    file_path = Path(path)
+    if not file_path.exists():
+        raise FileNotFoundError(f"Excelファイルが見つかりません: {file_path}")
+
+    wb = load_workbook(file_path, read_only=False, data_only=True)
+    try:
+        cell_book = extract_cell_workbook(wb)
+    except Exception:
+        wb.close()
+        raise
+    try:
+        sheet = wb.active
+        if sheet is None:
+            raise ValueError("アクティブなシートがありません")
+
+        rows_iter = sheet.iter_rows()
+        header_cells = next(rows_iter, None)
+        if header_cells is None:
+            return ExcelData(
+                headers=[],
+                rows=[],
+                workbook=cell_book,
+            )
+
+        headers = [_format_cell(c.value, c.number_format) for c in header_cells]
+        col_count = len(headers)
+        display_rows: list[list[str]] = []
+        raw_rows: list[list[CellRaw]] = []
+        for row in rows_iter:
+            values = [
+                _format_cell(c.value, c.number_format) for c in row[:col_count]
+            ]
+            raw_values = [
+                CellRaw(c.value, str(c.number_format or ""))
+                for c in row[:col_count]
+            ]
+            if len(values) < col_count:
+                values.extend([""] * (col_count - len(values)))
+                raw_values.extend(
+                    [CellRaw("")] * (col_count - len(raw_values))
+                )
+            display_rows.append(values)
+            raw_rows.append(raw_values)
+        return _normalize_rows(
+            headers,
+            display_rows,
+            workbook=cell_book,
+            raw_rows=raw_rows,
+        )
+    except Exception:
+        cell_book.close()
+        raise
+
+
+def _attach_table_workbook(
+    data: ExcelData,
+    sheet_name: str,
+) -> ExcelData:
+    """表形式データに 1 シートの CellWorkbook を付ける。"""
+    if not data.headers:
+        return data
+    if data.workbook is None:
+        grid = table_as_cell_grid(
+            data.headers,
+            data.rows,
+            data.raw_rows,
+        )
+        data.workbook = cell_workbook_from_grids({sheet_name: grid})
+    return data
+
+
+def _require_xlrd() -> Any:
+    """xlrd モジュールを返す。未導入なら日本語エラー。"""
+    if xlrd is None:
+        raise ValueError(XLS_XLRD_REQUIRED)
+    return xlrd
+
+
+def _xls_merge_origin_map(
+    sheet: Any,
+) -> dict[tuple[int, int], tuple[int, int]]:
+    mapping: dict[tuple[int, int], tuple[int, int]] = {}
+    ranges = getattr(sheet, "merged_cells", None) or []
+    for rlo, rhi, clo, chi in ranges:
+        origin = (int(rlo) + 1, int(clo) + 1)
+        for row in range(int(rlo), int(rhi)):
+            for col in range(int(clo), int(chi)):
+                mapping[(row + 1, col + 1)] = origin
+    return mapping
+
+
+def _xls_typed_value(cell: Any, datemode: int, xlrd_mod: Any) -> object:
+    ctype = int(getattr(cell, "ctype", 0))
+    value = getattr(cell, "value", None)
+    empty = getattr(xlrd_mod, "XL_CELL_EMPTY", 0)
+    blank = getattr(xlrd_mod, "XL_CELL_BLANK", 6)
+    error = getattr(xlrd_mod, "XL_CELL_ERROR", 5)
+    boolean = getattr(xlrd_mod, "XL_CELL_BOOLEAN", 4)
+    date_type = getattr(xlrd_mod, "XL_CELL_DATE", 3)
+    number = getattr(xlrd_mod, "XL_CELL_NUMBER", 2)
+    if ctype in (empty, blank, error) or value is None:
+        return ""
+    if ctype == boolean:
+        return bool(value)
+    if ctype == date_type:
+        try:
+            return xlrd_mod.xldate_as_datetime(value, datemode)
+        except (ValueError, OverflowError, OSError):
+            return value
+    if ctype == number:
+        number_value = float(value)
+        if number_value.is_integer():
+            return int(number_value)
+        return number_value
+    return str(value).strip()
+
+
+def _xls_cell_raw(
+    sheet: Any,
+    row: int,
+    column: int,
+    merge_map: dict[tuple[int, int], tuple[int, int]],
+    datemode: int,
+    xlrd_mod: Any,
+) -> CellRaw:
+    origin = merge_map.get((row, column), (row, column))
+    row_index = origin[0] - 1
+    col_index = origin[1] - 1
+    nrows = int(getattr(sheet, "nrows", 0))
+    ncols = int(getattr(sheet, "ncols", 0))
+    if row_index < 0 or row_index >= nrows:
+        return CellRaw("")
+    if col_index < 0 or col_index >= ncols:
+        return CellRaw("")
+    cell = sheet.cell(row_index, col_index)
+    return CellRaw(_xls_typed_value(cell, datemode, xlrd_mod))
+
+
+def extract_xls_cell_workbook(book: Any, xlrd_mod: Any) -> CellWorkbook:
+    """xlrd ブックからシート名を抽出し、セルは遅延解決する。"""
+    sheet_names: list[str] = []
+    sheet_name_map: dict[str, str] = {}
+    merge_maps: dict[str, dict[tuple[int, int], tuple[int, int]]] = {}
+    for sheet in book.sheets():
+        title = str(sheet.name)
+        key = title.casefold()
+        sheet_names.append(title)
+        sheet_name_map[key] = title
+        merge_maps[key] = _xls_merge_origin_map(sheet)
+    datemode = int(getattr(book, "datemode", 0) or 0)
+    epoch = CALENDAR_MAC_1904 if datemode else CALENDAR_WINDOWS_1900
+
+    def read_cell(sheet_key: str, coord: str) -> CellRaw:
+        title = sheet_name_map.get(sheet_key)
+        if title is None:
+            return CellRaw("")
+        try:
+            row, column = coordinate_to_tuple(coord)
+        except ValueError:
+            return CellRaw("")
+        sheet = book.sheet_by_name(title)
+        return _xls_cell_raw(
+            sheet,
+            row,
+            column,
+            merge_maps.get(sheet_key, {}),
+            datemode,
+            xlrd_mod,
+        )
+
+    def read_grid(sheet_name: str) -> SheetGrid | None:
+        key = sheet_name.casefold()
+        title = sheet_name_map.get(key)
+        if title is None:
+            return None
+        sheet = book.sheet_by_name(title)
+        merge_map = merge_maps.get(key, {})
+        last_row = max(1, int(sheet.nrows or 1))
+        last_col = max(1, int(sheet.ncols or 1))
+        show_rows = min(last_row, SHEET_VIEW_MAX_ROWS)
+        show_cols = min(last_col, SHEET_VIEW_MAX_COLS)
+        values: list[list[str]] = []
+        for row in range(1, show_rows + 1):
+            line: list[str] = []
+            for column in range(1, show_cols + 1):
+                raw = _xls_cell_raw(
+                    sheet,
+                    row,
+                    column,
+                    merge_map,
+                    datemode,
+                    xlrd_mod,
+                )
+                line.append(
+                    format_cell_value(
+                        raw.value,
+                        raw.number_format,
+                        "display",
+                    ),
+                )
+            values.append(line)
+        return SheetGrid(
+            name=title,
+            values=values,
+            row_count=show_rows,
+            column_count=show_cols,
+            truncated=(
+                last_row > SHEET_VIEW_MAX_ROWS
+                or last_col > SHEET_VIEW_MAX_COLS
+            ),
+        )
+
+    def close_source() -> None:
+        release = getattr(book, "release_resources", None)
+        if callable(release):
+            release()
+
+    return CellWorkbook(
+        sheet_names=sheet_names,
+        sheet_name_map=sheet_name_map,
+        cells={},
+        epoch=epoch,
+        _read_cell=read_cell,
+        _read_grid=read_grid,
+        _close_source=close_source,
+    )
+
+
+def _release_xlrd_book(book: Any) -> None:
+    """xlrd ブックのリソースを解放する。"""
+    release = getattr(book, "release_resources", None)
+    if callable(release):
+        release()
+
+
+def read_xls(path: str | Path) -> ExcelData:
+    """xls（Excel 97-2003）を読込む。"""
+    file_path = Path(path)
+    if not file_path.exists():
+        raise FileNotFoundError(
+            f"Excelファイルが見つかりません: {file_path}",
+        )
+    xlrd_mod = _require_xlrd()
+    try:
+        book = xlrd_mod.open_workbook(str(file_path))
+    except Exception as exc:
+        raise ValueError(
+            f"Excel 97-2003（.xls）を読めません: {exc}",
+        ) from exc
+    try:
+        cell_book = extract_xls_cell_workbook(book, xlrd_mod)
+    except Exception:
+        _release_xlrd_book(book)
+        raise
+    try:
+        if book.nsheets < 1:
+            return ExcelData(headers=[], rows=[], workbook=cell_book)
+        sheet = book.sheet_by_index(0)
+        datemode = int(getattr(book, "datemode", 0) or 0)
+        if sheet.nrows < 1:
+            return ExcelData(headers=[], rows=[], workbook=cell_book)
+        merge_map = _xls_merge_origin_map(sheet)
+        headers = [
+            _format_cell(
+                _xls_cell_raw(
+                    sheet,
+                    1,
+                    column,
+                    merge_map,
+                    datemode,
+                    xlrd_mod,
+                ).value,
+            )
+            for column in range(1, sheet.ncols + 1)
+        ]
+        col_count = len(headers)
+        display_rows: list[list[str]] = []
+        raw_rows: list[list[CellRaw]] = []
+        for row in range(2, sheet.nrows + 1):
+            raw_values = [
+                _xls_cell_raw(
+                    sheet,
+                    row,
+                    column,
+                    merge_map,
+                    datemode,
+                    xlrd_mod,
+                )
+                for column in range(1, col_count + 1)
+            ]
+            values = [
+                _format_cell(raw.value, raw.number_format)
+                for raw in raw_values
+            ]
+            display_rows.append(values)
+            raw_rows.append(raw_values)
+        return _normalize_rows(
+            headers,
+            display_rows,
+            workbook=cell_book,
+            raw_rows=raw_rows,
+        )
+    except Exception:
+        cell_book.close()
+        raise
+
+
+def read_data(path: str | Path) -> ExcelData:
+    """拡張子に応じて Excel / CSV を読込む。"""
+    suffix = Path(path).suffix.lower()
+    if suffix in (".csv", ".tsv"):
+        return read_csv(path)
+    if suffix == ".xlsx":
+        return read_excel(path)
+    if suffix == ".xls":
+        return read_xls(path)
+    raise ValueError(f"対応していない形式です: {suffix}")
+
+
+def write_sample_test_data(directory: str | Path) -> None:
+    """テスト用 sample.csv / sample.xlsx を生成する。"""
+    out = Path(directory)
+    out.mkdir(parents=True, exist_ok=True)
+
+    csv_path = out / "sample.csv"
+    csv_path.write_text(
+        "name,rel,note\n"
+        "山田太郎,東京,テスト1\n"
+        "鈴木花子,大阪,テスト2\n",
+        encoding="utf-8-sig",
+    )
+
+    xlsx_path = out / "sample.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "data"
+    ws.append(["name", "rel", "note"])
+    ws.append(["Yamada", "Tokyo", "sample-A"])
+    ws.append(["Suzuki", "Osaka", "sample-B"])
+    wb.save(xlsx_path)
+    wb.close()

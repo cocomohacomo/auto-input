@@ -1,0 +1,9 @@
+# Reproducible dependency pins for Auto-Input builds.
+# Install: pip install -r requirements.lock
+openpyxl==3.1.5
+xlrd==2.0.2
+Pillow==10.0.0
+opencv-python-headless==4.13.0.92
+numpy==2.4.2
+pyvda==0.5.0
+tksheet==7.6.0

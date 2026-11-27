@@ -1,0 +1,152 @@
+"""nav_parse 定数・正規表現。"""
+
+from __future__ import annotations
+
+import re
+
+from src.domain.cell_value import (
+    VALUE_KIND_DISPLAY,
+    VALUE_KINDS,
+)
+
+HOTKEY_REPEAT_SUFFIX_RE = re.compile(r"^\*(?P<repeat>\d+)$")
+
+CARET_MODIFIER_CHARS = "^+!#"
+CARET_TO_MOD: dict[str, str] = {
+    "^": "ctrl",
+    "+": "shift",
+    "!": "alt",
+    "#": "win",
+}
+MODIFIER_ORDER = ("ctrl", "alt", "shift", "win")
+MODIFIER_LABELS: dict[str, str] = {
+    "ctrl": "Ctrl",
+    "alt": "Alt",
+    "shift": "Shift",
+    "win": "Win",
+}
+
+ABBREV_TO_TOKEN: dict[str, str] = {
+    "t": "tab",
+    "s": "space",
+    "e": "enter",
+    "u": "up",
+    "d": "down",
+    "l": "left",
+    "r": "right",
+}
+
+KEY_ALIASES: tuple[tuple[str, str], ...] = tuple(
+    sorted(
+        (
+            ("printscreen", "prtsc"),
+            ("prtsc", "prtsc"),
+            ("space", "space"),
+            ("enter", "enter"),
+            ("escape", "esc"),
+            ("tab", "tab"),
+            ("home", "home"),
+            ("right", "right"),
+            ("left", "left"),
+            ("down", "down"),
+            ("up", "up"),
+            ("end", "end"),
+            ("esc", "esc"),
+            ("backspace", "backspace"),
+            ("delete", "delete"),
+            ("pageup", "pageup"),
+            ("pagedown", "pagedown"),
+        ),
+        key=lambda item: len(item[0]),
+        reverse=True,
+    )
+)
+
+DISPLAY_LABELS: dict[str, str] = {
+    "tab": "Tab",
+    "space": "Space",
+    "enter": "Enter",
+    "up": "Up",
+    "down": "Down",
+    "left": "Left",
+    "right": "Right",
+    "esc": "Esc",
+    "home": "Home",
+    "end": "End",
+    "prtsc": "PrtSc",
+    "backspace": "Backspace",
+    "delete": "Delete",
+    "pageup": "PageUp",
+    "pagedown": "PageDown",
+    "shift": "Shift",
+    "ctrl": "Ctrl",
+    "alt": "Alt",
+    "win": "Win",
+}
+
+MODIFIER_ALIASES: dict[str, str] = {
+    "ctrl": "ctrl",
+    "control": "ctrl",
+    "alt": "alt",
+    "shift": "shift",
+    "win": "win",
+    "windows": "win",
+}
+STANDALONE_MODIFIER_TOKENS = frozenset(MODIFIER_ALIASES.values())
+MODIFIER_NAME_ALIASES: tuple[tuple[str, str], ...] = tuple(
+    sorted(
+        MODIFIER_ALIASES.items(),
+        key=lambda item: len(item[0]),
+        reverse=True,
+    )
+)
+
+DELAY_PREFIX = "delay:"
+HOTKEY_PREFIX = "hotkey:"
+HOLD_PREFIX = "hold:"
+LEGACY_HOLD_SEP = "→"
+TEXT_PREFIX = "text:"
+IMAGE_PREFIX = "image:"
+WAIT_IMAGE_PREFIX = "waitimage:"
+DATA_PREFIX = "data:"
+TABLE_PREFIX = "table:"
+NOW_PREFIX = "now:"
+CURRENT_SHEET_TOKEN = "currentsheet"
+CURRENT_ROW_UP_PREFIX = "currentrowup:"
+CURRENT_ROW_DOWN_PREFIX = "currentrowdown:"
+CURRENT_ROW_SET_PREFIX = "currentrowset:"
+SKIP_PREFIX = "skip:"
+STOP_TOKEN = "stop"
+REPEAT_START_PREFIX = "repeat:"
+REPEAT_END_TOKEN = "endrepeat"
+MAX_COMMAND_REPEAT = 999
+DATA_MODES = frozenset({"type", "append", "paste"})
+DATA_VALUE_KINDS = VALUE_KINDS
+DATA_VALUE_KIND_DISPLAY = VALUE_KIND_DISPLAY
+IMAGE_CLICK_MODES = frozenset({"left", "right", "double"})
+IMAGE_MISS_SKIP = "skip"
+IMAGE_MISS_MODES = frozenset({IMAGE_MISS_SKIP})
+DATA_BRACKET_RE = re.compile(
+    r"^Data:\s*(\d+)\s*(?:,(.*))?$",
+    re.IGNORECASE,
+)
+TABLE_BRACKET_RE = re.compile(
+    r"^Table:\s*(\d+)\s*(?:,(.*))?$",
+    re.IGNORECASE,
+)
+TABLE_PREFIX_BODY_RE = re.compile(r"^Table:(.*)$", re.IGNORECASE)
+CURRENT_ROW_BRACKET_RE = re.compile(
+    r"^CurrentRow(Up|Down|Set):(\d+)$",
+    re.IGNORECASE,
+)
+DATA_PREFIX_BODY_RE = re.compile(r"^Data:(.*)$", re.IGNORECASE)
+DATA_CELL_PREFIX = "data:cell:"
+CELL_ADDRESS_RE = re.compile(
+    r"^\$?([A-Za-z]{1,3})\$?([1-9]\d{0,6})$",
+)
+EXCEL_MAX_COL = 16384
+EXCEL_MAX_ROW = 1_048_576
+EXCEL_MAX_SHEET_NAME = 31
+EXCEL_INVALID_SHEET_CHARS = frozenset(r"\/?*[]:")
+IMAGE_BRACKET_PREFIX_RE = re.compile(r"^Image:(.+)$", re.IGNORECASE)
+F_KEY_PATTERN = re.compile(r"f(1[0-2]|[1-9])", re.IGNORECASE)

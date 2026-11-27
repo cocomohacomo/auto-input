@@ -1,0 +1,196 @@
+"""フロー実行対象の算出。"""
+
+from __future__ import annotations
+
+from src.domain.flow_control import FlowControl
+from src.domain.cell_value import CellRaw, format_cell_value
+from src.domain.models import ExcelData, InputStep
+from src.domain.nav_parse import (
+    data_cell_parts,
+    data_token_index,
+    data_token_sheet,
+    has_nav_tokens,
+    is_current_row_token,
+    is_current_sheet_token,
+    is_data_cell_token,
+    is_data_column_token,
+    parse_nav_line,
+)
+
+
+def resolve_data_value(
+    excel: ExcelData,
+    row_index: int,
+    data_id: int,
+    kind: str = "display",
+) -> str | None:
+    """data_id（1 始まり）の列値を返す。範囲外は None。"""
+    if data_id < 1 or data_id > excel.column_count:
+        return None
+    if row_index < 0 or row_index >= len(excel.rows):
+        return ""
+    col_index = data_id - 1
+    row = excel.rows[row_index]
+    display = row[col_index] if col_index < len(row) else ""
+    if kind == "display":
+        return display
+    epoch = excel.workbook.epoch if excel.workbook is not None else None
+    if (
+        excel.raw_rows
+        and row_index < len(excel.raw_rows)
+        and col_index < len(excel.raw_rows[row_index])
+    ):
+        raw: CellRaw = excel.raw_rows[row_index][col_index]
+        return format_cell_value(
+            raw.value,
+            raw.number_format,
+            kind,
+            epoch=epoch,
+        )
+    if not display:
+        return display
+    return format_cell_value(display, "", kind, epoch=epoch)
+
+
+def header_name_to_data_id(headers: list[str], field_name: str) -> int | None:
+    """ヘッダー名から 1 始まり data_id を返す（大文字小文字無視）。"""
+    target = field_name.strip()
+    if not target or target == "-":
+        return None
+    for index, header in enumerate(headers):
+        if header.strip().casefold() == target.casefold():
+            return index + 1
+    return None
+
+
+def resolve_cell_value(
+    excel: ExcelData,
+    sheet_name: str,
+    address: str,
+    kind: str = "display",
+) -> str | None:
+    """シートと番地の値を返す。シート無しは None。"""
+    if excel.workbook is None:
+        return None
+    return excel.workbook.resolve(sheet_name, address, kind=kind)
+
+
+def flow_requires_column_data(commands: list[str]) -> bool:
+    """いずれかのコマンドに列 ID 形式の [Table:N] が含まれるか。"""
+    for line in commands:
+        for token in parse_nav_line(line):
+            if is_data_column_token(token):
+                return True
+    return False
+
+
+def flow_requires_cell_data(commands: list[str]) -> bool:
+    """いずれかのコマンドにセル参照 [Data:sheet,A1] が含まれるか。"""
+    for line in commands:
+        for token in parse_nav_line(line):
+            if is_data_cell_token(token):
+                return True
+    return False
+
+
+def flow_requires_current_row(commands: list[str]) -> bool:
+    """カレント行制御トークンを含むか。"""
+    for line in commands:
+        for token in parse_nav_line(line):
+            if is_current_row_token(token):
+                return True
+    return False
+
+
+def flow_requires_data(commands: list[str]) -> bool:
+    """いずれかのコマンドに [Table]/[Data]/CurrentRow が含まれるか。"""
+    return (
+        flow_requires_column_data(commands)
+        or flow_requires_cell_data(commands)
+        or flow_requires_current_row(commands)
+    )
+
+
+def referenced_data_ids(commands: list[str]) -> set[int]:
+    """コマンド列から参照される data_id を収集する。"""
+    ids: set[int] = set()
+    for line in commands:
+        for token in parse_nav_line(line):
+            if is_data_column_token(token):
+                ids.add(data_token_index(token))
+    return ids
+
+
+def referenced_data_sheets(commands: list[str]) -> set[str]:
+    """セル参照トークンのシート名を収集する。"""
+    names: set[str] = set()
+    for line in commands:
+        for token in parse_nav_line(line):
+            if is_data_cell_token(token):
+                sheet, _address, _mode = data_cell_parts(token)
+                names.add(sheet)
+    return names
+
+
+def flow_requires_current_sheet(commands: list[str]) -> bool:
+    """[CurrentSheet] または入れ子参照を含むか。"""
+    for line in commands:
+        for token in parse_nav_line(line):
+            if is_current_sheet_token(token):
+                return True
+            if is_data_cell_token(token):
+                if is_current_sheet_token(data_token_sheet(token)):
+                    return True
+    return False
+
+
+def active_commands(
+    commands: list[str],
+    exec_count: int | None = None,
+) -> list[str]:
+    """実行対象（先頭から連続する非空白フロー）だけを返す。"""
+    if exec_count is None:
+        exec_count = calc_execution_flow_count(commands)
+    if exec_count < 1:
+        return []
+    return list(commands[:exec_count])
+
+
+def calc_execution_flow_count(commands: list[str]) -> int:
+    """先頭から連続する非空白コマンドフロー数。"""
+    count = 0
+    for line in commands:
+        if not has_nav_tokens(line):
+            break
+        count += 1
+    return count
+
+
+def build_flow_steps(
+    commands: list[str],
+    flow_controls: list[FlowControl] | None = None,
+    *,
+    exec_count: int | None = None,
+) -> list[InputStep]:
+    """実行対象フローの InputStep リストを構築する。"""
+    if exec_count is None:
+        exec_count = calc_execution_flow_count(commands)
+    steps: list[InputStep] = []
+    for order in range(1, exec_count + 1):
+        idx = order - 1
+        line = commands[idx] if idx < len(commands) else ""
+        if not has_nav_tokens(line):
+            break
+        control = (
+            flow_controls[idx]
+            if flow_controls is not None and idx < len(flow_controls)
+            else None
+        )
+        steps.append(
+            InputStep(
+                order=order,
+                tokens=parse_nav_line(line),
+                flow_control=control,
+            )
+        )
+    return steps

@@ -1,0 +1,147 @@
+﻿# Auto-Input v2.6 アーキテクチャ
+
+## 概要
+
+Auto-Input v2.6 は、Excel（xlsx / xls）/ CSV の表を参照しながら Windows アプリへキーボード操作を自動送信する Tkinter GUI アプリです。モード分岐は無く、全フローをコマンド列で統一します。
+
+- 製品／リリース版: **v2.6**（`src.paths.APP_VERSION`、ウィンドウタイトル）
+- `config.json` スキーマ: **version 3**（`CONFIG_VERSION`。アプリ版とは別）
+- 右ペイン: **テーブル** / **シート**（`data_view_mode`: `table` / `sheet`。旧 `row` は `table`）
+- 列トークン: `[Table:N]`。セル: `[Data:シート,番地]`。`[CurrentSheet]` は GUI コンボ
+
+## レイヤ構成
+
+```
+gui/          Presentation（Tkinter）
+app_controller.py   Application（ユースケース・オートセーブ）
+domain/       ビジネスルール（nav_parse, scope, flow_control, cell_value）
+services/     実行・I/O（input_engine, input_router, data_reader）
+infra/        Win32・永続化（setting_store, win_*）
+```
+
+依存方向: `gui` → `app_controller` → `domain` / `services` → `infra`
+
+## 主要コンポーネント
+
+| モジュール | 責務 |
+| --- | --- |
+| `app.py` | 2 ペイン UI、ツールバー、ステータス。タイトル `Auto-Input v{APP_VERSION}` |
+| `settings_dialog.py` | ホットキー・コマンド間隔・シナリオ名。インポート／エクスポートボタン（モーダル） |
+| `data_panel.py` | データファイル選択・テーブル行ナビ・テーブル/シート切替。テーブル行・シートセルの右クリック追加/挿入の中継 |
+| `sheet_viewer.py` | tksheet による読取専用 Excel ビュー。表本体の右クリックで `[Data:シート,A1]` を現在フロー行へ追加、または前/後に挿入 |
+| `grid_editor.py` | 5 列グリッドの編集・Alt+↑↓。スクロール後に選択枠／編集欄を追従 |
+| `tree_column_fit.py` | 右ペイン列幅の比率配分。左ペイン初期配分・横スクロール判定と 80px 単位変換 |
+| `app_controller.py` | 状態管理、オートセーブ、実行開始 |
+| `input_engine.py` | トークン実行、クリップボードライフサイクル、フロー制御 |
+| `input_router.py` | トークン種別ごとの送信入口 |
+| `nav_parse.py` | コマンドパース・正規化（単独キー `*N` とホットキー `*N` を含む） |
+| `nav_suggestions.py` | 候補。`[Tab]` は `[tabl` まで `[Table]` と衝突しない |
+| `cell_value.py` | 値型 date / datetime / time / serial / text |
+| `scope.py` | 実行対象フロー数、`[Table:N]` / `[Data:sheet,A1]` 解決 |
+| `setting_store.py` | `config.json` スキーマ 3 の読書・v2 移行 |
+| `win32_capture.py` | 仮想画面キャプチャ。DPI で user32↔画素を対応。オーバーレイ選択はウィンドウ領域内へ写像 |
+
+## 実行フロー
+
+1. ホットキー発火 → 前面ウィンドウを入力先に特定
+2. フロー 1 から `command` をトークン列として実行
+3. `[Table:N]` はカレント行の列 N（1 始まり）をクリップボード経由で貼り付け
+   `[Data:sheet1,A2]` は csv / xlsx / xls の指定シート・セル番地を貼り付け
+   `[Now:00]` は現在日時を書式展開。`[Data:[Now:00],A2]` は日付シートへ入れ子参照
+   `[CurrentSheet]` は右ペイン選択中シート名。Excel のアクティブシートではない
+4. ホットキー `*N`（例: `[Alt+Tab*3]`）は修飾キー長押しのまま最終キーを N 回 SendInput
+5. 単独キー `*N`（例: `[Tab*5]`）は `command_interval_ms` 間隔で N 回送信
+6. クリップボード更新直後にフロー制御を評価
+7. 各フロー終了時、`clear_clipboard_per_flow` がオンならクリップボードを初期化
+8. 正常完了時はカレント行を進める（最終行は維持）
+
+行ナビ（`current_row_index`）はテーブルレコード用であり、シートビューの概念ではない。
+
+## 設定（config.json スキーマ 3）
+
+- `version` … 常に `3`（アプリ版 2.6 とは別）
+- 保存は `config.json.tmp` へ書いてから置換する
+- JSON が壊れているときは `config.json.bak`（既存なら `config.json.broken`）へ退避し、初期設定で起動する
+- ファイルが開けないときは上書きしない
+- `flows[].command` … コマンド列（待機は `[N]` トークン）
+- `flows[].label` … 任意ラベル
+- `data_view_mode` … `table` / `sheet`（旧 `row` は読込時 `table`）
+- `clear_clipboard_per_flow` … フロー終了時にクリップボードを空にする（既定 false）
+- `pause_on_focus_loss` … 対象ウィンドウが前面でなくなったら停止（既定 false）
+- `notify_on_finish` … シナリオ完了・中断・エラー後に messagebox（既定 false）
+- `max_skip_count` … `[Skip]` / `skip_to` の成功回数上限（既定 10。`null` は上限なし）
+- `always_on_top` … メインウィンドウ最前面固定
+- `image_match_full_desktop` … 画像マッチを仮想スクリーン全体で行う
+- `image_match_engine` … 常に `opencv`
+- `data_folder` … ファイル選択ダイアログの初期フォルダ
+- `data_file` … データファイルのフルパス。起動時に自動読込（クリアで空）
+- `flow_column_widths` … 左ペイン列幅（px）。空なら起動時に既存比率で配分
+
+## スレッド
+
+- **メイン**: Tkinter UI、`root.after` 経由のコールバック
+- **ワーカー**: `InputEngine` による SendInput シーケンス
+- **ホットキー**: 登録失敗は画面へ通知する。コールバック例外では監視を止めない。停止用の `WM_QUIT` は、そのスレッドのメッセージキューを作ってから送る
+- **実行中の画面**: エラー／終了通知ダイアログは実行が終わってから出す。右ペインは表示内容が変わらない限り作り直さない
+- **終了通知**: `notify_on_finish` がオンのとき、完了（info）・中断（warning）・エラー（error）を `pending_finish_notice` 経由で表示する
+
+## キーボード注入アーキテクチャ（ハードウェアレベル送信）
+
+トークン実行の本番入口は `input_router.execute_token`。Win 以外のキー／ホットキー／hold は
+`hardware_keyboard.send_chord_from_names` に集約する。
+
+### 送信アルゴリズム（現行）
+
+```
+input_router.execute_token
+    ├─ KEY / HOTKEY / HOLD（Win 非含有）
+    │       └─ send_chord_from_names
+    └─ WIN
+            ├─ WIN_TAP         → win_key（スタートメニュー）
+            ├─ WINDOW_SNAP     → win_window_snap API
+            ├─ VIRTUAL_DESKTOP → pyvda API
+            └─ その他          → send_chord_from_names
+```
+
+`send_chord_from_names` の分岐:
+
+| 条件 | 方式 | 例 |
+| --- | --- | --- |
+| アクション 1 個かつ `*N`（N>1） | `send_chord_hotkey`（修飾長押し＋タップ連打） | `[Win+Tab*2]`, `[Alt+Tab*3]` |
+| Win 修飾かつアクション 1 個 | `send_chord_shell`（全部 DOWN → 逆順 UP。Home 等は EXTENDEDKEY） | `[Shift+Win+S]`, `[Win+Home]` |
+| それ以外（複数アクション含む） | `send_chord_hold`（修飾長押し＋順次タップ） | `[(Win)+Tab,Left]` |
+
+各 SendInput の前後で FAILSAFE（マウス左上）を確認する。間隔は 50ms 固定
+（`hardware_key_step_delay_ms` の設定化は将来）。
+
+### API 例外（キーボード送信しない）
+
+| コマンド例 | 送信方式 |
+| --- | --- |
+| `[Win]` | `win_key`（Shell / keybd 多段） |
+| `[(Win)+Up]` 等 | `win_window_snap` |
+| `[(Ctrl+Win)+Right*2]` | `pyvda` |
+
+**原則: 上記 3 例外以外はすべて `send_chord` で純粋キーボード送信とする。**
+デスクトップへフォーカスを移すシェルダンスは行わない（オーバーレイが閉じるため）。
+
+### 現状メモ
+
+- 列／セル貼り付けの `hotkey_ctrl_v` は `send_chord` 経由
+- 一括 SendInput（`_send_keyboard_events`）は削除済み
+- `shell_fallback`（Shift+Win+S → `ms-screenclip:`）は任意の第二段として残置
+- ランタイムの画像マッチは OpenCV のみ。`pillow_engine` は型（`MatchResult` 等）とテスト用実装
+
+### 設定パラメータ（将来）
+
+| キー | 既定 | 説明 |
+| --- | --- | --- |
+| `hardware_key_step_delay_ms` | 50 | SendInput 間隔 |
+| `command_interval_ms` | 100 | トークン間隔（既存設定） |
+
+## v1 からの主な削除
+
+- `AppMode`（データ入力 / コマンド送信）
+- `flow_fields`、フロー末尾の暗黙貼り付け
+- `step_wait_ms` 列、設定保存ボタン
+- Pillow 画像マッチエンジン選択

@@ -1,0 +1,186 @@
+"""ドメインモデル。"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import Enum, auto
+
+from src.domain.cell_value import CellRaw
+from src.domain.flow_control import FlowControl
+from src.domain.image_template import ImageTemplate
+
+# 右ペイン: table=列プレビュー、sheet=Excel ビュー。
+# 旧 config 値 "row" は読込時に table へ正規化する。
+DATA_VIEW_TABLE = "table"
+DATA_VIEW_SHEET = "sheet"
+DATA_VIEW_ROW_LEGACY = "row"
+SHEET_VIEW_MAX_ROWS = 2000
+SHEET_VIEW_MAX_COLS = 100
+
+
+class WindowMatch(Enum):
+    """ウィンドウ検索結果。"""
+
+    NONE = auto()
+    CANDIDATES = auto()
+    SELECTED = auto()
+
+
+@dataclass
+class CellWorkbook:
+    """シート／セル参照用キャッシュ（番地は遅延解決）。"""
+
+    sheet_names: list[str]
+    sheet_name_map: dict[str, str]
+    cells: dict[str, dict[str, object]] = field(default_factory=dict)
+    epoch: datetime | None = None
+    _read_cell: Callable[[str, str], object] | None = field(
+        default=None,
+        repr=False,
+        compare=False,
+    )
+    _close_source: Callable[[], None] | None = field(
+        default=None,
+        repr=False,
+        compare=False,
+    )
+    _read_grid: Callable[[str], SheetGrid | None] | None = field(
+        default=None,
+        repr=False,
+        compare=False,
+    )
+
+    def resolve(
+        self,
+        sheet_name: str,
+        address: str,
+        kind: str = "display",
+    ) -> str | None:
+        """シートと番地の値を値型つきで返す。シート無しは None。"""
+        from src.domain.cell_value import format_cached_cell
+
+        key = sheet_name.casefold()
+        if key not in self.sheet_name_map:
+            return None
+        coord = address.replace("$", "").upper()
+        sheet_cells = self.cells.setdefault(key, {})
+        if coord not in sheet_cells:
+            if self._read_cell is None:
+                sheet_cells[coord] = ""
+            else:
+                sheet_cells[coord] = self._read_cell(key, coord)
+        return format_cached_cell(
+            sheet_cells[coord],
+            kind,
+            epoch=self.epoch,
+        )
+
+    def load_grid(self, sheet_name: str) -> SheetGrid | None:
+        """シート全体（使用範囲）を表示用グリッドで返す。"""
+        if self._read_grid is None:
+            return None
+        return self._read_grid(sheet_name)
+
+    def close(self) -> None:
+        """遅延読込用のブックを閉じる。"""
+        closer = self._close_source
+        self._read_cell = None
+        self._read_grid = None
+        self._close_source = None
+        if closer is not None:
+            closer()
+
+    def __enter__(self) -> CellWorkbook:
+        """with 文で明示的に close する。"""
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+
+@dataclass(frozen=True)
+class SheetGrid:
+    """Excel ビューワ用の 2 次元セル配列。"""
+
+    name: str
+    values: list[list[str]]
+    row_count: int
+    column_count: int
+    truncated: bool = False
+
+
+@dataclass
+class ExcelData:
+    """Excel / CSV から読み込んだヘッダーとデータ行。"""
+
+    headers: list[str]
+    rows: list[list[str]]
+    workbook: CellWorkbook | None = None
+    raw_rows: list[list[CellRaw]] = field(default_factory=list)
+
+    @property
+    def column_count(self) -> int:
+        """データ列数（1 始まり ID の上限）。"""
+        return len(self.headers)
+
+
+@dataclass
+class InputStep:
+    """実行対象 1 フロー分の処理。"""
+
+    order: int
+    tokens: list[str]
+    flow_control: FlowControl | None = None
+
+
+@dataclass
+class ExecutionContext:
+    """入力実行コンテキスト。"""
+
+    image_templates: dict[str, ImageTemplate]
+    image_timeout_ms: int = 3000
+    image_default_confidence: float = 0.9
+    excel: ExcelData | None = None
+    current_row_index: int = 0
+    current_sheet_name: str = ""
+    clear_clipboard_per_flow: bool = False
+    image_match_full_desktop: bool = False
+    last_image_template_id: str | None = None
+    on_empty_data: str = "skip"
+    pause_on_focus_loss: bool = False
+    hardware_key_step_delay_ms: int = 50
+    clipboard_sync_timeout_ms: int = 400
+
+
+@dataclass
+class WindowTarget:
+    """特定された対象ウィンドウ。"""
+
+    hwnd: int
+    title: str
+    class_name: str = ""
+    width: int = 0
+    height: int = 0
+    left: int = 0
+    top: int = 0
+    is_child: bool = False
+
+    @property
+    def rect(self) -> tuple[int, int, int, int]:
+        """(left, top, right, bottom)。"""
+        return (
+            self.left,
+            self.top,
+            self.left + self.width,
+            self.top + self.height,
+        )
+
+    @property
+    def summary(self) -> str:
+        """一覧表示用。"""
+        kind = "子" if self.is_child else "親"
+        size = f"{self.width}x{self.height}" if self.width and self.height else "-"
+        cls = self.class_name or "-"
+        return f"[{kind}] {self.title}  ({cls}, {size})"

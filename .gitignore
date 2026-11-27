@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+
+# Tests / tools
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Editor / agent
+.cursor/
+
+# PyInstaller
+build/
+
+# Runtime / diagnostics (keep dist/*.exe and sidecar docs)
+logs/
+*.log
+dist/*.log
+dist/config.json
+dist/config.json.bak
+dist/config.json.broken
+dist/config.json.tmp
+
+# Local machine
+Thumbs.db
+Desktop.ini
+.DS_Store
