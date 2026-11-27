@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 
 from PIL import Image
 
-from src.infra.image_match.pillow_engine import MatchResult
+from src.infra.image_match.result import MatchResult
 from src.infra.image_match.runner import ImageMatchBusy, run_locate
 
 
@@ -64,7 +64,7 @@ class TestLocateReleasesImages(unittest.TestCase):
     def test_failed_search_closes_bitmaps(self) -> None:
         from src.domain.image_template import ImageTemplate
         from src.infra.image_click import locate_image_token
-        from src.infra.image_match.pillow_engine import ImageMatchError
+        from src.infra.image_match.result import ImageMatchError
 
         grab = MagicMock()
         cropped = MagicMock()
@@ -103,7 +103,6 @@ class TestLocateReleasesImages(unittest.TestCase):
                 locate_image_token(
                     "image:1",
                     templates=templates,
-                    engine_name="opencv",
                     window_rect=(0, 0, 2, 2),
                     default_timeout_ms=1000,
                 )
@@ -114,7 +113,7 @@ class TestLocateReleasesImages(unittest.TestCase):
     def test_offscreen_region_does_not_search_or_click(self) -> None:
         from src.domain.image_template import ImageTemplate
         from src.infra.image_click import locate_image_token
-        from src.infra.image_match.pillow_engine import ImageMatchError
+        from src.infra.image_match.result import ImageMatchError
 
         grab = MagicMock()
         template = MagicMock()
@@ -147,7 +146,6 @@ class TestLocateReleasesImages(unittest.TestCase):
                 locate_image_token(
                     "image:1",
                     templates=templates,
-                    engine_name="opencv",
                     window_rect=(0, 0, 2, 2),
                     default_timeout_ms=1000,
                 )
@@ -160,7 +158,7 @@ class TestLocateReleasesImages(unittest.TestCase):
     def test_locate_timeout_is_not_retried(self) -> None:
         from src.domain.image_template import ImageTemplate
         from src.infra.image_click import locate_image_token
-        from src.infra.image_match.pillow_engine import ImageMatchTimeout
+        from src.infra.image_match.result import ImageMatchTimeout
 
         grab = MagicMock()
         cropped = MagicMock()
@@ -199,7 +197,6 @@ class TestLocateReleasesImages(unittest.TestCase):
                 locate_image_token(
                     "image:1",
                     templates=templates,
-                    engine_name="opencv",
                     window_rect=(0, 0, 2, 2),
                     default_timeout_ms=1000,
                 )
@@ -214,7 +211,7 @@ class TestRunLocateTimeout(unittest.TestCase):
     """制限時間を超えた一致は再検索しない種別になる。"""
 
     def test_timeout_is_image_match_timeout(self) -> None:
-        from src.infra.image_match.pillow_engine import ImageMatchTimeout
+        from src.infra.image_match.result import ImageMatchTimeout
         from src.infra.image_match.runner import _LOCATE_LOCK
 
         release = threading.Event()

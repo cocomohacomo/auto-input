@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 from PIL import Image
 
-from src.infra.image_match.pillow_engine import (
+from src.infra.image_match.result import (
     ImageMatchError,
     ImageMatchTimeout,
     MatchResult,

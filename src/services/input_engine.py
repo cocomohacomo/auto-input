@@ -60,9 +60,8 @@ from src.infra.image_click import (
     press_image_token,
     wait_image_token,
 )
-from src.infra.image_match.factory import ENGINE_NAME
 from src.infra.image_match.win32_capture import virtual_screen_rect
-from src.infra.image_match.opencv_engine import ImageMatchError
+from src.infra.image_match.result import ImageMatchError
 from src.infra.win_clipboard import ClipboardError
 from src.infra.win_keyboard import FailSafeError, KeyboardError
 from src.infra.win_window import WindowError
@@ -606,7 +605,6 @@ class InputEngine:
             template_id = wait_image_token(
                 token,
                 templates=templates,
-                engine_name=ENGINE_NAME,
                 window_rect=match_rect,
                 default_timeout_ms=context.image_timeout_ms,
                 abort_check=self._abort_check,
@@ -617,7 +615,6 @@ class InputEngine:
             template_id = press_image_token(
                 token,
                 templates=templates,
-                engine_name=ENGINE_NAME,
                 window_rect=match_rect,
                 default_timeout_ms=context.image_timeout_ms,
                 abort_check=self._abort_check,

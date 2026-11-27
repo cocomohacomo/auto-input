@@ -374,7 +374,7 @@ Excel または CSV / TSV の表を見ながら、Windows 上の別のアプリ�
 ================================================================================
 
   「画像登録」でテンプレートを管理します。最大 200 件です。
-  検索は OpenCV です。エンジン名は画面に出しません。
+  検索は正規化相互相関（numpy）です。エンジン名は画面に出しません。
 
   新規は、ID の自動採番、画面の範囲選択、ラベルと説明、登録の順です。
   選択範囲は、画面の拡大率に合わせて切り出します。
@@ -476,7 +476,6 @@ Excel または CSV / TSV の表を見ながら、Windows 上の別のアプリ�
     image_match_full_desktop   true / false。初期値 false
     data_view_mode             table または sheet。初期値 table
     flow_column_widths         左ペインの列幅。空なら起動時に配分する
-    image_match_engine         opencv（固定）
     image_default_confidence   画像の規定一致度
     image_templates            画像テンプレート
     flows                      フロー（label / command / flow_control）
@@ -503,7 +502,6 @@ Excel または CSV / TSV の表を見ながら、Windows 上の別のアプリ�
       "image_match_full_desktop": false,
       "data_view_mode": "table",
       "flow_column_widths": {},
-      "image_match_engine": "opencv",
       "image_default_confidence": 0.9,
       "image_templates": [],
       "flows": [

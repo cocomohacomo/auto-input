@@ -407,7 +407,7 @@ Presentation（`gui`）→ Application（`app_controller`）→ Domain / Service
 | 閉じる | 変更を保存してウィンドウを閉じる |
 | プレビュー | 一覧選択時にテンプレート画像を表示。Treeview 上端と「プレビュー」ラベルを同高に配置 |
 
-- マッチエンジン（OpenCV）は **UI に表示しない**（§7.4）
+- マッチエンジンは **UI に表示しない**（§7.4）
 - 新規登録・編集・設定・フロー制御など **メイン以外のモーダルサブウィンドウ** は起動時 **画面中央** に表示（§4.6）
 
 ### 4.6 サブウィンドウ配置
@@ -488,7 +488,6 @@ Presentation（`gui`）→ Application（`app_controller`）→ Domain / Service
   "image_match_full_desktop": false,
   "data_view_mode": "table",
   "flow_column_widths": {},
-  "image_match_engine": "opencv",
   "image_default_confidence": 0.9,
   "image_templates": [],
   "flows": [
@@ -751,11 +750,11 @@ v1 の `wait_ms`（フロー別待機列）および「遷移後に必ず待機�
 
 | 項目 | 仕様 |
 | --- | --- |
-| エンジン | **OpenCV のみ**（`opencv-python-headless` + `numpy`） |
-| 設定 | `config.json` の `image_match_engine` は常に `"opencv"`。**UI ではエンジン名を表示しない** |
+| エンジン | **numpy による正規化相互相関**（`src/infra/image_match/ncc_engine.py`）。式は OpenCV の `TM_CCOEFF_NORMED` と同じで、FFT で計算する。グレースケール化・拡大縮小は Pillow。OpenCV は同梱しない（exe 軽量化、docs/CODE_REVIEW.md R-01） |
+| 設定 | エンジンの選択は無い。v2.6 以前の `config.json` にある `image_match_engine` は読込時に無視し、保存時には書かない |
 | 管理 UI | §4.5「画像登録」。最大 `MAX_IMAGE_TEMPLATES`（200）件 |
 | キャプチャ | 選択オーバーレイの見た目位置をスクリーンショット画素へ写像して切り出す。DPI / ウィンドウ倍率で Tk 座標と画素がずれても、選択範囲と保存画像が一致する |
-| 検出 | テンプレートを **縮小・拡大**（約 50%〜200%）して探索し、登録時と実行時のスケール差を吸収する。クリック座標は user32 空間へ戻す。同じテンプレートの拡大縮小結果は待ちのあいだ再利用する。先行するマッチが終わるまで、次のマッチは始めない |
+| 検出 | テンプレートを **縮小・拡大**（約 50%〜200%）して探索し、登録時と実行時のスケール差を吸収する。クリック座標は user32 空間へ戻す。同じテンプレートの拡大縮小結果は待ちのあいだ再利用する。まず 100% だけを調べ、一致度 0.98 以上ならそこで決める。見つからなければ残りの倍率を並列（最大 3）に調べ、倍率の並び順で最高点を採る（逐次と同じ結果）。単色のテンプレートは位置を決められないため「曖昧」で失敗する。先行するマッチが終わるまで、次のマッチは始めない |
 | クリック | 仮想画面上の絶対座標への移動とボタン操作を、同じ SendInput で送る |
 | 書き方 | `[Image:ID,ラベル,一致度,タイムアウト(ms),クリック,offset,x,y,skip]`（ID 以外は省略可）。一致度は 0 より大きく 1 以下、タイムアウトは 0 以上の整数、クリックは `left` / `right` / `double`（1 つだけ）、位置ずらしは `offset,x,y`。読めない語・範囲外・数値が 3 つ以上はエラー（推測で読み替えない）。旧形式は `[Image:ID,right,10,5]` と `[Image:ID,0.9,3000,10,5]` だけ互換（正規化で offset を明示）。指定と紛らわしいラベルは `"right"` のように引用符で囲む |
 | 不一致スキップ | `[Image:ID,skip]` / `[WaitImage:ID,skip]`。見つからないときはエラーにせず当該トークンを飛ばして続行。ステータスに「画像が見つかりません（スキップ）」 |
@@ -1008,7 +1007,7 @@ v1 の `wait_ms`（フロー別待機列）および「遷移後に必ず待機�
 | --- | --- |
 | OS | Windows 10 以降 |
 | Python | 3.10+ |
-| 実行時依存 | **openpyxl**（xlsx）、**xlrd**（xls）、**opencv-python-headless**、**numpy**、**Pillow**（画像テンプレ）、**tksheet**（シートビュー）。csv は標準ライブラリ |
+| 実行時依存 | **openpyxl**（xlsx）、**xlrd**（xls）、**numpy**、**Pillow**（画像テンプレ）、**tksheet**（シートビュー）。csv は標準ライブラリ |
 | 配布 | PyInstaller onefile。`python build_exe.py --clean-env`（推奨。`requirements-build.txt` だけを入れた `.venv-build` でビルド）または `python build_exe.py` が `Auto-Input.spec` で exe を生成し、`readme.txt` / `SPEC.md` / `user_guide_commands.txt` を `dist/` へコピーする。`config.json` は上書きしない |
 | 応答性 | 実行はワーカースレッド。UI 更新は `root.after` |
 | エラー表示 | messagebox。文言は `messages.py`。実行中は出さず、実行が終わってから表示する。終了通知（§9.3）も同様 |
@@ -1035,7 +1034,7 @@ v1 の `wait_ms`（フロー別待機列）および「遷移後に必ず待機�
 - `data_panel.py`: テーブル行の右クリック追加/前/後挿入（`[Table:N]`）、実行中メニュー無効
 - `win_clipboard.py`: フロー終了時の初期化
 - `win32_capture.py`: DPI スケール写像（user32 ↔ スクリーンショット画素）、オーバーレイ選択との整合
-- OpenCV 画像マッチ: 縮小・拡大（約 50%〜200%）での検出
+- 画像マッチ: 縮小・拡大（約 50%〜200%）での検出
 
 ### 11.2 結合
 

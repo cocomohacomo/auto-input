@@ -74,7 +74,6 @@ infra/        Win32・永続化（setting_store, win_*）
 - `max_skip_count` … `[Skip]` / `skip_to` の成功回数上限（既定 10。`null` は上限なし）
 - `always_on_top` … メインウィンドウ最前面固定
 - `image_match_full_desktop` … 画像マッチを仮想スクリーン全体で行う
-- `image_match_engine` … 常に `opencv`
 - `data_folder` … ファイル選択ダイアログの初期フォルダ
 - `data_file` … データファイルのフルパス。起動時に自動読込（クリアで空）
 - `flow_column_widths` … 左ペイン列幅（px）。空なら起動時に既存比率で配分
@@ -134,7 +133,7 @@ input_router.execute_token
 - 列／セル貼り付けの `hotkey_ctrl_v` は `send_chord` 経由
 - 一括 SendInput（`_send_keyboard_events`）は削除済み
 - `shell_fallback`（Shift+Win+S → `ms-screenclip:`）は任意の第二段として残置
-- ランタイムの画像マッチは OpenCV のみ。`pillow_engine` は型（`MatchResult` 等）とテスト用実装
+- 画像マッチは `image_match/ncc_engine.py`（numpy による正規化相互相関）のみ。結果の型と例外は `image_match/result.py`
 
 ### 設定パラメータ（将来）
 

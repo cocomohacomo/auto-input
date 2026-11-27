@@ -8,7 +8,6 @@ from unittest.mock import patch
 
 from src.domain.flow_control import FlowControl, flow_control_to_dict
 from src.infra import setting_store
-from src.infra.image_match.factory import ENGINE_NAME
 from src.paths import APP_VERSION
 
 
@@ -41,7 +40,7 @@ class TestSettingStoreV3(unittest.TestCase):
             self.assertEqual(loaded.commands, ["[Tab],[Tab]", "[Tab],[100]"])
             self.assertEqual(loaded.flow_labels, ["a", "b"])
             self.assertEqual(loaded.recent_nav_tokens, ["[Tab]"])
-            self.assertEqual(loaded.image_match_engine, ENGINE_NAME)
+            self.assertNotIn("image_match_engine", json.loads(path.read_text(encoding="utf-8")))
             data = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(data["version"], 3)
             self.assertEqual(setting_store.CONFIG_VERSION, 3)

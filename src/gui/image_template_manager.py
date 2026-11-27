@@ -17,7 +17,6 @@ from src.domain.image_template import (
 from src.gui.image_capture_overlay import ImageCaptureOverlay
 from src.gui.window_utils import center_toplevel
 from src.infra.image_codec import decode_png, encode_png
-from src.infra.image_match.factory import ENGINE_NAME
 
 
 class ImageTemplateFormDialog(tk.Toplevel):
@@ -223,7 +222,7 @@ class ImageTemplateManager(tk.Toplevel):
         parent: tk.Misc,
         *,
         templates: list[ImageTemplate],
-        on_change: Callable[[list[ImageTemplate], str, float], None],
+        on_change: Callable[[list[ImageTemplate], float], None],
         on_closed: Callable[[], None] | None = None,
         image_default_confidence: float = DEFAULT_CONFIDENCE,
     ) -> None:
@@ -359,7 +358,7 @@ class ImageTemplateManager(tk.Toplevel):
             confidence = self._parse_confidence()
         except ValueError:
             return
-        self._on_change(list(self._templates), ENGINE_NAME, confidence)
+        self._on_change(list(self._templates), confidence)
 
     def _refresh_list(self) -> None:
         self.tree.delete(*self.tree.get_children())
@@ -503,7 +502,7 @@ class ImageTemplateManager(tk.Toplevel):
         except ValueError:
             confidence = DEFAULT_CONFIDENCE
         confidence = max(0.1, min(1.0, confidence))
-        self._on_change(list(self._templates), ENGINE_NAME, confidence)
+        self._on_change(list(self._templates), confidence)
         if ImageTemplateManager._instance is self:
             ImageTemplateManager._instance = None
         if self._on_closed:

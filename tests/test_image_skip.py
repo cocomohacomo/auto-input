@@ -11,7 +11,7 @@ from src.domain.nav_parse import (
     normalize_nav_line,
     parse_nav_line,
 )
-from src.infra.image_match.pillow_engine import ImageMatchError
+from src.infra.image_match.result import ImageMatchError
 from src.messages import IMAGE_MISS_SKIPPED
 
 
@@ -72,7 +72,6 @@ class TestImageSkipExecution(unittest.TestCase):
         result = press_image_token(
             "image:1:skip",
             templates={},
-            engine_name="opencv",
             window_rect=(0, 0, 100, 100),
         )
         self.assertIsNone(result)
@@ -92,7 +91,6 @@ class TestImageSkipExecution(unittest.TestCase):
             press_image_token(
                 "image:1",
                 templates={},
-                engine_name="opencv",
                 window_rect=(0, 0, 100, 100),
             )
         click_at.assert_not_called()

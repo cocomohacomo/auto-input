@@ -5,7 +5,7 @@ from contextlib import nullcontext
 from unittest.mock import MagicMock, patch
 
 from src.domain.image_template import ImageTemplate
-from src.infra.image_match.pillow_engine import MatchResult
+from src.infra.image_match.result import MatchResult
 from src.infra.image_match.win32_capture import ScreenScale
 
 
@@ -48,7 +48,6 @@ class TestImageClickCoordinates(unittest.TestCase):
             template_id = press_image_token(
                 "image:1",
                 templates=self._template(),
-                engine_name="opencv",
                 window_rect=(0, 0, 10, 10),
                 target_hwnd=42,
             )
@@ -88,7 +87,6 @@ class TestImageClickCoordinates(unittest.TestCase):
             press_image_token(
                 "image:1:right",
                 templates=self._template(),
-                engine_name="opencv",
                 window_rect=(0, 0, 10, 10),
                 target_hwnd=42,
                 full_desktop=True,

@@ -15,7 +15,6 @@ a = Analysis(
         'PIL',
         'PIL.Image',
         'PIL.ImageGrab',
-        'cv2',
         'numpy',
         'pyvda',
         'pyvda.pyvda',
@@ -33,6 +32,8 @@ a = Analysis(
     # （72.8 MB の exe に lxml・pythonnet・OpenSSL・yaml などが入っていた。docs/CODE_REVIEW.md R-02）。
     # pyvda は配布情報で pywin32 を要求するが、コードでは comtypes しか使わない。
     excludes=[
+        # 画像マッチは numpy で行う（R-01）。
+        'cv2',
         'pandas',
         'matplotlib',
         'pyautogui',

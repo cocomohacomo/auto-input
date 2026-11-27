@@ -44,7 +44,9 @@ class TestE2ESmoke(unittest.TestCase):
         self.assertTrue(lock.is_file())
         text = lock.read_text(encoding="utf-8")
         self.assertIn("openpyxl==", text)
-        self.assertIn("opencv-python-headless==", text)
+        self.assertIn("numpy==", text)
+        # 画像マッチは numpy で行う（R-01）。OpenCV は配布物に入れない。
+        self.assertNotIn("opencv", text)
 
 
 if __name__ == "__main__":

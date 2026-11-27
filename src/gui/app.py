@@ -569,7 +569,7 @@ class AutoInputApp:
         if ImageTemplateManager.focus_existing():
             return
 
-        def on_change(templates, _engine_name, common_confidence) -> None:
+        def on_change(templates, common_confidence) -> None:
             self.controller.set_image_templates(templates)
             self.controller.set_image_default_confidence(common_confidence)
 

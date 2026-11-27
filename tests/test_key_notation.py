@@ -141,7 +141,6 @@ class TestClickGuard(unittest.TestCase):
                 press_image_token(
                     "image:1:skip",
                     templates={},
-                    engine_name="opencv",
                     window_rect=(0, 0, 100, 100),
                 )
         click_at.assert_not_called()
@@ -163,7 +162,6 @@ class TestClickGuard(unittest.TestCase):
                 press_image_token(
                     "image:1",
                     templates={},
-                    engine_name="opencv",
                     window_rect=(0, 0, 100, 100),
                 ),
                 "1",

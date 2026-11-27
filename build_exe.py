@@ -29,6 +29,8 @@ BUILD_REQUIREMENTS = ROOT / "requirements-build.txt"
 
 # 入っていると exe が大きくなる、アプリが使わないパッケージ（spec の excludes と同じ考え方）。
 UNWANTED_PACKAGES = (
+    "opencv-python-headless",
+    "opencv-python",
     "lxml",
     "pythonnet",
     "beautifulsoup4",

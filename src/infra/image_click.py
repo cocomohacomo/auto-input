@@ -15,7 +15,7 @@ from src.infra import win_keyboard
 from src.infra.debug_log import debug_log
 from src.infra.dpi_context import physical_screen
 from src.infra.image_codec import decode_png
-from src.infra.image_match.pillow_engine import (
+from src.infra.image_match.result import (
     ImageMatchError,
     ImageMatchTimeout,
 )
@@ -26,7 +26,7 @@ from src.infra.image_match.win32_capture import (
     match_click_screen_xy,
     virtual_screen_rect,
 )
-from src.infra.image_match.factory import get_image_match_engine, resolve_engine_name
+from src.infra.image_match.ncc_engine import get_image_match_engine
 from src.infra.image_match.runner import (
     LOCATE_TIMEOUT_SEC,
     ImageMatchBusy,
@@ -136,7 +136,6 @@ def locate_image_token(
     token: str,
     *,
     templates: dict[str, ImageTemplate],
-    engine_name: str,
     window_rect: tuple[int, int, int, int],
     default_timeout_ms: int = 3000,
     abort_check: Callable[[], None] | None = None,
@@ -148,7 +147,6 @@ def locate_image_token(
         return _locate_image_token(
             token,
             templates=templates,
-            engine_name=engine_name,
             window_rect=window_rect,
             default_timeout_ms=default_timeout_ms,
             abort_check=abort_check,
@@ -161,7 +159,6 @@ def _locate_image_token(
     token: str,
     *,
     templates: dict[str, ImageTemplate],
-    engine_name: str,
     window_rect: tuple[int, int, int, int],
     default_timeout_ms: int,
     abort_check: Callable[[], None] | None,
@@ -176,7 +173,7 @@ def _locate_image_token(
             default_timeout_ms=default_timeout_ms,
         )
     )
-    engine = get_image_match_engine(resolve_engine_name(engine_name))
+    engine = get_image_match_engine()
     deadline = time.monotonic() + timeout_ms / 1000.0
     last_error: Exception | None = None
     screen: Image.Image | None = None
@@ -269,7 +266,6 @@ def wait_image_token(
     token: str,
     *,
     templates: dict[str, ImageTemplate],
-    engine_name: str,
     window_rect: tuple[int, int, int, int],
     default_timeout_ms: int = 3000,
     abort_check: Callable[[], None] | None = None,
@@ -281,7 +277,6 @@ def wait_image_token(
         _, _, template_id = locate_image_token(
             token,
             templates=templates,
-            engine_name=engine_name,
             window_rect=window_rect,
             default_timeout_ms=default_timeout_ms,
             abort_check=abort_check,
@@ -299,7 +294,6 @@ def press_image_token(
     token: str,
     *,
     templates: dict[str, ImageTemplate],
-    engine_name: str,
     window_rect: tuple[int, int, int, int],
     default_timeout_ms: int = 3000,
     abort_check: Callable[[], None] | None = None,
@@ -321,7 +315,6 @@ def press_image_token(
             click_x, click_y, template_id = _locate_image_token(
                 token,
                 templates=templates,
-                engine_name=engine_name,
                 window_rect=window_rect,
                 default_timeout_ms=default_timeout_ms,
                 abort_check=abort_check,

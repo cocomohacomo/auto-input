@@ -45,7 +45,6 @@ from src.infra.hardware_keyboard import (
     DEFAULT_STEP_DELAY_MS,
     normalize_step_delay_ms,
 )
-from src.infra.image_match.factory import ENGINE_NAME, default_engine_name
 from src.infra.app_log import DEFAULT_LOG_LEVEL, normalize_log_level
 
 # JSON スキーマ番号。アプリ版（APP_VERSION）とは独立して進める。
@@ -97,7 +96,6 @@ class SettingFile:
     flow_controls: list[FlowControl] = field(default_factory=list)
     migration_fields: list[str] = field(default_factory=list)
     image_templates: list[ImageTemplate] = field(default_factory=list)
-    image_match_engine: str = field(default_factory=default_engine_name)
     image_default_confidence: float = DEFAULT_CONFIDENCE
     recent_nav_tokens: list[str] = field(default_factory=list)
     flow_column_widths: dict[str, int] = field(default_factory=dict)
@@ -357,7 +355,6 @@ def _settings_from_data(data: dict) -> SettingFile:
             default=False,
         ),
         data_view_mode=_parse_data_view_mode(data.get("data_view_mode")),
-        image_match_engine=ENGINE_NAME,
         image_default_confidence=_parse_confidence(
             data.get("image_default_confidence", DEFAULT_CONFIDENCE),
         ),
@@ -456,7 +453,6 @@ def _settings_payload(settings: SettingFile) -> dict:
         "image_match_full_desktop": settings.image_match_full_desktop,
         "data_view_mode": settings.data_view_mode,
         "flow_column_widths": dict(settings.flow_column_widths),
-        "image_match_engine": ENGINE_NAME,
         "image_default_confidence": max(
             0.1,
             min(1.0, float(settings.image_default_confidence)),
@@ -751,7 +747,6 @@ def save_settings(
         flow_controls=controls[:count],
         migration_fields=pending[:count],
         image_templates=list(templates),
-        image_match_engine=ENGINE_NAME,
         image_default_confidence=default_confidence,
         recent_nav_tokens=recent[:_MAX_RECENT],
         flow_column_widths=column_widths,

@@ -22,7 +22,7 @@ from src.domain.flow_control import (
     FlowControl,
 )
 from src.domain.models import ExcelData, ExecutionContext, InputStep, WindowTarget
-from src.infra.image_match.pillow_engine import MatchResult
+from src.infra.image_match.result import MatchResult
 from src.infra.image_match.runner import run_locate
 from src.infra.ui_invoke import invoke_sync
 from src.services.data_reader import read_csv, read_data
@@ -278,7 +278,7 @@ class TestImageMatchAbortOnTimeout(unittest.TestCase):
     """タイムアウト時に abort が渡りロックが解放される。"""
 
     def test_timeout_signals_abort_check(self) -> None:
-        from src.infra.image_match.pillow_engine import ImageMatchTimeout
+        from src.infra.image_match.result import ImageMatchTimeout
         from src.infra.image_match.runner import _LOCATE_LOCK
 
         saw_abort = threading.Event()

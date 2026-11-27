@@ -112,6 +112,7 @@ UPX 圧縮（`upx=True`）でさらに 3〜4 割小さくできるが、ウイ�
 | 1 | ✅ | R-10 / R-11 / R-12 を修正。画面テストを Xvfb＋tkinter で動かせるようにした（R-38 の前倒し） |
 | 2 | ✅ | R-20〜R-23 を削除（src 約 940 行、専用テスト 3 ファイル）。R-24 のうちテストが使う小さな API は残した。SPEC の「setting.txt を移行」は実装が無かったため記述を直した。テストの後に画面スレッドで GC する設定を追加（Tk 部品が別スレッドで回収されて Tcl が強制終了する問題、R-40） |
 | 3 | ✅ | spec の `excludes` に不要パッケージ（lxml・pythonnet・bs4・yaml・setuptools・cffi・psutil・pywin32 など）を列挙。pyvda は comtypes だけを使うため pywin32 は外した。`requirements-build.txt` と `build_exe.py --clean-env`（専用仮想環境）を追加。Linux でのビルドで、アーカイブにそれらが入らないことを確認（Windows の exe サイズは要実測） |
+| 4 | ✅ | 画像マッチを numpy 版（`ncc_engine.py`、FFT による `TM_CCOEFF_NORMED`）へ置き換え、OpenCV・Pillow 版・エンジン切り替え（`factory`・`engine_name` 引数・`image_match_engine` 設定）を削除（R-01 / R-21 / R-37）。乱数画像 40 件で OpenCV との差は最大 1.3e-5、位置は全一致。倍率違いの合成画面 150 件でも位置・倍率が全一致。単色テンプレートは OpenCV でも結果が揺れるため、こちらは常に「曖昧」で失敗させる。速度は Full HD・16 倍率すべて不一致で 0.62 秒（OpenCV 0.5〜0.8 秒）、100% で一致なら 0.15 秒。Linux onefile は 101 MB → **37.8 MB** |
 
 ## 5. 進め方（提案）
 
