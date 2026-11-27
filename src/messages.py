@@ -106,8 +106,18 @@ NESTED_SHEET_UNSUPPORTED = (
 )
 NO_FOREGROUND_TARGET = "対象ウィンドウを前面にしてください。"
 TARGET_NOT_FOUND = "対象ウィンドウが見つかりません。"
-TARGET_CLOSED = "入力先ウィンドウが閉じられました"
-TARGET_FOCUS_LOST = "入力先ウィンドウが前面ではなくなりました"
+TARGET_IS_SELF = (
+    "前面が Auto-Input のウィンドウになったため停止しました。"
+    "入力先のアプリを前面にしてから実行してください。"
+)
+USER_INPUT_STOPPED = "キーボードまたはマウスの操作を検知したため停止しました。"
+NO_FOREGROUND_WINDOW = "前面のウィンドウが見つからないため停止しました。"
+
+
+def target_switched_message(title: str) -> str:
+    """入力先（前面ウィンドウ）が切り替わったときの通知。"""
+    shown = title.strip() or "（タイトルなし）"
+    return f"入力先: {shown}"
 CLIPBOARD_UNCHANGED = "クリップボードが変わりませんでした"
 MODIFIER_RELEASE_FAILED = "修飾キーの解放に失敗した可能性があります"
 NO_EXECUTION_TARGET = "実行対象がありません。"

@@ -113,6 +113,8 @@ class TestInputEngineWinArrow(unittest.TestCase):
         token = parse_nav_line("[(Win)+Up]")[0]
         steps = [InputStep(order=1, tokens=[token])]
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 42
         engine.start(
             steps,
             WindowTarget(42, "Target"),

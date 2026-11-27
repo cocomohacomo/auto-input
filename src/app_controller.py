@@ -164,6 +164,7 @@ class AppController:
         self.state.excel_path = settings.data_file
         self.state.trigger_command = settings.trigger_command or DEFAULT_HOTKEY
         self.state.command_interval_ms = settings.command_interval_ms
+        self.state.flow_interval_ms = settings.flow_interval_ms
         self.state.max_skip_count = settings.max_skip_count
         self.state.clear_clipboard_per_flow = settings.clear_clipboard_per_flow
         self.state.always_on_top = settings.always_on_top
@@ -175,7 +176,7 @@ class AppController:
         self.state.scenario_name = settings.scenario_name
         self.state.log_level = settings.log_level
         self.state.on_empty_data = settings.on_empty_data
-        self.state.pause_on_focus_loss = settings.pause_on_focus_loss
+        self.state.stop_on_user_input = settings.stop_on_user_input
         self.state.notify_on_finish = settings.notify_on_finish
         self.state.hardware_key_step_delay_ms = (
             settings.hardware_key_step_delay_ms
@@ -303,11 +304,12 @@ class AppController:
                 scenario_name=self.state.scenario_name,
                 log_level=self.state.log_level,
                 on_empty_data=self.state.on_empty_data,
-                pause_on_focus_loss=self.state.pause_on_focus_loss,
+                stop_on_user_input=self.state.stop_on_user_input,
                 notify_on_finish=self.state.notify_on_finish,
                 hardware_key_step_delay_ms=(
                     self.state.hardware_key_step_delay_ms
                 ),
+                flow_interval_ms=self.state.flow_interval_ms,
             )
             return None
         except OSError as exc:
@@ -456,9 +458,10 @@ class AppController:
         log_level: str | None = None,
         *,
         on_empty_data: str | None = None,
-        pause_on_focus_loss: bool | None = None,
+        stop_on_user_input: bool | None = None,
         notify_on_finish: bool | None = None,
         hardware_key_step_delay_ms: int | None = None,
+        flow_interval_ms: int | None = None,
     ) -> str | None:
         """設定ダイアログからの適用。シナリオ名が不正ならメッセージ。"""
         from src.domain.empty_data_policy import normalize_on_empty_data
@@ -487,10 +490,12 @@ class AppController:
         self.state.log_level = normalize_log_level(chosen)
         if on_empty_data is not None:
             self.state.on_empty_data = normalize_on_empty_data(on_empty_data)
-        if pause_on_focus_loss is not None:
-            self.state.pause_on_focus_loss = bool(pause_on_focus_loss)
+        if stop_on_user_input is not None:
+            self.state.stop_on_user_input = bool(stop_on_user_input)
         if notify_on_finish is not None:
             self.state.notify_on_finish = bool(notify_on_finish)
+        if flow_interval_ms is not None:
+            self.state.flow_interval_ms = max(0, int(flow_interval_ms))
         if hardware_key_step_delay_ms is not None:
             self.state.hardware_key_step_delay_ms = normalize_step_delay_ms(
                 hardware_key_step_delay_ms,
@@ -939,10 +944,12 @@ class AppController:
             clear_clipboard_per_flow=self.state.clear_clipboard_per_flow,
             image_match_full_desktop=self.state.image_match_full_desktop,
             on_empty_data=self.state.on_empty_data,
-            pause_on_focus_loss=self.state.pause_on_focus_loss,
+            stop_on_user_input=self.state.stop_on_user_input,
             hardware_key_step_delay_ms=(
                 self.state.hardware_key_step_delay_ms
             ),
+            flow_interval_ms=self.state.flow_interval_ms,
+            self_hwnd=int(self._self_hwnd or 0),
         )
 
     def prev_row(self) -> None:

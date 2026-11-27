@@ -43,7 +43,8 @@ class AppState:
     scenario_name: str = "Scenario"
     log_level: str = DEFAULT_LOG_LEVEL
     on_empty_data: str = DEFAULT_ON_EMPTY_DATA
-    pause_on_focus_loss: bool = False
+    stop_on_user_input: bool = False
+    flow_interval_ms: int = 0
     notify_on_finish: bool = False
     hardware_key_step_delay_ms: int = DEFAULT_STEP_DELAY_MS
     is_inputting: bool = False

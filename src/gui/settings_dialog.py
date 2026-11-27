@@ -52,9 +52,10 @@ class SettingsForm:
     scenario_name: str
     log_level: str = DEFAULT_LOG_LEVEL
     on_empty_data: str = DEFAULT_ON_EMPTY_DATA
-    pause_on_focus_loss: bool = False
+    stop_on_user_input: bool = False
     notify_on_finish: bool = False
     hardware_key_step_delay_ms: int = DEFAULT_STEP_DELAY_MS
+    flow_interval_ms: int = 0
 
 
 class SettingsDialog(tk.Toplevel):
@@ -179,7 +180,7 @@ class SettingsDialog(tk.Toplevel):
     ) -> None:
         """間隔系を並べて比較しやすくする。"""
         box = self._section(parent, "タイミング")
-        self._label(box, "フロー間隔 (ms)", row=0)
+        self._label(box, "コマンド間隔 (ms)", row=0)
         self.interval_var = tk.StringVar(value=str(form.command_interval_ms))
         ttk.Entry(box, textvariable=self.interval_var, width=10).grid(
             row=0,
@@ -188,13 +189,15 @@ class SettingsDialog(tk.Toplevel):
             padx=(8, 0),
             pady=(4, 0),
         )
-        self._hint(box, "フロー同士・トークン間の待ち（既定 100）", row=1)
-
-        self._label(box, "キー打鍵間隔 (ms)", row=2)
-        self.key_delay_var = tk.StringVar(
-            value=str(form.hardware_key_step_delay_ms),
+        self._hint(
+            box,
+            "フロー内のコマンドとコマンドの間の待ち。[N] で個別に変更可（既定 100）",
+            row=1,
         )
-        ttk.Entry(box, textvariable=self.key_delay_var, width=10).grid(
+
+        self._label(box, "フロー間隔 (ms)", row=2)
+        self.flow_interval_var = tk.StringVar(value=str(form.flow_interval_ms))
+        ttk.Entry(box, textvariable=self.flow_interval_var, width=10).grid(
             row=2,
             column=1,
             sticky=tk.W,
@@ -203,8 +206,25 @@ class SettingsDialog(tk.Toplevel):
         )
         self._hint(
             box,
-            "1キーごとの送信間隔。遅いPCや取りこぼし時は増やします（既定 50）",
+            "フローが終わってから次のフローを始めるまでの待ち（既定 0）",
             row=3,
+        )
+
+        self._label(box, "キー打鍵間隔 (ms)", row=4)
+        self.key_delay_var = tk.StringVar(
+            value=str(form.hardware_key_step_delay_ms),
+        )
+        ttk.Entry(box, textvariable=self.key_delay_var, width=10).grid(
+            row=4,
+            column=1,
+            sticky=tk.W,
+            padx=(8, 0),
+            pady=(8, 0),
+        )
+        self._hint(
+            box,
+            "1キーごとの送信間隔。遅いPCや取りこぼし時は増やします（既定 50）",
+            row=5,
         )
 
     def _build_data_section(
@@ -297,17 +317,18 @@ class SettingsDialog(tk.Toplevel):
         """誤入力を減らすオプション。"""
         box = self._section(parent, "安全と画像")
 
-        self.pause_on_focus_loss_var = tk.BooleanVar(
-            value=form.pause_on_focus_loss,
+        self.stop_on_user_input_var = tk.BooleanVar(
+            value=form.stop_on_user_input,
         )
         ttk.Checkbutton(
             box,
-            text="入力先が前面でなくなったら停止する",
-            variable=self.pause_on_focus_loss_var,
+            text="実行中にキーボード・マウスを操作したら停止する",
+            variable=self.stop_on_user_input_var,
         ).grid(row=0, column=0, columnspan=2, sticky=tk.W)
         self._hint(
             box,
-            "別ウィンドウへ誤送信するのを防ぎます",
+            "人の操作で入力先が変わり、別のウィンドウへ誤送信するのを防ぎます"
+            "（シナリオによるウィンドウの切り替えでは止まりません）",
             row=1,
         )
 
@@ -504,6 +525,18 @@ class SettingsDialog(tk.Toplevel):
         except ValueError:
             messagebox.showwarning(
                 "タイミング",
+                "コマンド間隔は 0 以上の整数で入力してください。",
+                parent=self,
+            )
+            return False
+        try:
+            flow_interval = max(
+                0,
+                int(self.flow_interval_var.get().strip() or "0"),
+            )
+        except ValueError:
+            messagebox.showwarning(
+                "タイミング",
                 "フロー間隔は 0 以上の整数で入力してください。",
                 parent=self,
             )
@@ -547,9 +580,10 @@ class SettingsDialog(tk.Toplevel):
             name.strip(),
             normalize_log_level(self.log_level_var.get()),
             on_empty_data=empty_mode,
-            pause_on_focus_loss=bool(self.pause_on_focus_loss_var.get()),
+            stop_on_user_input=bool(self.stop_on_user_input_var.get()),
             notify_on_finish=bool(self.notify_on_finish_var.get()),
             hardware_key_step_delay_ms=key_delay,
+            flow_interval_ms=flow_interval,
         )
         if applied:
             messagebox.showwarning("シナリオ", applied, parent=self)
@@ -577,6 +611,7 @@ class SettingsDialog(tk.Toplevel):
         """読み込んだ設定を各欄へ反映する。"""
         self.trigger_var.set(form.trigger_command or DEFAULT_HOTKEY)
         self.interval_var.set(str(form.command_interval_ms))
+        self.flow_interval_var.set(str(form.flow_interval_ms))
         unlimited = form.max_skip_count is None
         shown_limit = (
             DEFAULT_MAX_SKIP_COUNT if unlimited else form.max_skip_count
@@ -588,7 +623,7 @@ class SettingsDialog(tk.Toplevel):
         self.image_match_full_desktop_var.set(form.image_match_full_desktop)
         empty_mode = normalize_on_empty_data(form.on_empty_data)
         self.on_empty_data_var.set(_EMPTY_DATA_LABELS[empty_mode])
-        self.pause_on_focus_loss_var.set(form.pause_on_focus_loss)
+        self.stop_on_user_input_var.set(form.stop_on_user_input)
         self.notify_on_finish_var.set(form.notify_on_finish)
         self.key_delay_var.set(str(form.hardware_key_step_delay_ms))
         self.scenario_name_var.set(form.scenario_name)

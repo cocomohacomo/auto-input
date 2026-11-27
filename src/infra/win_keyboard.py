@@ -205,6 +205,19 @@ def _check_failsafe() -> None:
         raise FailSafeError("FAILSAFE")
 
 
+VK_LBUTTON = 0x01
+VK_RBUTTON = 0x02
+VK_MBUTTON = 0x04
+
+
+def mouse_button_down() -> bool:
+    """マウスのボタンが押されているか（実行中の利用者操作の検知用）。"""
+    return any(
+        user32.GetAsyncKeyState(vk) & 0x8000
+        for vk in (VK_LBUTTON, VK_RBUTTON, VK_MBUTTON)
+    )
+
+
 def check_failsafe() -> None:
     """FAILSAFE 判定（公開 API）。"""
     _check_failsafe()

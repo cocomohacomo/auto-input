@@ -218,6 +218,8 @@ class TestCurrentSheetExecution(unittest.TestCase):
             clear_clipboard_per_flow=True,
         )
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(steps, WindowTarget(1, "Test"), 10, context)
         engine._thread.join(timeout=2)
         mock_clipboard.set_text.assert_called_once_with("帳票値")

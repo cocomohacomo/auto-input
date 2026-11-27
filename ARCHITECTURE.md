@@ -67,7 +67,8 @@ infra/        Win32・永続化（setting_store, win_*）
 - `flows[].label` … 任意ラベル
 - `data_view_mode` … `table` / `sheet`（旧 `row` は読込時 `table`）
 - `clear_clipboard_per_flow` … フロー終了時にクリップボードを空にする（既定 false）
-- `pause_on_focus_loss` … 対象ウィンドウが前面でなくなったら停止（既定 false）
+- `stop_on_user_input` … 実行中に人のキーボード・マウス操作を検知したら停止（既定 false。旧 `pause_on_focus_loss` も読む）
+- `flow_interval_ms` … フローとフローの間の待機（既定 0）。`command_interval_ms` はフロー内のコマンド間
 - `notify_on_finish` … シナリオ完了・中断・エラー後に messagebox（既定 false）
 - `max_skip_count` … `[Skip]` / `skip_to` の成功回数上限（既定 10。`null` は上限なし）
 - `always_on_top` … メインウィンドウ最前面固定

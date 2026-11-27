@@ -52,6 +52,8 @@ def run_engine(
         ),
     ):
         window.is_foreground.return_value = True
+        window.is_own_process_window.return_value = False
+        window.get_foreground_hwnd.return_value = 1
         window.window_exists.return_value = True
         engine._run(build_flow_steps(commands, controls), WindowTarget(1, "t"), 0, context)
     return complete, ended, notice

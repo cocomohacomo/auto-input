@@ -244,6 +244,8 @@ class TestNowExecution(unittest.TestCase):
             clear_clipboard_per_flow=True,
         )
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         engine.start(steps, WindowTarget(1, "Test"), 10, context)
         engine.join(timeout=5)
         self.assertFalse(engine.is_running)

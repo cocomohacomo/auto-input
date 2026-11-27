@@ -668,6 +668,27 @@ def is_valid_target(hwnd: int, *, self_hwnd: int) -> bool:
     return bool(user32.IsWindow(hwnd))
 
 
+def is_own_process_window(hwnd: int) -> bool:
+    """Auto-Input 自身のプロセスのウィンドウか（メイン・設定・パレット等すべて）。"""
+    import os
+
+    if not hwnd:
+        return False
+    pid = wintypes.DWORD(0)
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return int(pid.value) == os.getpid()
+
+
+def window_title(hwnd: int) -> str:
+    """ウィンドウのタイトル。取れなければ空文字。"""
+    if not hwnd:
+        return ""
+    try:
+        return _get_window_text(int(hwnd))
+    except Exception:
+        return ""
+
+
 def get_foreground_hwnd() -> int:
     """前面ウィンドウの HWND。"""
     return int(user32.GetForegroundWindow())

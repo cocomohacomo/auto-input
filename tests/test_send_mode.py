@@ -20,6 +20,12 @@ from src.infra import win_keyboard
 class TestSendModeSyntax(unittest.TestCase):
     """どの値コマンドにも同じ送信モードを付けられる。"""
 
+    def setUp(self) -> None:
+        # 他のテストが残した項目名・画像ラベルの表示設定に左右されないようにする。
+        from src.domain.nav_parse import set_nav_label_providers
+
+        set_nav_label_providers(data_name=lambda _i: None, image_label=lambda _i: None)
+
     def test_defaults(self) -> None:
         cases = {
             '["abc"]': "type",
@@ -123,6 +129,8 @@ class TestSendTextDispatch(unittest.TestCase):
         from src.services.input_engine import InputEngine
 
         mock_window.is_foreground.return_value = True
+        mock_window.is_own_process_window.return_value = False
+        mock_window.get_foreground_hwnd.return_value = 1
         done = MagicMock()
         engine = InputEngine(on_complete=done)
         context = ExecutionContext(

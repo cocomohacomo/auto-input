@@ -58,6 +58,8 @@ def run_scenario(
         ),
     ):
         window.is_foreground.return_value = True
+        window.is_own_process_window.return_value = False
+        window.get_foreground_hwnd.return_value = 1
         window.window_exists.return_value = True
         engine._run(steps, WindowTarget(1, "t"), 0, context, max_skip)
     return log, end.get("end"), context.current_row_index + 1

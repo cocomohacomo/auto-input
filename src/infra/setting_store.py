@@ -80,6 +80,8 @@ class SettingFile:
     data_file: str = ""
     trigger_command: str = DEFAULT_HOTKEY
     command_interval_ms: int = 100
+    # フローとフローの間の待機（ms）。v2.6 まではフロー間に待機が無かったので既定 0。
+    flow_interval_ms: int = 0
     max_skip_count: int | None = DEFAULT_MAX_SKIP_COUNT
     clear_clipboard_per_flow: bool = False
     always_on_top: bool = False
@@ -97,7 +99,7 @@ class SettingFile:
     scenario_name: str = DEFAULT_SCENARIO_NAME
     log_level: str = DEFAULT_LOG_LEVEL
     on_empty_data: str = DEFAULT_ON_EMPTY_DATA
-    pause_on_focus_loss: bool = False
+    stop_on_user_input: bool = False
     notify_on_finish: bool = False
     hardware_key_step_delay_ms: int = DEFAULT_STEP_DELAY_MS
 
@@ -326,6 +328,10 @@ def _settings_from_data(data: dict) -> SettingFile:
         ),
         trigger_command=str(data.get("trigger_command", DEFAULT_HOTKEY)),
         command_interval_ms=_parse_command_interval(data.get("command_interval_ms", 100)),
+        flow_interval_ms=_parse_command_interval(
+            data.get("flow_interval_ms", 0),
+            default=0,
+        ),
         max_skip_count=(
             normalize_max_skip_count(data["max_skip_count"])
             if "max_skip_count" in data
@@ -358,8 +364,10 @@ def _settings_from_data(data: dict) -> SettingFile:
         on_empty_data=normalize_on_empty_data(
             data.get("on_empty_data", DEFAULT_ON_EMPTY_DATA),
         ),
-        pause_on_focus_loss=_parse_bool(
-            data.get("pause_on_focus_loss"),
+        # 旧キー pause_on_focus_loss（前面でなくなったら停止）は、
+        # 誤送信を防ぐ同じ目的の「利用者の操作を検知したら停止」として読む。
+        stop_on_user_input=_parse_bool(
+            data.get("stop_on_user_input", data.get("pause_on_focus_loss")),
             default=False,
         ),
         notify_on_finish=_parse_bool(
@@ -429,6 +437,7 @@ def _settings_payload(settings: SettingFile) -> dict:
         "data_file": settings.data_file,
         "trigger_command": format_hotkey(parse_hotkey(settings.trigger_command)),
         "command_interval_ms": max(0, settings.command_interval_ms),
+        "flow_interval_ms": max(0, settings.flow_interval_ms),
         "max_skip_count": settings.max_skip_count,
         "clear_clipboard_per_flow": settings.clear_clipboard_per_flow,
         "always_on_top": settings.always_on_top,
@@ -448,7 +457,7 @@ def _settings_payload(settings: SettingFile) -> dict:
         "scenario_name": normalize_scenario_name(settings.scenario_name),
         "log_level": normalize_log_level(settings.log_level),
         "on_empty_data": normalize_on_empty_data(settings.on_empty_data),
-        "pause_on_focus_loss": bool(settings.pause_on_focus_loss),
+        "stop_on_user_input": bool(settings.stop_on_user_input),
         "notify_on_finish": bool(settings.notify_on_finish),
         "hardware_key_step_delay_ms": normalize_step_delay_ms(
             settings.hardware_key_step_delay_ms,
@@ -601,9 +610,10 @@ def save_settings(
     scenario_name: object = _UNSET,
     log_level: object = _UNSET,
     on_empty_data: object = _UNSET,
-    pause_on_focus_loss: bool | None = None,
+    stop_on_user_input: bool | None = None,
     notify_on_finish: bool | None = None,
     hardware_key_step_delay_ms: object = _UNSET,
+    flow_interval_ms: object = _UNSET,
 ) -> None:
     """config.json を UTF-8 で保存する。"""
     global _active
@@ -680,10 +690,10 @@ def save_settings(
         empty_policy = current.on_empty_data
     else:
         empty_policy = normalize_on_empty_data(on_empty_data)
-    focus_loss = (
-        current.pause_on_focus_loss
-        if pause_on_focus_loss is None
-        else bool(pause_on_focus_loss)
+    user_input_stop = (
+        current.stop_on_user_input
+        if stop_on_user_input is None
+        else bool(stop_on_user_input)
     )
     finish_notify = (
         current.notify_on_finish
@@ -694,6 +704,10 @@ def save_settings(
         key_delay = current.hardware_key_step_delay_ms
     else:
         key_delay = normalize_step_delay_ms(hardware_key_step_delay_ms)
+    if flow_interval_ms is _UNSET:
+        flow_gap = current.flow_interval_ms
+    else:
+        flow_gap = _parse_command_interval(flow_interval_ms, default=0)
     count = len(commands)
     while len(labels) < count:
         labels.append("")
@@ -707,6 +721,7 @@ def save_settings(
         data_file=data_path,
         trigger_command=format_hotkey(parse_hotkey(trigger_command)),
         command_interval_ms=max(0, command_interval_ms),
+        flow_interval_ms=flow_gap,
         max_skip_count=skip_limit,
         clear_clipboard_per_flow=clear_per_flow,
         always_on_top=on_top,
@@ -724,7 +739,7 @@ def save_settings(
         scenario_name=name,
         log_level=level,
         on_empty_data=empty_policy,
-        pause_on_focus_loss=focus_loss,
+        stop_on_user_input=user_input_stop,
         notify_on_finish=finish_notify,
         hardware_key_step_delay_ms=key_delay,
     )

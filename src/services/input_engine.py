@@ -77,8 +77,10 @@ from src.messages import (
     IMAGE_MISS_SKIPPED,
     INPUT_ABORTED,
     MODIFIER_RELEASE_FAILED,
-    TARGET_CLOSED,
-    TARGET_FOCUS_LOST,
+    NO_FOREGROUND_WINDOW,
+    TARGET_IS_SELF,
+    USER_INPUT_STOPPED,
+    target_switched_message,
     current_row_end_message,
     ended_by_flow_control_message,
     ended_by_stop_message,
@@ -108,6 +110,15 @@ def _exception_text(exc: BaseException) -> str:
     if detail:
         return detail
     return type(exc).__name__
+
+
+# 前面ウィンドウが一時的に無い（ウィンドウの切り替え途中など）ときに待つ上限。
+FOREGROUND_SETTLE_TIMEOUT_MS = 1000
+FOREGROUND_POLL_MS = 50
+
+
+class SafetyStop(Exception):
+    """誤入力を防ぐための停止（中断として扱う）。"""
 
 
 def _log_fault(
@@ -196,8 +207,10 @@ class InputEngine:
         self._stop = threading.Event()
         self._ui_thread_invoke: Callable[[Callable[[], None]], None] | None = None
         self._release_vks: list[int] = []
-        self._watch_target_hwnd = 0
-        self._pause_on_focus_loss = False
+        # 入力先 = いま前面にあるウィンドウ。実行中に切り替わったら追従する。
+        self._current_hwnd = 0
+        self._stop_on_user_input = False
+        self._user_key_baseline = 0
 
     def set_ui_thread_invoke(
         self,
@@ -291,20 +304,55 @@ class InputEngine:
             remaining -= step
 
     def _abort_check(self) -> None:
-        """FAILSAFE・停止要求・対象ウィンドウを確認する。"""
+        """FAILSAFE・停止要求・利用者の操作を確認する。
+
+        入力先ウィンドウの切り替え・終了はシナリオの想定内として止めない
+        （_follow_foreground で追従する）。
+        """
         win_keyboard.check_failsafe()
         if self._stop.is_set():
             raise ImageMatchInterrupted()
-        if self._watch_target_hwnd and not win_window.window_exists(
-            self._watch_target_hwnd,
-        ):
-            raise WindowError(TARGET_CLOSED)
-        if (
-            self._pause_on_focus_loss
-            and self._watch_target_hwnd
-            and not win_window.is_foreground(self._watch_target_hwnd)
-        ):
-            raise WindowError(TARGET_FOCUS_LOST)
+        if self._stop_on_user_input and self._user_input_detected():
+            raise SafetyStop(USER_INPUT_STOPPED)
+
+    def _user_input_detected(self) -> bool:
+        """実行開始後に、人がキーを押したかマウスのボタンを押しているか。
+
+        Auto-Input が SendInput で送ったキーは数えない（注入フラグで区別）。
+        """
+        from src.infra.physical_keys import user_key_down_count
+
+        if user_key_down_count() != self._user_key_baseline:
+            return True
+        return bool(win_keyboard.mouse_button_down())
+
+    def _follow_foreground(self) -> int:
+        """各操作の直前に、入力先を「いまの前面ウィンドウ」に合わせる。
+
+        - 切り替わっていればそれを新しい入力先にする（ステータスに通知）
+        - 前面が一時的に無いときは少し待つ（切り替え途中のことが多い）
+        - 前面が Auto-Input 自身なら停止する（シナリオ自体を書き換えてしまうため）
+        """
+        hwnd = win_window.get_foreground_hwnd()
+        waited = 0
+        while not hwnd and waited < FOREGROUND_SETTLE_TIMEOUT_MS:
+            self._sleep_ms(FOREGROUND_POLL_MS)
+            waited += FOREGROUND_POLL_MS
+            hwnd = win_window.get_foreground_hwnd()
+        if not hwnd:
+            raise SafetyStop(NO_FOREGROUND_WINDOW)
+        if win_window.is_own_process_window(hwnd):
+            raise SafetyStop(TARGET_IS_SELF)
+        if hwnd != self._current_hwnd:
+            previous = self._current_hwnd
+            self._current_hwnd = hwnd
+            from src.infra.win_window_snap import set_snap_target_hwnd
+
+            set_snap_target_hwnd(hwnd)
+            debug_log("engine.target_switched", previous=previous, hwnd=hwnd)
+            if previous:
+                self._notice(target_switched_message(win_window.window_title(hwnd)))
+        return hwnd
 
     @staticmethod
     def _find_step_index(steps: list[InputStep], target_flow: int) -> int | None:
@@ -525,6 +573,10 @@ class InputEngine:
                 return actual
             self._sleep_ms(CLIPBOARD_SYNC_POLL_MS)
 
+    def _target_hwnd(self, target: WindowTarget) -> int:
+        """いまの入力先。実行前（直接呼び出し）なら開始時のウィンドウ。"""
+        return self._current_hwnd or target.hwnd
+
     def _match_rect(
         self,
         target: WindowTarget,
@@ -532,6 +584,8 @@ class InputEngine:
     ) -> tuple[int, int, int, int]:
         if context.image_match_full_desktop:
             return virtual_screen_rect()
+        if self._current_hwnd and self._current_hwnd != target.hwnd:
+            return win_window.get_window_rect(self._current_hwnd)
         return target.rect
 
     def _run_image_token(
@@ -546,7 +600,7 @@ class InputEngine:
         templates: dict[str, ImageTemplate] = context.image_templates
         match_rect = self._match_rect(target, context)
         full_desktop = context.image_match_full_desktop
-        target_hwnd = None if full_desktop else target.hwnd
+        target_hwnd = None if full_desktop else self._target_hwnd(target)
         if is_wait_image_token(token):
             template_id = wait_image_token(
                 token,
@@ -594,11 +648,12 @@ class InputEngine:
             return self._run_image_token(token, target=target, context=context)
         from src.services.input_router import RouterContext, execute_token
 
+        hwnd = self._target_hwnd(target)
         execute_token(
             token,
             RouterContext(
-                target_hwnd=target.hwnd,
-                restore_hwnd=target.hwnd,
+                target_hwnd=hwnd,
+                restore_hwnd=hwnd,
                 current_sheet_name=context.current_sheet_name,
             ),
             ui_invoke=self._invoke_ui,
@@ -805,6 +860,8 @@ class InputEngine:
                 )
             gap.before_action(self._sleep_ms)
             self._abort_check()
+            if self._current_hwnd:
+                self._follow_foreground()
             action, skip_index, message = self._run_action(
                 token,
                 gap.default_ms,
@@ -974,18 +1031,26 @@ class InputEngine:
             set_snap_target_hwnd(target.hwnd)
             if not win_window.is_foreground(target.hwnd):
                 win_window.activate(target.hwnd)
-            self._watch_target_hwnd = (
-                target.hwnd if win_window.window_exists(target.hwnd) else 0
+            self._current_hwnd = target.hwnd
+            self._stop_on_user_input = bool(
+                exec_context.stop_on_user_input,
             )
-            self._pause_on_focus_loss = bool(
-                exec_context.pause_on_focus_loss,
-            )
+            from src.infra.physical_keys import user_key_down_count
+
+            # 開始ホットキーを離し終えた時点を基準にする（それ以降の人の操作を検知）。
+            self._user_key_baseline = user_key_down_count()
+            flow_interval_ms = max(0, int(exec_context.flow_interval_ms))
             pc = 0
             skip_count = 0
+            first_flow = True
             while pc < len(steps):
                 if self._stop.is_set():
                     self._notify_stopped(INPUT_ABORTED)
                     return
+                if not first_flow:
+                    # フローとフローの間（ジャンプ後も含む）。トークン間の待機とは別設定。
+                    self._sleep_ms(flow_interval_ms)
+                first_flow = False
                 step = steps[pc]
                 if self._on_progress is not None:
                     try:
@@ -1027,6 +1092,8 @@ class InputEngine:
             self._notify_complete(None)
         except ImageMatchInterrupted:
             self._notify_stopped(INPUT_ABORTED)
+        except SafetyStop as exc:
+            self._notify_stopped(_exception_text(exc))
         except FailSafeError:
             self._notify_stopped(FAILSAFE_STOPPED)
         except (
@@ -1045,8 +1112,8 @@ class InputEngine:
             from src.infra.win_window_snap import set_snap_target_hwnd
 
             set_snap_target_hwnd(None)
-            self._watch_target_hwnd = 0
-            self._pause_on_focus_loss = False
+            self._current_hwnd = 0
+            self._stop_on_user_input = False
             try:
                 from src.infra.hardware_keyboard import (
                     release_stuck_modifiers,
