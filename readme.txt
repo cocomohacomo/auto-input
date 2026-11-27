@@ -295,6 +295,7 @@ Excel または CSV / TSV の表を見ながら、Windows 上の別のアプリ�
       [Table:N]                  カレント行の列 N を貼り付け
       [Table:N,type]             1 文字ずつ直接入力
       [Table:N,key]              キーで 1 文字ずつ打つ（1 文字 1 欄のコード入力など）
+      [Table:N,key,each=Tab]     1 文字ずつ打ち、文字の間で Tab を押す（欄が自動で移らない入力）
       ["文字",key] [Now,paste]   文字・日付・シート名にも paste / type / key を付けられる
       [Table:N,date]             yyyy/MM/dd。datetime / time / serial / text も可
       [Data:シート名,A2]         指定シートのセル

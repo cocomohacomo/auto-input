@@ -107,10 +107,12 @@ def _dispatch(plan: TokenExecutionPlan, ctx: RouterContext) -> None:
             is_now_token,
             split_send_mode,
             text_token_content,
+            value_send_each,
         )
         from src.messages import CURRENT_SHEET_NOT_SELECTED
 
         inner, mode = split_send_mode(token)
+        each = value_send_each(token)
         if is_now_token(inner):
             value = format_now_token_value(inner)
         elif is_current_sheet_token(inner):
@@ -119,7 +121,7 @@ def _dispatch(plan: TokenExecutionPlan, ctx: RouterContext) -> None:
                 raise ValueError(CURRENT_SHEET_NOT_SELECTED)
         else:
             value = text_token_content(inner)
-        send_text(value, mode or SEND_MODE_TYPE)
+        send_text(value, mode or SEND_MODE_TYPE, each=each)
         return
     if plan.route == TokenRoute.CHORD:
         from src.domain.nav_parse import chord_of
@@ -136,6 +138,7 @@ def send_text(
     value: str,
     mode: str,
     *,
+    each: str | None = None,
     clipboard: Any = None,
     keyboard: Any = None,
 ) -> None:
@@ -145,6 +148,7 @@ def send_text(
     - type : Unicode で 1 文字ずつ直接入力。クリップボードを使わない
     - key  : 実キーで 1 文字ずつ打鍵。キー入力を監視する欄（ワンタイムコード等）向け
     type / key は 1 文字ごとにキー打鍵間隔を空け、1 文字 1 欄の自動移動に追従させる。
+    each（例: tab）を指定すると、文字と文字の間でそのキーを押す（欄が自動で移らない UI 向け）。
 
     clipboard / keyboard は送信に使うモジュール（既定は win_clipboard / win_keyboard）。
     """
@@ -154,13 +158,21 @@ def send_text(
         from src.infra import win_keyboard as keyboard
 
     if mode == "paste":
+        if each is not None:
+            raise ValueError("each= は貼り付け（paste）には使えません")
         clipboard.set_text(value)
         keyboard.hotkey_ctrl_v()
         return
     if mode == "key":
-        keyboard.type_keys(value)
+        if each is None:
+            keyboard.type_keys(value)
+        else:
+            keyboard.type_keys(value, between=each)
         return
-    keyboard.type_text(value)
+    if each is None:
+        keyboard.type_text(value)
+    else:
+        keyboard.type_text(value, between=each)
 
 
 def _execute_win_token(token: str, ctx: RouterContext) -> None:

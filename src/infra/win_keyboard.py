@@ -574,22 +574,45 @@ def _char_step_delay_sec() -> float:
     return configured_step_delay_sec()
 
 
-def type_text(text: str) -> None:
+def _press_between(between: str | None, delay: float) -> None:
+    """1 文字ごとのキー（each=）を押し、キー打鍵間隔を空ける。"""
+    if between is None:
+        return
+    _check_failsafe()
+    press_token(between)
+    if delay > 0:
+        time.sleep(delay)
+
+
+def _check_between_key(between: str | None) -> None:
+    """each= のキーが押せるか、送り始める前に確かめる。"""
+    if between is None:
+        return
+    if _resolve_key_vk(between) is None:
+        raise KeyboardError(f"each= のキーを押せません: {between}")
+
+
+def type_text(text: str, *, between: str | None = None) -> None:
     """Unicode 文字列を 1 文字ずつ送信する（送信モード type）。
 
     サロゲートペアは分割しない。文字と文字の間にキー打鍵間隔を空ける。
     1 文字 1 欄で入力のたびに次の欄へ移る UI（ワンタイムコード等）が、
     移動を終える前に次の文字を受け取って取りこぼさないようにするため。
+
+    between: 1 文字ごとに押すキー（each=。例: tab）。最後の文字のあとには押さない。
     """
     if not text:
         return
+    _check_between_key(between)
     chunks = _chunk_utf16_units(_utf16_units(text), _UNICODE_CHUNK)
     delay = _char_step_delay_sec()
     for index, chunk in enumerate(chunks):
         _check_failsafe()
         _send_unicode_units(chunk)
-        if delay > 0 and index < len(chunks) - 1:
-            time.sleep(delay)
+        if index < len(chunks) - 1:
+            if delay > 0:
+                time.sleep(delay)
+            _press_between(between, delay)
 
 
 # VkKeyScanW の上位バイト（必要な修飾キー）
@@ -639,7 +662,7 @@ def plan_key_strokes(text: str) -> list[tuple[list[int], int]]:
     return strokes
 
 
-def type_keys(text: str) -> None:
+def type_keys(text: str, *, between: str | None = None) -> None:
     """文字列を、現在のキー配列の実キーで 1 文字ずつ打鍵する（送信モード key）。
 
     キーダウン／キーアップで入力を判定する欄（1 文字 1 欄のワンタイムコード、
@@ -651,11 +674,15 @@ def type_keys(text: str) -> None:
     from src.infra.hardware_keyboard import send_chord_hold
 
     strokes = plan_key_strokes(text)
+    _check_between_key(between)
     delay = _char_step_delay_sec()
-    for modifiers, vk in strokes:
+    for index, (modifiers, vk) in enumerate(strokes):
         _check_failsafe()
         # キーダウン・キーアップそれぞれの後にキー打鍵間隔を空ける。
         send_chord_hold(modifiers, [vk], step_delay_sec=delay)
+        if index < len(strokes) - 1:
+            # 欄が自動で次へ移らない 1 文字 1 欄の UI 向けに、文字の間でキーを押す。
+            _press_between(between, delay)
 
 
 def press_token(token: str) -> None:

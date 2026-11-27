@@ -232,6 +232,12 @@ def _text_suggestions() -> list[NavCommandSuggestion]:
             keywords='"" text key 打鍵 ワンタイム パスコード',
         ),
         NavCommandSuggestion(
+            token='["",key,each=Tab]',
+            tip="文字列を 1 文字ずつ打鍵し、文字の間で Tab を押す（欄が自動で移らない入力）",
+            category="文字列",
+            keywords='"" text key each tab 1文字1欄',
+        ),
+        NavCommandSuggestion(
             token='["",paste]',
             tip="文字列をクリップボード経由で貼り付け",
             category="文字列",
@@ -334,6 +340,17 @@ def _data_column_suggestions(column_count: int) -> list[NavCommandSuggestion]:
                 ),
                 category="表",
                 keywords=f"table data key 打鍵 ワンタイム パスコード {data_id}",
+            )
+        )
+        items.append(
+            NavCommandSuggestion(
+                token=f"[Table:{data_id},key,each=Tab]",
+                tip=(
+                    f"表の列 {data_id} を 1 文字ずつ打鍵し、文字の間で Tab を押す"
+                    "（欄が自動で移らない 1 文字 1 欄の入力）"
+                ),
+                category="表",
+                keywords=f"table data key each tab 1文字1欄 パスコード {data_id}",
             )
         )
     return items

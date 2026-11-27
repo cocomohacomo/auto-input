@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
+from src.domain import key_names
 from src.domain.key_chord import (  # noqa: F401
     CHORD_PREFIX,
     KeyChord,
@@ -136,27 +137,68 @@ def is_current_sheet_token(token: str) -> bool:
     return token.casefold() == CURRENT_SHEET_TOKEN
 
 
-def wrap_send_mode(token: str, mode: str) -> str:
-    """文字列・日時・シート名の値トークンに送信モードを付ける。
+# 1 文字ごとに押すキー（Q-22）。送信モード type / key のあとに each=キー名 と書く。
+_EACH_RE = re.compile(r"each\s*=\s*(.*)", re.IGNORECASE | re.DOTALL)
+EACH_MODES = frozenset({SEND_MODE_TYPE, SEND_MODE_KEY, "append"})
 
-    既定（type）なら付けずにそのまま返す。
+
+def _each_key_name(text: str) -> str | None:
+    """each= に書いたキー名を内部名にする。キーでなければ None（修飾キーも不可）。"""
+    key = key_names.lookup_key(text)
+    return key.name if key is not None else None
+
+
+def _take_each(parts: list[str]) -> tuple[list[str], str | None, bool]:
+    """末尾の each=キー を剥がす。(残り, キー内部名, 正しく読めたか)。"""
+    if not parts:
+        return parts, None, True
+    match = _EACH_RE.fullmatch(parts[-1].strip())
+    if not match:
+        return parts, None, True
+    name = _each_key_name(match.group(1).strip())
+    return parts[:-1], name, name is not None
+
+
+def _each_label(name: str) -> str:
+    key = key_names.lookup_key(name)
+    return key.label if key is not None else name
+
+
+def wrap_send_mode(token: str, mode: str, *, each: str | None = None) -> str:
+    """文字列・日時・シート名の値トークンに送信モード（と each）を付ける。
+
+    既定（type）で each も無ければ付けずにそのまま返す。
+    形式: send:<mode>[;each=<キー>]:<元のトークン>
     """
     normalized = mode.casefold()
     if normalized not in SEND_MODES:
         raise ValueError(f"invalid send mode: {mode}")
-    if normalized == SEND_MODE_TYPE:
+    if each is not None and normalized not in EACH_MODES:
+        raise ValueError("each は type / key と一緒に使います")
+    if normalized == SEND_MODE_TYPE and each is None:
         return token
-    return f"{SEND_PREFIX}{normalized}:{token}"
+    options = f";each={each}" if each is not None else ""
+    return f"{SEND_PREFIX}{normalized}{options}:{token}"
+
+
+def _split_send_prefix(token: str) -> tuple[str, str | None, str | None]:
+    """send:… を (元のトークン, mode, each) に分ける。"""
+    if not token.startswith(SEND_PREFIX):
+        return token, None, None
+    body = token[len(SEND_PREFIX) :]
+    head, sep, inner = body.partition(":")
+    mode, _semi, option = head.partition(";")
+    if not sep or mode not in SEND_MODES:
+        return token, None, None
+    each = None
+    if option.startswith("each="):
+        each = option[len("each=") :] or None
+    return inner, mode, each
 
 
 def split_send_mode(token: str) -> tuple[str, str | None]:
     """send:<mode>:<token> を (元のトークン, mode) に分ける。無指定は (token, None)。"""
-    if not token.startswith(SEND_PREFIX):
-        return token, None
-    body = token[len(SEND_PREFIX) :]
-    mode, sep, inner = body.partition(":")
-    if not sep or mode not in SEND_MODES:
-        return token, None
+    inner, mode, _each = _split_send_prefix(token)
     return inner, mode
 
 
@@ -181,6 +223,15 @@ def value_send_mode(token: str) -> str | None:
     if is_generated_text_token(token):
         _inner, mode = split_send_mode(token)
         return mode or SEND_MODE_TYPE
+    return None
+
+
+def value_send_each(token: str) -> str | None:
+    """値トークンの「1 文字ごとに押すキー」（each=）の内部名。無ければ None。"""
+    if is_data_token(token):
+        return data_token_each(token)
+    if is_generated_text_token(token):
+        return _split_send_prefix(token)[2]
     return None
 
 
@@ -262,7 +313,7 @@ def data_cell_parts_ex(token: str) -> tuple[str, str, str, str]:
     if not is_data_cell_token(token):
         raise ValueError(f"invalid cell data token: {token}")
     body = token[len(DATA_CELL_PREFIX) :]
-    parts = body.split(":")
+    parts, _each, _ok = _take_each(body.split(":"))
     remaining, mode, kind = _split_mode_and_kind(parts)
     if len(remaining) < 2:
         raise ValueError(f"invalid cell data token: {token}")
@@ -292,6 +343,14 @@ def data_token_mode(token: str) -> str:
     return mode
 
 
+def data_token_each(token: str) -> str | None:
+    """表・セルの内部トークンの each（1 文字ごとに押すキー）。"""
+    if not is_data_token(token):
+        return None
+    _parts, each, _ok = _take_each(token.split(":"))
+    return each
+
+
 def data_token_value_kind(token: str) -> str:
     """data トークンの値型を返す。"""
     if is_data_cell_token(token):
@@ -311,7 +370,7 @@ def _column_token_parts(token: str) -> tuple[int, str, str]:
         body = token[len(DATA_PREFIX) :]
     else:
         raise ValueError(f"invalid data token: {token}")
-    parts = body.split(":")
+    parts, _each, _ok = _take_each(body.split(":"))
     if not parts or not parts[0].isdigit():
         raise ValueError(f"invalid data token: {token}")
     remaining, mode, kind = _split_mode_and_kind(parts[1:])
@@ -320,13 +379,15 @@ def _column_token_parts(token: str) -> tuple[int, str, str]:
     return int(parts[0]), mode, kind
 
 
-def _data_token_suffix(kind: str, mode: str) -> list[str]:
-    """内部トークン用の値型・モード接尾辞。"""
+def _data_token_suffix(kind: str, mode: str, each: str | None = None) -> list[str]:
+    """内部トークン用の値型・モード・each 接尾辞。"""
     parts: list[str] = []
     if kind in DATA_VALUE_KINDS:
         parts.append(kind)
     if mode != "paste":
         parts.append(mode)
+    if each is not None:
+        parts.append(f"each={each}")
     return parts
 
 
@@ -335,8 +396,9 @@ def _build_table_token(
     *,
     mode: str = "paste",
     kind: str = DATA_VALUE_KIND_DISPLAY,
+    each: str | None = None,
 ) -> str:
-    suffix = _data_token_suffix(kind, mode)
+    suffix = _data_token_suffix(kind, mode, each)
     if not suffix:
         return f"{TABLE_PREFIX}{data_id}"
     return f"{TABLE_PREFIX}{data_id}:" + ":".join(suffix)
@@ -347,9 +409,10 @@ def _build_data_token(
     *,
     mode: str = "paste",
     kind: str = DATA_VALUE_KIND_DISPLAY,
+    each: str | None = None,
 ) -> str:
     """旧 [Data:N] 列形式の内部トークン。正規化先は table:。"""
-    return _build_table_token(data_id, mode=mode, kind=kind)
+    return _build_table_token(data_id, mode=mode, kind=kind, each=each)
 
 
 def _build_data_cell_token(
@@ -358,8 +421,9 @@ def _build_data_cell_token(
     *,
     mode: str = "paste",
     kind: str = DATA_VALUE_KIND_DISPLAY,
+    each: str | None = None,
 ) -> str:
-    suffix = _data_token_suffix(kind, mode)
+    suffix = _data_token_suffix(kind, mode, each)
     base = f"{DATA_CELL_PREFIX}{sheet}:{address}"
     if not suffix:
         return base
@@ -378,8 +442,11 @@ def _parse_table_bracket_inner(inner: str) -> str | None:
     if not tail:
         return _build_table_token(data_id)
     parts = [part.strip() for part in tail.split(",") if part.strip()]
+    parts, each, each_ok = _take_each(parts)
     _remaining, mode, kind = _split_mode_and_kind(parts)
-    return _build_table_token(data_id, mode=mode, kind=kind)
+    if not each_ok or (each is not None and mode not in EACH_MODES):
+        return None
+    return _build_table_token(data_id, mode=mode, kind=kind, each=each)
 
 
 def _parse_data_column_bracket(inner: str) -> str | None:
@@ -394,12 +461,15 @@ def _parse_data_column_bracket(inner: str) -> str | None:
     if not tail:
         return _build_data_token(data_id)
     parts = [part.strip() for part in tail.split(",") if part.strip()]
+    parts, each, each_ok = _take_each(parts)
     remaining, mode, kind = _split_mode_and_kind(parts)
+    if not each_ok or (each is not None and mode not in EACH_MODES):
+        return None
     if not remaining:
-        return _build_data_token(data_id, mode=mode, kind=kind)
+        return _build_data_token(data_id, mode=mode, kind=kind, each=each)
     if normalize_cell_address(remaining[-1]) is not None:
         return None
-    return _build_data_token(data_id, mode=mode, kind=kind)
+    return _build_data_token(data_id, mode=mode, kind=kind, each=each)
 
 
 def _parse_data_cell_bracket(inner: str) -> str | None:
@@ -414,7 +484,10 @@ def _parse_data_cell_bracket(inner: str) -> str | None:
         return None
     if len(parts) < 2:
         return None
+    parts, each, each_ok = _take_each(parts)
     remaining, mode, kind = _split_mode_and_kind(parts)
+    if not each_ok or (each is not None and mode not in EACH_MODES):
+        return None
     if len(remaining) < 2:
         return None
     address = normalize_cell_address(remaining[-1])
@@ -427,6 +500,7 @@ def _parse_data_cell_bracket(inner: str) -> str | None:
     return _build_data_cell_token(
         sheet,
         address,
+        each=each,
         mode=mode,
         kind=kind,
     )
@@ -1436,7 +1510,8 @@ def _split_top_level_commas(text: str) -> list[str] | None:
 
 
 _SEND_MODE_SUFFIX_RE = re.compile(
-    r"^(?P<head>.*),\s*(?P<mode>paste|type|key)\s*$",
+    r"^(?P<head>.*),\s*(?P<mode>paste|type|key)"
+    r"(?:\s*,\s*each\s*=\s*(?P<each>[^,]*?))?\s*$",
     re.IGNORECASE | re.DOTALL,
 )
 
@@ -1457,7 +1532,13 @@ def _parse_generated_text_with_mode(inner: str) -> str | None:
     )
     if base is None:
         return None
-    return wrap_send_mode(base, match.group("mode"))
+    mode = match.group("mode").casefold()
+    each = None
+    if match.group("each") is not None:
+        each = _each_key_name(match.group("each").strip())
+        if each is None or mode not in EACH_MODES:
+            return None
+    return wrap_send_mode(base, mode, each=each)
 
 
 def _parse_bracket_inner(inner: str) -> str | None:
@@ -1768,13 +1849,15 @@ def _format_sheet_field(sheet: str) -> str:
     return sheet
 
 
-def _format_data_qualifiers(kind: str, mode: str) -> str:
-    """値型・送信モードの表示接尾辞。"""
+def _format_data_qualifiers(kind: str, mode: str, each: str | None = None) -> str:
+    """値型・送信モード・each の表示接尾辞。"""
     parts: list[str] = []
     if kind in DATA_VALUE_KINDS:
         parts.append(kind)
     if mode in ("type", "append", SEND_MODE_KEY):
         parts.append(mode)
+    if each is not None:
+        parts.append(f"each={_each_label(each)}")
     if not parts:
         return ""
     return "," + ",".join(parts)
@@ -1783,13 +1866,13 @@ def _format_data_qualifiers(kind: str, mode: str) -> str:
 def _format_data_token(token: str) -> str:
     if is_data_cell_token(token):
         sheet, address, mode, kind = data_cell_parts_ex(token)
-        suffix = _format_data_qualifiers(kind, mode)
+        suffix = _format_data_qualifiers(kind, mode, data_token_each(token))
         sheet_disp = _format_sheet_field(sheet)
         return f"[Data:{sheet_disp},{address}{suffix}]"
     data_id = data_token_index(token)
     mode = data_token_mode(token)
     kind = data_token_value_kind(token)
-    suffix = _format_data_qualifiers(kind, mode)
+    suffix = _format_data_qualifiers(kind, mode, data_token_each(token))
     name = lookup_data_name(data_id)
     if name:
         return (
@@ -1855,10 +1938,11 @@ def _format_image_token(token: str) -> str:
 
 
 def _format_token(token: str) -> str:
-    inner, mode = split_send_mode(token)
+    inner, mode, each = _split_send_prefix(token)
     if mode is not None:
         body = _format_token(inner)
-        return f"{body[:-1]},{mode}]"
+        each_part = f",each={_each_label(each)}" if each is not None else ""
+        return f"{body[:-1]},{mode}{each_part}]"
     if is_delay_token(token):
         return f"[{delay_token_ms(token)}]"
     if is_text_token(token):
@@ -2111,6 +2195,24 @@ def _now_bracket_error(inner: str) -> str | None:
     return invalid_now_format_message(match.group(1).strip())
 
 
+def _each_bracket_error(inner: str) -> str | None:
+    """each= の書き方が正しくないときの説明。each を含まなければ None。"""
+    match = re.search(r",\s*each\s*=\s*([^,\]]*)\s*$", inner, re.IGNORECASE)
+    if not match:
+        return None
+    name = match.group(1).strip()
+    if _each_key_name(name) is None:
+        return (
+            f"each= のあとにはキー名を 1 つ書いてください: {name or '（空）'}"
+            "（例: each=Tab、each=Right）。"
+        )
+    return (
+        "each= は送信モード type / key のすぐあとに書きます"
+        "（例: [Table:1,key,each=Tab]、[\"123456\",type,each=Right]）。"
+        "貼り付け（paste）には使えません。"
+    )
+
+
 def _key_bracket_error(inner: str) -> str | None:
     """キーとして押せない文字を含むときの説明。対象外は None。"""
     stripped = inner.strip()
@@ -2149,6 +2251,7 @@ def _locate_bracket_error(text: str) -> tuple[int, str]:
                 _data_bracket_error(inner)
                 or _now_bracket_error(inner)
                 or _image_bracket_error(inner)
+                or _each_bracket_error(inner)
                 or _key_bracket_error(inner)
             )
             if detail:

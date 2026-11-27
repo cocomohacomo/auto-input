@@ -679,12 +679,13 @@ class InputEngine:
 
     def _transmit_data_value(self, token: str, value: str) -> None:
         """解決済みの値を入力先へ送る。"""
-        from src.domain.nav_parse import value_send_mode
+        from src.domain.nav_parse import value_send_each, value_send_mode
         from src.services.input_router import send_text
 
         send_text(
             value,
             value_send_mode(token) or "paste",
+            each=value_send_each(token),
             clipboard=win_clipboard,
             keyboard=win_keyboard,
         )
