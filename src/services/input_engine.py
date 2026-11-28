@@ -5,14 +5,12 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import dataclass
-from typing import Callable, Literal
+from typing import Callable
 
 from src.domain.flow_control import (
     DEFAULT_MAX_SKIP_COUNT,
-    ON_MATCH_SKIP_TO,
     SOURCE_IMAGE,
     FlowControl,
-    evaluate_flow_control,
 )
 from src.domain.image_template import ImageTemplate
 from src.domain.empty_data_policy import (
@@ -27,18 +25,9 @@ from src.domain.models import ExecutionContext, InputStep, WindowTarget
 from src.domain.nav_parse import (
     current_row_token_action,
     current_row_token_amount,
-    data_token_address,
-    data_token_index,
-    data_token_sheet,
-    data_token_value_kind,
     is_current_row_token,
-    is_current_sheet_token,
-    is_valid_sheet_name,
-    normalize_cell_address,
-    resolve_dynamic_sheet_name,
     delay_token_ms,
     is_clipboard_update_hotkey,
-    is_data_cell_token,
     is_data_token,
     is_delay_token,
     is_image_token,
@@ -52,7 +41,6 @@ from src.domain.nav_parse import (
     repeat_token_count,
     skip_token_flow,
 )
-from src.domain.scope import resolve_cell_value, resolve_data_value
 from src.infra import win_clipboard, win_keyboard, win_window
 from src.infra.image_click import (
     ImageClickBlocked,
@@ -66,13 +54,9 @@ from src.infra.win_clipboard import ClipboardError
 from src.infra.win_keyboard import FailSafeError, KeyboardError
 from src.infra.win_window import WindowError
 from src.messages import (
-    CELL_REF_NO_SHEET,
     CLIPBOARD_UNCHANGED,
     CURRENT_ROW_NO_DATA,
-    CURRENT_ROW_OUT_OF_RANGE,
     CURRENT_ROW_SET_OUT_OF_RANGE,
-    CURRENT_SHEET_NOT_SELECTED,
-    DATA_NOT_LOADED,
     FAILSAFE_STOPPED,
     IMAGE_MISS_SKIPPED,
     INPUT_ABORTED,
@@ -82,23 +66,22 @@ from src.messages import (
     USER_INPUT_STOPPED,
     target_switched_message,
     current_row_end_message,
-    ended_by_flow_control_message,
     ended_by_stop_message,
-    skip_notice_message,
-    invalid_cell_address_message,
-    invalid_sheet_name_message,
-    missing_data_id_message,
-    missing_sheet_message,
 )
 from src.infra.debug_log import debug_log
+from src.services.data_values import resolve_data_token_value
+from src.services.flow_decision import (
+    FlowAction,
+    FlowDecision,
+    decide_flow_control,
+    decide_skip,
+)
 from src.infra.hardware_keyboard import configure_step_delay_ms
 from src.infra.ui_invoke import (
     DEFAULT_UI_INVOKE_TIMEOUT_SEC,
     invoke_sync,
 )
 
-# continue: 次へ / end: シナリオの指示で終了 / skip: 指定フローへジャンプ
-FlowAction = Literal["continue", "end", "skip"]
 CLIPBOARD_SYNC_POLL_MS = 40
 CLIPBOARD_SYNC_TIMEOUT_MS = 400
 UI_INVOKE_TIMEOUT_SEC = DEFAULT_UI_INVOKE_TIMEOUT_SEC
@@ -354,13 +337,6 @@ class InputEngine:
                 self._notice(target_switched_message(win_window.window_title(hwnd)))
         return hwnd
 
-    @staticmethod
-    def _find_step_index(steps: list[InputStep], target_flow: int) -> int | None:
-        for index, step in enumerate(steps):
-            if step.order == target_flow:
-                return index
-        return None
-
     def _notify_sent_data(self, flow_order: int, text: str) -> None:
         if self._on_sent_data is None:
             return
@@ -401,20 +377,6 @@ class InputEngine:
                 level="warning",
             )
 
-    def _warn_invalid_skip_target(
-        self,
-        *,
-        target_flow: int,
-        current_flow: int,
-        target_index: int | None,
-    ) -> None:
-        if target_flow == current_flow:
-            self._notice(
-                f"無効なスキップ: フロー{target_flow}（自フローへのスキップ）",
-            )
-            return
-        self._notice(f"無効なスキップ: フロー{target_flow}（存在しません）")
-
     def _resolve_flow_action(
         self,
         control: FlowControl | None,
@@ -425,36 +387,23 @@ class InputEngine:
         pc: int,
     ) -> tuple[FlowAction, int | None, str | None]:
         """フロー制御を評価し (action, skip_index, message) を返す。"""
-        if not evaluate_flow_control(
-            control,
-            actual,
-            image_template_id=image_template_id,
-        ):
-            return "continue", None, None
-        assert control is not None
-        item = control.normalized()
-        if item.on_match != ON_MATCH_SKIP_TO:
-            return (
-                "end",
-                None,
-                ended_by_flow_control_message(steps[pc].order),
-            )
-        target_index = self._find_step_index(steps, item.target_flow)
-        if target_index is None or target_index == pc:
-            self._warn_invalid_skip_target(
-                target_flow=item.target_flow,
-                current_flow=steps[pc].order,
-                target_index=target_index,
-            )
-            return "continue", None, None
-        return (
-            "skip",
-            target_index,
-            skip_notice_message(
-                steps[pc].order,
-                steps[target_index].order,
+        return self._apply_decision(
+            decide_flow_control(
+                control,
+                actual=actual,
+                image_template_id=image_template_id,
+                steps=steps,
+                pc=pc,
             ),
         )
+
+    def _apply_decision(
+        self,
+        decision: FlowDecision,
+    ) -> tuple[FlowAction, int | None, str | None]:
+        if decision.notice:
+            self._notice(decision.notice)
+        return decision.as_tuple()
 
     def _evaluate_flow_control(
         self,
@@ -657,22 +606,6 @@ class InputEngine:
         )
         return None
 
-    def _resolve_data_token_value(
-        self,
-        token: str,
-        context: ExecutionContext,
-    ) -> str | None:
-        """送信前の評価文字列を返す。空なら None。"""
-        if context.excel is None:
-            raise ValueError(DATA_NOT_LOADED)
-        if is_data_cell_token(token):
-            value = self._resolve_cell_data_value(token, context)
-        else:
-            value = self._resolve_column_data_value(token, context)
-        if value is None or not str(value).strip():
-            return None
-        return value
-
     def _transmit_data_value(self, token: str, value: str) -> None:
         """解決済みの値を入力先へ送る。"""
         from src.domain.nav_parse import value_send_each, value_send_mode
@@ -685,59 +618,6 @@ class InputEngine:
             clipboard=win_clipboard,
             keyboard=win_keyboard,
         )
-
-    def _resolve_column_data_value(
-        self,
-        token: str,
-        context: ExecutionContext,
-    ) -> str | None:
-        assert context.excel is not None
-        data_id = data_token_index(token)
-        kind = data_token_value_kind(token)
-        row_index = context.current_row_index
-        if row_index < 0 or row_index >= len(context.excel.rows):
-            raise ValueError(CURRENT_ROW_OUT_OF_RANGE)
-        value = resolve_data_value(
-            context.excel,
-            row_index,
-            data_id,
-            kind=kind,
-        )
-        if value is None:
-            raise ValueError(missing_data_id_message(data_id))
-        return value
-
-    def _resolve_cell_data_value(
-        self,
-        token: str,
-        context: ExecutionContext,
-    ) -> str | None:
-        assert context.excel is not None
-        sheet_key = data_token_sheet(token)
-        if is_current_sheet_token(sheet_key):
-            if not context.current_sheet_name.strip():
-                raise ValueError(CURRENT_SHEET_NOT_SELECTED)
-        sheet = resolve_dynamic_sheet_name(
-            sheet_key,
-            context.current_sheet_name,
-        )
-        address = data_token_address(token)
-        kind = data_token_value_kind(token)
-        if context.excel.workbook is None:
-            raise ValueError(CELL_REF_NO_SHEET)
-        if not is_valid_sheet_name(sheet):
-            raise ValueError(invalid_sheet_name_message(sheet))
-        if normalize_cell_address(address) is None:
-            raise ValueError(invalid_cell_address_message(address))
-        value = resolve_cell_value(
-            context.excel,
-            sheet,
-            address,
-            kind=kind,
-        )
-        if value is None:
-            raise ValueError(missing_sheet_message(sheet))
-        return value
 
     def _maybe_clear_clipboard(self, context: ExecutionContext) -> None:
         """設定に応じてクリップボードを初期化する。"""
@@ -895,20 +775,7 @@ class InputEngine:
                 ended_by_stop_message(steps[pc].order),
             )
         if is_skip_token(token):
-            target_flow = skip_token_flow(token)
-            target_index = self._find_step_index(steps, target_flow)
-            if target_index is not None and target_index != pc:
-                return (
-                    "skip",
-                    target_index,
-                    skip_notice_message(steps[pc].order, target_flow),
-                )
-            self._warn_invalid_skip_target(
-                target_flow=target_flow,
-                current_flow=steps[pc].order,
-                target_index=target_index,
-            )
-            return "continue", None, None
+            return self._apply_decision(decide_skip(steps, pc, skip_token_flow(token)))
         if is_current_row_token(token):
             if self._apply_current_row_token(token, context):
                 return "continue", None, None
@@ -923,7 +790,7 @@ class InputEngine:
         image_template_id: str | None = None
         flow_order = steps[pc].order
         if is_data_token(token):
-            pending = self._resolve_data_token_value(token, context)
+            pending = resolve_data_token_value(token, context)
             if pending is None:
                 policy = normalize_on_empty_data(context.on_empty_data)
                 if policy == ON_EMPTY_ERROR:
