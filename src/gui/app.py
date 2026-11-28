@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import tkinter as tk
+import tkinter.font as tkfont
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
@@ -18,13 +19,19 @@ from src.gui.main_thread import MainThreadDispatcher
 from src.gui.flow_control_editor import FlowControlEditor
 from src.gui.image_template_manager import ImageTemplateManager
 from src.gui.settings_dialog import SettingsDialog, SettingsForm
+from src.gui.widgets import Tooltip, TreeCellTooltip
 from src.gui.tree_column_fit import (
+    layout_widths,
     compute_column_widths,
     needs_horizontal_scroll,
     scale_xview_scroll_args,
 )
 from src.gui.tree_highlight import (
+    INVALID_FG,
+    INVALID_MARK,
+    configure_invalid_tag,
     configure_processing_tag,
+    marked_row_values,
     enable_treeview_item_tags,
     processing_row_index,
     row_tags_for_index,
@@ -36,14 +43,16 @@ class AutoInputApp:
     """Tkinter GUI。"""
 
     _GRID_COL_RATIOS: tuple[tuple[str, float, str], ...] = (
+        # コマンドが一番読みたい列なので広く取る。ほかの列の全文はツールチップで出す。
         ("order", 0.08, tk.CENTER),
         ("label", 0.14, tk.W),
-        ("command", 0.34, tk.W),
-        ("sent", 0.18, tk.W),
-        ("flow", 0.26, tk.W),
+        ("command", 0.46, tk.W),
+        ("sent", 0.14, tk.W),
+        ("flow", 0.18, tk.W),
     )
     # 従来（画面幅の 1/2）の 1.5 倍。
     _INITIAL_WIDTH_RATIO = 0.75
+    MIN_WINDOW_SIZE = (760, 420)
     _RESIZE_SYNC_DELAY_MS = 80
 
     def __init__(self, root: tk.Tk) -> None:
@@ -54,7 +63,8 @@ class AutoInputApp:
             lambda ms, fn: self.root.after(ms, fn),
         )
         self.root.title(f"Auto-Input v{APP_VERSION}")
-        self.root.minsize(520, 300)
+        # ツールバー・データパネルの操作が窓の外へはみ出さない大きさ。
+        self.root.minsize(*self.MIN_WINDOW_SIZE)
         self.controller = AppController(on_change=self._refresh_ui)
         from src.infra.app_log import write
 
@@ -76,7 +86,12 @@ class AutoInputApp:
             on_move_up=self.controller.move_flow_up,
             on_move_down=self.controller.move_flow_down,
             can_edit_column=self._can_edit_grid_column,
+            on_edit_flow_control=self._edit_flow_control,
         )
+        TreeCellTooltip(self.tree, self._grid_cell_tooltip)
+        self.tree.bind("<Delete>", self._on_grid_delete_key, add="+")
+        self.root.bind("<Control-n>", lambda _e: self._shortcut(self._add_flow))
+        self.root.bind("<Control-N>", lambda _e: self._shortcut(self._add_flow))
         self.controller.set_main_thread_runner(self._call_on_main)
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.bind("<Configure>", self._on_root_configure, add="+")
@@ -94,7 +109,7 @@ class AutoInputApp:
             self.root.minsize()[0],
             int(screen_w * self._INITIAL_WIDTH_RATIO),
         )
-        height = max(self.root.minsize()[1], screen_h * 3 // 8)
+        height = max(self.root.minsize()[1], screen_h // 2)
         self.root.geometry(f"{width}x{height}")
 
     def _grid_visible_width(self) -> int:
@@ -156,10 +171,11 @@ class AutoInputApp:
         region = self.tree.identify_region(event.x, event.y)
         if region != "separator":
             return
-        self._update_grid_hscroll()
         self.controller.set_flow_column_widths(
             self._current_grid_column_widths(),
         )
+        self._fill_command_column()
+        self._update_grid_hscroll()
 
     def _current_grid_column_widths(self) -> dict[str, int]:
         """表示中の左ペイン列幅。"""
@@ -208,6 +224,24 @@ class AutoInputApp:
             self._apply_grid_column_widths(widths)
             self.controller.set_flow_column_widths(widths)
         self._grid_columns_applied = True
+
+    def _fill_command_column(self) -> None:
+        """コマンド列に残りの幅をあてる（窓・ペインの大きさに追従する）。
+
+        ほかの列は利用者が決めた幅（保存値）を保ち、入りきらないときだけ表示上で縮める。
+        """
+        visible = self._grid_visible_width()
+        if visible <= 2 or not self._grid_columns_applied:
+            return
+        preferred = dict(self.controller.state.flow_column_widths) or self._current_grid_column_widths()
+        widths = layout_widths(
+            {name: preferred.get(name, 80) for name, _r, _a in self._GRID_COL_RATIOS},
+            "command",
+            visible,
+        )
+        for name, width in widths.items():
+            if int(self.tree.column(name, "width")) != width:
+                self.tree.column(name, width=width)
 
     def _update_grid_hscroll(self) -> None:
         """列幅合計が表示幅を超えたら横スクロールを出す。"""
@@ -263,6 +297,7 @@ class AutoInputApp:
             return
         try:
             self._layout_initial_grid_columns()
+            self._fill_command_column()
             self._update_grid_hscroll()
             self.data_panel.sync_columns()
             if hasattr(self, "grid_editor") and not self.grid_editor.is_editing:
@@ -294,6 +329,7 @@ class AutoInputApp:
         return column in (
             DataGridEditor.LABEL_COL,
             DataGridEditor.COMMAND_COL,
+            DataGridEditor.FLOW_COL,
         )
 
     def _register_hwnd(self) -> None:
@@ -321,37 +357,26 @@ class AutoInputApp:
         left_wrap.rowconfigure(1, weight=1)
         self.paned.add(left_wrap, weight=3)
 
+        # 「フロー」の操作と「アプリ」の操作を分けて並べる。
         left_toolbar = ttk.Frame(left_wrap)
         left_toolbar.grid(row=0, column=0, sticky=tk.W, pady=(0, 4))
 
-        self.move_up_btn = ttk.Button(
-            left_toolbar, text="↑", width=3, command=self._move_flow_up
-        )
-        self.move_up_btn.pack(side=tk.LEFT)
-        self.move_down_btn = ttk.Button(
-            left_toolbar, text="↓", width=3, command=self._move_flow_down
-        )
-        self.move_down_btn.pack(side=tk.LEFT, padx=(4, 0))
-        self.add_flow_btn = ttk.Button(
-            left_toolbar, text="フロー挿入", command=self._add_flow
-        )
-        self.add_flow_btn.pack(side=tk.LEFT, padx=(8, 0))
-        self.remove_flow_btn = ttk.Button(
-            left_toolbar, text="フロー削除", command=self._remove_flow
-        )
-        self.remove_flow_btn.pack(side=tk.LEFT, padx=(4, 0))
-        self.image_template_btn = ttk.Button(
-            left_toolbar,
-            text="画像登録",
-            command=self._open_image_templates,
-        )
-        self.image_template_btn.pack(side=tk.LEFT, padx=(8, 0))
-        self.settings_btn = ttk.Button(
-            left_toolbar,
-            text="設定",
-            command=self._open_settings,
-        )
-        self.settings_btn.pack(side=tk.LEFT, padx=(8, 0))
+        def tool(text: str, command, tip: str, *, width: int | None = None) -> ttk.Button:
+            button = ttk.Button(left_toolbar, text=text, command=command, width=width)
+            button.pack(side=tk.LEFT, padx=(4, 0) if left_toolbar.winfo_children()[:-1] else 0)
+            Tooltip(button, tip)
+            return button
+
+        def separator() -> None:
+            ttk.Separator(left_toolbar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=(8, 4))
+
+        self.move_up_btn = tool("↑", self._move_flow_up, "フローを上へ（Alt+↑）", width=3)
+        self.move_down_btn = tool("↓", self._move_flow_down, "フローを下へ（Alt+↓）", width=3)
+        self.add_flow_btn = tool("フロー挿入", self._add_flow, "選択中のフローの下に空のフローを挿入（Ctrl+N）")
+        self.remove_flow_btn = tool("フロー削除", self._remove_flow, "選択中のフローを削除（Delete）")
+        separator()
+        self.image_template_btn = tool("画像登録", self._open_image_templates, "[Image:…] で使う画像を登録・管理")
+        self.settings_btn = tool("設定", self._open_settings, "開始ホットキー・待機時間・安全設定など")
         self.topmost_var = tk.BooleanVar(value=self.controller.state.always_on_top)
         self.topmost_btn = ttk.Checkbutton(
             left_toolbar,
@@ -360,6 +385,7 @@ class AutoInputApp:
             command=self._toggle_always_on_top,
         )
         self.topmost_btn.pack(side=tk.LEFT, padx=(8, 0))
+        Tooltip(self.topmost_btn, "この画面をほかのウィンドウより手前に固定")
         self.root.attributes("-topmost", self.controller.state.always_on_top)
 
         grid_frame = ttk.LabelFrame(left_wrap, text="フロー", padding=4)
@@ -399,6 +425,7 @@ class AutoInputApp:
             xscrollcommand=self._on_tree_xscroll,
         )
         configure_processing_tag(self.tree)
+        configure_invalid_tag(self.tree)
         self.tree.grid(row=0, column=0, sticky=tk.NSEW)
         scroll.grid(row=0, column=1, sticky=tk.NS)
         self._hscroll.grid(row=1, column=0, sticky=tk.EW)
@@ -408,7 +435,6 @@ class AutoInputApp:
             self._on_grid_column_resize,
             add="+",
         )
-        self.tree.bind("<ButtonRelease-1>", self._on_grid_single_click, add="+")
         self.tree.bind("<MouseWheel>", self._on_grid_shift_wheel, add="+")
         self._hscroll.bind("<MouseWheel>", self._on_hscroll_wheel)
 
@@ -422,6 +448,9 @@ class AutoInputApp:
             bd=1,
         )
         self.status_label.grid(row=2, column=0, sticky=tk.EW, pady=(4, 0))
+        self.status_label.bind("<Button-1>", self._jump_to_first_invalid)
+        self._status_fg = self.status_label.cget("fg")
+        self._grid_font = tkfont.nametofont("TkDefaultFont")
 
         right_wrap = ttk.Frame(self.paned, padding=(4, 0, 0, 0))
         right_wrap.columnconfigure(0, weight=1)
@@ -697,20 +726,59 @@ class AutoInputApp:
             on_export=self._export_scenario,
         )
 
-    def _on_grid_single_click(self, event) -> None:
-        if self.controller.state.is_inputting:
+    def _shortcut(self, action) -> str | None:
+        """画面全体のショートカット。セル編集中・実行中は入力欄に任せる。"""
+        if self.controller.state.is_inputting or self.grid_editor.is_editing:
+            return None
+        action()
+        return "break"
+
+    def _on_grid_delete_key(self, _event=None) -> str | None:
+        """Delete でフローを削除する。中身がある行は確認してから。"""
+        if self.controller.state.is_inputting or self.grid_editor.is_editing:
+            return None
+        self.grid_editor._ensure_focus()
+        row_index = self.grid_editor.focus_row_index
+        commands = self.controller.state.commands
+        command = commands[row_index] if 0 <= row_index < len(commands) else ""
+        if command.strip() and not messagebox.askyesno(
+            "フロー削除",
+            f"フロー{row_index + 1} を削除しますか？\n{command}",
+            parent=self.root,
+        ):
+            return "break"
+        self._remove_flow()
+        return "break"
+
+    def _grid_cell_tooltip(self, item: str, column: str) -> str | None:
+        """セルのツールチップ: 誤りのある行はエラー、ほかは列幅に収まらない全文。"""
+        row_index = self.tree.index(item)
+        error = getattr(self, "_invalid_rows", {}).get(row_index)
+        if error and column in (DataGridEditor.COMMAND_COL, "#1"):
+            return f"{INVALID_MARK} {error}"
+        try:
+            index = int(column.lstrip("#")) - 1
+            value = str(self.tree.item(item, "values")[index])
+        except (ValueError, IndexError):
+            return None
+        name = self._GRID_COL_RATIOS[index][0]
+        width = int(self.tree.column(name, "width"))
+        if value and self._grid_font.measure(value) > width - 8:
+            return value
+        return None
+
+    def _jump_to_first_invalid(self, _event=None) -> None:
+        """ステータスバーのクリックで、最初の誤りのある行のコマンドを編集する。"""
+        invalid = getattr(self, "_invalid_rows", {})
+        if not invalid or self.controller.state.is_inputting:
             return
-        region = self.tree.identify_region(event.x, event.y)
-        if region != "cell":
+        row_index = min(invalid)
+        items = self.tree.get_children()
+        if row_index >= len(items):
             return
-        column = self.tree.identify_column(event.x)
-        if column != DataGridEditor.FLOW_COL:
-            return
-        item = self.tree.identify_row(event.y)
-        if not item:
-            return
-        self.grid_editor.focus_row_index = self.tree.index(item)
-        self._edit_flow_control()
+        self.tree.see(items[row_index])
+        self.grid_editor.focus_row_index = row_index
+        self.grid_editor._begin_cell_edit(items[row_index], DataGridEditor.COMMAND_COL)
 
     def _refresh_ui(self) -> None:
         if not self._on_ui_thread():
@@ -729,6 +797,8 @@ class AutoInputApp:
     def _apply_grid_rows(self, highlight: int | None) -> bool:
         """グリッドを更新する。全削除した場合 True。"""
         rows = self.controller.grid_rows()
+        invalid = self._invalid_rows
+        rows = [marked_row_values(row, index in invalid) for index, row in enumerate(rows)]
         items = self.tree.get_children()
         if (
             self.controller.state.is_inputting
@@ -738,7 +808,7 @@ class AutoInputApp:
                 self.tree.item(
                     item,
                     values=row,
-                    tags=row_tags_for_index(row_index, highlight),
+                    tags=row_tags_for_index(row_index, highlight, invalid),
                 )
             return False
         for item in items:
@@ -748,7 +818,7 @@ class AutoInputApp:
                 "",
                 tk.END,
                 values=row,
-                tags=row_tags_for_index(row_index, highlight),
+                tags=row_tags_for_index(row_index, highlight, invalid),
             )
         return True
 
@@ -764,11 +834,22 @@ class AutoInputApp:
 
     def _apply_refresh(self) -> None:
         st = self.controller.state
+        self._invalid_rows = self.controller.invalid_flow_errors()
         if st.is_inputting:
             text = st.status_message
         else:
             text = self.controller.status_bar_text()
-        self.status_label.config(text=text)
+        invalid = getattr(self, "_invalid_rows", {})
+        if invalid and not st.is_inputting:
+            first = min(invalid) + 1
+            text = f"{INVALID_MARK} フロー{first} の書き方に誤りがあります（クリックで修正）" + (
+                f"　ほか {len(invalid) - 1} 行" if len(invalid) > 1 else ""
+            )
+        self.status_label.config(
+            text=text,
+            fg=INVALID_FG if invalid and not st.is_inputting else self._status_fg,
+            cursor="hand2" if invalid and not st.is_inputting else "",
+        )
         if self.topmost_var.get() != st.always_on_top:
             self.topmost_var.set(st.always_on_top)
             self.root.attributes("-topmost", st.always_on_top)

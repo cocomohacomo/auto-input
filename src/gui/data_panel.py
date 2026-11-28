@@ -21,6 +21,7 @@ from src.gui.sheet_viewer import (
     SheetViewer,
 )
 from src.gui.tree_column_fit import fit_treeview_columns
+from src.gui.widgets import Tooltip
 from src.infra.debug_log import debug_log
 
 DATA_FILE_TYPES: tuple[tuple[str, str], ...] = (
@@ -107,64 +108,47 @@ class DataPanel(ttk.Frame):
         self.columnconfigure(0, weight=1)
         self.rowconfigure(1, weight=1)
 
+        # 2 段に分ける。1 段目: ファイルと表示の切り替え、2 段目: カレント行の移動。
+        # 1 段に並べると、窓が狭いとき行の移動ボタンが右端の外へ押し出されて見えなくなる。
         header = ttk.Frame(self)
-        header.grid(row=0, column=0, sticky=tk.W, pady=(0, 4))
-        self.file_btn = ttk.Button(
-            header,
-            text="ファイル選択",
-            command=self._browse,
-        )
+        header.grid(row=0, column=0, sticky=tk.EW, pady=(0, 4))
+        file_row = ttk.Frame(header)
+        file_row.pack(fill=tk.X)
+        self.file_btn = ttk.Button(file_row, text="ファイル選択", command=self._browse)
         self.file_btn.pack(side=tk.LEFT)
-        self.clear_btn = ttk.Button(
-            header,
-            text="クリア",
-            command=self._clear,
-        )
+        self.clear_btn = ttk.Button(file_row, text="クリア", command=self._clear)
         self.clear_btn.pack(side=tk.LEFT, padx=(4, 0))
-        view_box = ttk.Frame(header)
-        view_box.pack(side=tk.LEFT, padx=(8, 0))
-        ttk.Radiobutton(
-            view_box,
-            text="テーブル",
-            value=DATA_VIEW_TABLE,
-            variable=self.view_var,
-            command=self._change_view,
-        ).pack(side=tk.LEFT)
-        ttk.Radiobutton(
-            view_box,
-            text="シート",
-            value=DATA_VIEW_SHEET,
-            variable=self.view_var,
-            command=self._change_view,
-        ).pack(side=tk.LEFT, padx=(4, 0))
-        self.sheet_combo = ttk.Combobox(
-            view_box,
-            state="readonly",
-            width=14,
-        )
-        self.sheet_combo.pack(side=tk.LEFT, padx=(8, 0))
-        self.sheet_combo.bind(
-            "<<ComboboxSelected>>",
-            self._change_sheet,
-        )
-        self.row_label = ttk.Label(view_box, text="行: -")
-        self.row_label.pack(side=tk.LEFT, padx=(8, 6))
-        self.first_btn = ttk.Button(
-            view_box, text="\u226a", width=3, command=self._on_first
-        )
-        self.first_btn.pack(side=tk.LEFT)
-        self.prev_btn = ttk.Button(
-            view_box, text="<", width=3, command=self._on_prev
-        )
-        self.prev_btn.pack(side=tk.LEFT, padx=(4, 0))
-        self.next_btn = ttk.Button(
-            view_box, text=">", width=3, command=self._on_next
-        )
-        self.next_btn.pack(side=tk.LEFT, padx=(4, 0))
-        self.last_btn = ttk.Button(
-            view_box, text="\u226b", width=3, command=self._on_last
-        )
-        self.last_btn.pack(side=tk.LEFT, padx=(4, 0))
+        ttk.Separator(file_row, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=8)
+        for text, value in (("テーブル", DATA_VIEW_TABLE), ("シート", DATA_VIEW_SHEET)):
+            ttk.Radiobutton(
+                file_row,
+                text=text,
+                value=value,
+                variable=self.view_var,
+                command=self._change_view,
+            ).pack(side=tk.LEFT, padx=(0, 4))
+
+        nav_row = ttk.Frame(header)
+        nav_row.pack(fill=tk.X, pady=(4, 0))
+        self.first_btn = ttk.Button(nav_row, text="\u226a", width=3, command=self._on_first)
+        self.prev_btn = ttk.Button(nav_row, text="<", width=3, command=self._on_prev)
+        self.next_btn = ttk.Button(nav_row, text=">", width=3, command=self._on_next)
+        self.last_btn = ttk.Button(nav_row, text="\u226b", width=3, command=self._on_last)
+        for index, button in enumerate((self.first_btn, self.prev_btn, self.next_btn, self.last_btn)):
+            button.pack(side=tk.LEFT, padx=(0 if index == 0 else 4, 0))
+        self.row_label = ttk.Label(nav_row, text="行: -")
+        self.row_label.pack(side=tk.LEFT, padx=(8, 0))
+        self.sheet_combo = ttk.Combobox(nav_row, state="readonly", width=12)
+        self.sheet_combo.pack(side=tk.RIGHT, padx=(8, 0), fill=tk.X, expand=True)
+        self.sheet_combo.bind("<<ComboboxSelected>>", self._change_sheet)
+        Tooltip(self.sheet_combo, "シート表示・[CurrentSheet] で使うシート")
+        for button, tip in (
+            (self.first_btn, "最初の行"),
+            (self.prev_btn, "前の行"),
+            (self.next_btn, "次の行"),
+            (self.last_btn, "最後の行"),
+        ):
+            Tooltip(button, tip)
 
         preview_frame = ttk.LabelFrame(self, text="データ", padding=4)
         preview_frame.grid(row=1, column=0, sticky=tk.NSEW)

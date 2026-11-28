@@ -10,8 +10,9 @@ from src.controller.app_state import MIN_FLOWS
 from src.controller import nav_lists
 from src.domain.image_template import ImageTemplate, MAX_IMAGE_TEMPLATES, validate_template_id
 from src.domain.flow_control import FlowControl, format_flow_control_summary
-from src.domain.nav_parse import normalize_nav_line
-from src.domain.scope import header_name_to_data_id
+from src.domain.nav_parse import normalize_nav_line, validate_nav_line
+from src.domain.scope import header_name_to_data_id, is_blank_command
+from src.messages import NAV_PARSE_WARNING
 
 
 class FlowEditingMixin:
@@ -355,6 +356,17 @@ class FlowEditingMixin:
 
     def _format_flow_control(self, control: FlowControl | None) -> str:
         return format_flow_control_summary(control)
+
+    def invalid_flow_errors(self) -> dict[int, str]:
+        """書き方に誤りがあるフロー（0 始まりの行番号 → エラーの説明）。"""
+        errors: dict[int, str] = {}
+        for index, line in enumerate(self.state.commands):
+            if is_blank_command(line):
+                continue
+            result = validate_nav_line(line)
+            if not result.ok:
+                errors[index] = result.error_message or NAV_PARSE_WARNING
+        return errors
 
     def grid_rows(self) -> list[tuple[int, str, str, str, str]]:
         """グリッド表示用（フロー / ラベル / コマンド / 評価値 / フロー制御）。"""

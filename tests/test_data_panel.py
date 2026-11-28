@@ -233,11 +233,11 @@ class TestDataPanelSheetView(unittest.TestCase):
         panel = self._make_panel()
         self.assertIs(panel.row_label.master, panel.sheet_combo.master)
         self.assertIs(panel.first_btn.master, panel.sheet_combo.master)
+        # 行の移動は 2 段目にまとめ、ファイル操作の段とは分ける（窓が狭くても見える）。
+        self.assertIsNot(panel.first_btn.master, panel.file_btn.master)
         slaves = panel.sheet_combo.master.pack_slaves()
-        self.assertLess(
-            slaves.index(panel.sheet_combo),
-            slaves.index(panel.row_label),
-        )
+        self.assertLess(slaves.index(panel.last_btn), slaves.index(panel.row_label))
+        self.assertLess(slaves.index(panel.row_label), slaves.index(panel.sheet_combo))
 
     def test_file_dialog_accepts_xls(self) -> None:
         patterns = " ".join(pattern for _label, pattern in DATA_FILE_TYPES)

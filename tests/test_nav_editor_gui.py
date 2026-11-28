@@ -165,3 +165,44 @@ class TestPalette(_GuiCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMainWindowLayout(unittest.TestCase):
+    """最小の窓でも、操作が窓の外にはみ出さず、誤りのある行が分かる。"""
+
+    def test_controls_fit_and_invalid_rows_marked(self) -> None:
+        import pathlib
+        import tempfile
+        from unittest.mock import patch
+
+        from src.gui.tree_highlight import INVALID_TAG
+
+        root = tk.Tk()
+        try:
+            with patch(
+                "src.infra.setting_store.config_path",
+                return_value=pathlib.Path(tempfile.mkdtemp()) / "config.json",
+            ):
+                from src.gui.app import AutoInputApp
+
+                app = AutoInputApp(root)
+                root.geometry("%dx%d" % AutoInputApp.MIN_WINDOW_SIZE)
+                app.controller.set_command(0, "[Tab],[Zzz]")
+                for _ in range(30):
+                    root.update()
+                width = root.winfo_width()
+                buttons = [
+                    app.move_up_btn, app.settings_btn, app.topmost_btn,
+                    app.data_panel.last_btn, app.data_panel.file_btn, app.data_panel.row_label,
+                ]
+                for widget in buttons:
+                    right = widget.winfo_rootx() - root.winfo_rootx() + widget.winfo_width()
+                    self.assertLessEqual(right, width, str(widget))
+                first = app.tree.get_children()[0]
+                self.assertIn(INVALID_TAG, app.tree.item(first, "tags"))
+                self.assertIn("フロー1", app.status_label.cget("text"))
+                columns = sum(int(app.tree.column(c, "width")) for c in app.tree["columns"])
+                self.assertLessEqual(columns, app.tree.winfo_width())
+                app.controller.shutdown(skip_save=True)
+        finally:
+            root.destroy()

@@ -46,14 +46,35 @@ def configure_processing_tag(tree: ttk.Treeview) -> None:
     )
 
 
+INVALID_TAG = "invalid"
+INVALID_BG = "#fde2e1"
+INVALID_FG = "#8a1c1c"
+INVALID_MARK = "\u26a0"
+
+
+def configure_invalid_tag(tree: ttk.Treeview) -> None:
+    """書き方に誤りがある行の色を設定する。"""
+    tree.tag_configure(INVALID_TAG, background=INVALID_BG, foreground=INVALID_FG)
+
+
 def row_tags_for_index(
     row_index: int,
     processing_index: int | None,
+    invalid_rows: frozenset[int] | set[int] | dict[int, str] = frozenset(),
 ) -> tuple[str, ...]:
-    """行挿入時に付けるタグを返す。"""
+    """行挿入時に付けるタグを返す（実行中の強調を優先）。"""
     if processing_index is not None and row_index == processing_index:
         return (PROCESSING_TAG,)
+    if row_index in invalid_rows:
+        return (INVALID_TAG,)
     return ()
+
+
+def marked_row_values(row: tuple, invalid: bool) -> tuple:
+    """誤りのある行は、フロー番号の前に ⚠ を付ける。"""
+    if not invalid:
+        return row
+    return (f"{INVALID_MARK} {row[0]}", *row[1:])
 
 
 def yview_for_highlight_row(

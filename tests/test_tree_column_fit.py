@@ -148,3 +148,31 @@ class TestInitialWindowWidth(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestLayoutWidths(unittest.TestCase):
+    """コマンド列が残りの幅を埋め、ほかの列は利用者の幅を保つ。"""
+
+    def setUp(self) -> None:
+        from src.gui.tree_column_fit import layout_widths
+
+        self.layout = layout_widths
+        self.preferred = {"order": 60, "label": 100, "command": 300, "sent": 100, "flow": 120}
+
+    def test_fill_column_takes_remaining_width(self) -> None:
+        widths = self.layout(self.preferred, "command", 1000)
+        self.assertEqual(widths["command"], 1000 - 380)
+        self.assertEqual(widths["label"], 100)
+        self.assertEqual(list(widths), list(self.preferred))
+
+    def test_narrow_window_shrinks_others_but_keeps_fill_minimum(self) -> None:
+        widths = self.layout(self.preferred, "command", 500, min_fill=160)
+        self.assertEqual(sum(widths.values()), 500)
+        self.assertGreaterEqual(widths["command"], 160)
+        self.assertTrue(all(widths[name] >= 48 for name in widths))
+        self.assertLess(widths["flow"], 120)
+
+    def test_too_narrow_falls_back_to_floors(self) -> None:
+        widths = self.layout(self.preferred, "command", 200, min_fill=160)
+        self.assertEqual(widths["command"], 160)
+        self.assertTrue(all(widths[name] == 48 for name in widths if name != "command"))

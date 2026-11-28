@@ -90,6 +90,7 @@ class DataGridEditor:
         on_move_up: Callable[[int], bool] | None = None,
         on_move_down: Callable[[int], bool] | None = None,
         can_edit_column: Callable[[str], bool] | None = None,
+        on_edit_flow_control: Callable[[], None] | None = None,
     ) -> None:
         self._root = root
         self._tree = tree
@@ -98,6 +99,7 @@ class DataGridEditor:
         self._on_label_commit = on_label_commit
         self._on_move_up = on_move_up
         self._on_move_down = on_move_down
+        self._on_edit_flow_control = on_edit_flow_control
         self._can_edit_column = can_edit_column or (
             lambda column: column in self.DEFAULT_EDITABLE_COLS
         )
@@ -442,6 +444,8 @@ class DataGridEditor:
             self._begin_command_edit(item)
         elif column == self.LABEL_COL:
             self._begin_label_edit(item)
+        elif column == self.FLOW_COL and self._on_edit_flow_control is not None:
+            self._on_edit_flow_control()
 
     def _begin_label_edit(self, item: str) -> None:
         if self._on_label_commit is None:

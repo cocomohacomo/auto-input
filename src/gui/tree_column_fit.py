@@ -34,6 +34,36 @@ def compute_column_widths(
     return widths
 
 
+def layout_widths(
+    preferred: dict[str, int],
+    fill: str,
+    visible_width: int,
+    *,
+    min_fill: int = 160,
+    floor: int = 48,
+) -> dict[str, int]:
+    """表示する列幅。fill 列に残りの幅をあて、ほかの列は利用者が決めた幅（preferred）。
+
+    入りきらないときは、ほかの列を比率を保って floor まで縮める（preferred は変えない。
+    窓を広げれば元の幅に戻る）。それでも入らなければ横スクロールに任せる。
+    """
+    others = {name: max(floor, int(width)) for name, width in preferred.items() if name != fill}
+    room = int(visible_width) - min_fill
+    total = sum(others.values())
+    if total > room and total > 0:
+        shrinkable = sum(width - floor for width in others.values())
+        excess = total - max(room, floor * len(others))
+        if shrinkable > 0:
+            ratio = min(1.0, excess / shrinkable)
+            others = {
+                name: max(floor, round(width - (width - floor) * ratio))
+                for name, width in others.items()
+            }
+    widths = dict(others)
+    widths[fill] = max(min_fill, int(visible_width) - sum(others.values()))
+    return {name: widths[name] for name in preferred}
+
+
 def needs_horizontal_scroll(
     total_width: int,
     visible_width: int,
