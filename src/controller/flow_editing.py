@@ -368,10 +368,37 @@ class FlowEditingMixin:
                 errors[index] = result.error_message or NAV_PARSE_WARNING
         return errors
 
+    def _planned_values(self, line: str, context) -> str:
+        """実行前の評価値の見込み（カレント行で [Table:…] / [Data:…] が送る値）。"""
+        from src.domain.nav_parse import is_data_token, parse_nav_line
+        from src.services.data_values import resolve_data_token_value
+
+        try:
+            tokens = parse_nav_line(line)
+        except ValueError:
+            return ""
+        values: list[str] = []
+        for token in tokens:
+            if not is_data_token(token):
+                continue
+            try:
+                value = resolve_data_token_value(token, context)
+            except ValueError:
+                continue
+            if value:
+                values.append(str(value))
+        return f"予定: {' / '.join(values)}" if values else ""
+
     def grid_rows(self) -> list[tuple[int, str, str, str, str]]:
         """グリッド表示用（フロー / ラベル / コマンド / 評価値 / フロー制御）。"""
         result: list[tuple[int, str, str, str, str]] = []
         flow_count = max(MIN_FLOWS, len(self.state.commands))
+        excel = self.state.excel
+        preview_context = (
+            self._build_execution_context()
+            if excel is not None and excel.rows and not self.state.is_inputting
+            else None
+        )
         for idx in range(flow_count):
             label = (
                 self.state.flow_labels[idx]
@@ -388,6 +415,8 @@ class FlowEditingMixin:
                 if idx < len(self.state.flow_sent_data)
                 else ""
             )
+            if not sent and preview_context is not None and command.strip():
+                sent = self._planned_values(command, preview_context)
             control = (
                 self.state.flow_controls[idx]
                 if idx < len(self.state.flow_controls)

@@ -8,6 +8,7 @@ from tkinter import messagebox, ttk
 
 from src.domain.nav_parse import validate_nav_line
 from src.gui.nav_autocomplete import NavCommandAutocomplete
+from src.gui.tree_highlight import COMMAND_PLACEHOLDER
 from src.infra.debug_log import debug_log
 from src.infra.setting_store import record_recent_nav_tokens
 from src.messages import NAV_PARSE_WARNING
@@ -509,6 +510,8 @@ class DataGridEditor:
         x, y, w, h = bbox
         values = self._tree.item(item, "values")
         current = values[2] if len(values) > 2 else ""
+        if current == COMMAND_PLACEHOLDER:
+            current = ""
         if replace_with is not None:
             current = replace_with
         self._edit_item = item

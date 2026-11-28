@@ -70,6 +70,15 @@ def row_tags_for_index(
     return ()
 
 
+PLACEHOLDER_TAG = "placeholder"
+COMMAND_PLACEHOLDER = "（ダブルクリックでコマンドを入力　例: [Table:1],[Tab]）"
+
+
+def configure_placeholder_tag(tree: ttk.Treeview) -> None:
+    """入力例を出している行は薄い色にする。"""
+    tree.tag_configure(PLACEHOLDER_TAG, foreground="#8a94a3")
+
+
 def marked_row_values(row: tuple, invalid: bool) -> tuple:
     """誤りのある行は、フロー番号の前に ⚠ を付ける。"""
     if not invalid:

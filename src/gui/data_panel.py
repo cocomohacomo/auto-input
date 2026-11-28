@@ -190,6 +190,20 @@ class DataPanel(ttk.Frame):
         self._vscroll.grid(row=0, column=1, sticky=tk.NS)
         self._hscroll.grid(row=1, column=0, sticky=tk.EW)
         self._hscroll.grid_remove()
+        # データ未読込のとき、空の表の代わりに何をすればよいかを出す（クリックでファイル選択）。
+        self.empty_hint = tk.Label(
+            preview_frame,
+            text=(
+                "データファイル（Excel / CSV）を読み込むと、\n"
+                "カレント行の値がここに出ます。\n\n"
+                "［ファイル選択］またはここをクリック"
+            ),
+            fg="#5f6b7a",
+            bg="#ffffff",
+            justify=tk.CENTER,
+            cursor="hand2",
+        )
+        self.empty_hint.bind("<Button-1>", lambda _e: self._browse())
         self.tree.bind(
             "<ButtonRelease-1>",
             self._on_column_resize,
@@ -520,6 +534,10 @@ class DataPanel(ttk.Frame):
         self.file_status_label.config(
             text=Path(path).name if path else "（未選択）",
         )
+        if path:
+            self.empty_hint.place_forget()
+        else:
+            self.empty_hint.place(relx=0.5, rely=0.4, anchor=tk.CENTER)
         self.row_label.config(text=row_label)
         mode = self._view_mode()
         self.view_var.set(mode)

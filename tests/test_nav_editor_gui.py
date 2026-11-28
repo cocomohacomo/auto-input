@@ -200,9 +200,59 @@ class TestMainWindowLayout(unittest.TestCase):
                     self.assertLessEqual(right, width, str(widget))
                 first = app.tree.get_children()[0]
                 self.assertIn(INVALID_TAG, app.tree.item(first, "tags"))
-                self.assertIn("フロー1", app.status_label.cget("text"))
+                self.assertIn("フロー1", app.status_bar.text())
                 columns = sum(int(app.tree.column(c, "width")) for c in app.tree["columns"])
                 self.assertLessEqual(columns, app.tree.winfo_width())
                 app.controller.shutdown(skip_save=True)
         finally:
             root.destroy()
+
+
+class TestFlowControlPanel(unittest.TestCase):
+    """フロー制御の詳細欄（ダイアログの代わり）。"""
+
+    def setUp(self) -> None:
+        from src.gui.flow_control_panel import FlowControlPanel
+
+        self.root = tk.Tk()
+        self.changes: list = []
+        self.panel = FlowControlPanel(self.root, on_change=lambda row, c: self.changes.append((row, c)))
+        self.panel.pack(fill=tk.X)
+        self.root.update()
+
+    def tearDown(self) -> None:
+        self.root.destroy()
+
+    def test_load_does_not_report_change_and_hides_details_when_disabled(self) -> None:
+        from src.domain.flow_control import FlowControl
+
+        self.panel.load(1, FlowControl(), flow_count=3)
+        self.root.update()
+        self.assertEqual(self.changes, [])
+        self.assertFalse(self.panel._detail.winfo_ismapped())
+        self.assertIn("フロー2", self.panel.cget("text"))
+
+    def test_enable_and_edit_apply_immediately(self) -> None:
+        from src.domain.flow_control import ON_MATCH_SKIP_TO, FlowControl
+
+        self.panel.load(0, FlowControl(), flow_count=3)
+        self.panel.enabled_var.set(True)
+        self.panel._on_enabled()
+        self.root.update()
+        self.assertTrue(self.panel._detail.winfo_ismapped())
+        self.assertTrue(self.changes[-1][1].enabled)
+        self.panel.value_var.set("NG")
+        self.panel._apply_value_now()
+        self.panel.action_var.set(ON_MATCH_SKIP_TO)
+        self.panel.target_var.set("3")
+        self.panel._apply()
+        row, control = self.changes[-1]
+        self.assertEqual((row, control.value, control.on_match, control.target_flow), (0, "NG", ON_MATCH_SKIP_TO, 3))
+
+    def test_pending_value_is_flushed_to_previous_flow_on_switch(self) -> None:
+        from src.domain.flow_control import FlowControl
+
+        self.panel.load(0, FlowControl(enabled=True), flow_count=3)
+        self.panel.value_var.set("abc")
+        self.panel.load(2, FlowControl(), flow_count=3)
+        self.assertEqual((self.changes[-1][0], self.changes[-1][1].value), (0, "abc"))

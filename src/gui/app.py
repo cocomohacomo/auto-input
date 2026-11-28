@@ -16,7 +16,9 @@ from src.paths import APP_VERSION
 from src.gui.data_panel import DataPanel
 from src.gui.grid_editor import DataGridEditor
 from src.gui.main_thread import MainThreadDispatcher
-from src.gui.flow_control_editor import FlowControlEditor
+from src.gui.flow_control_panel import FlowControlPanel
+from src.gui.status_bar import StatusBar
+from src.controller.status_view import ACTION_EDIT_COMMAND, ACTION_FIX_INVALID, ACTION_LOAD_DATA
 from src.gui.image_template_manager import ImageTemplateManager
 from src.gui.settings_dialog import SettingsDialog, SettingsForm
 from src.gui.widgets import Tooltip, TreeCellTooltip
@@ -27,7 +29,9 @@ from src.gui.tree_column_fit import (
     scale_xview_scroll_args,
 )
 from src.gui.tree_highlight import (
-    INVALID_FG,
+    COMMAND_PLACEHOLDER,
+    PLACEHOLDER_TAG,
+    configure_placeholder_tag,
     INVALID_MARK,
     configure_invalid_tag,
     configure_processing_tag,
@@ -426,6 +430,7 @@ class AutoInputApp:
         )
         configure_processing_tag(self.tree)
         configure_invalid_tag(self.tree)
+        configure_placeholder_tag(self.tree)
         self.tree.grid(row=0, column=0, sticky=tk.NSEW)
         scroll.grid(row=0, column=1, sticky=tk.NS)
         self._hscroll.grid(row=1, column=0, sticky=tk.EW)
@@ -438,18 +443,13 @@ class AutoInputApp:
         self.tree.bind("<MouseWheel>", self._on_grid_shift_wheel, add="+")
         self._hscroll.bind("<MouseWheel>", self._on_hscroll_wheel)
 
-        self.status_label = tk.Label(
-            left_wrap,
-            text="待機中",
-            anchor=tk.W,
-            padx=8,
-            pady=3,
-            relief=tk.SUNKEN,
-            bd=1,
-        )
-        self.status_label.grid(row=2, column=0, sticky=tk.EW, pady=(4, 0))
-        self.status_label.bind("<Button-1>", self._jump_to_first_invalid)
-        self._status_fg = self.status_label.cget("fg")
+        # 選択中のフローのフロー制御（ダイアログではなく、表の下でその場で編集する）。
+        self.flow_panel = FlowControlPanel(left_wrap, on_change=self.controller.set_flow_control)
+        self.flow_panel.grid(row=2, column=0, sticky=tk.EW, pady=(4, 0))
+        self.tree.bind("<<TreeviewSelect>>", lambda _e: self._sync_flow_panel(), add="+")
+
+        self.status_bar = StatusBar(left_wrap, on_action=self._on_status_action)
+        self.status_bar.grid(row=3, column=0, sticky=tk.EW, pady=(4, 0))
         self._grid_font = tkfont.nametofont("TkDefaultFont")
 
         right_wrap = ttk.Frame(self.paned, padding=(4, 0, 0, 0))
@@ -570,27 +570,44 @@ class AutoInputApp:
             self.grid_editor.focus_row_index = new_index
 
     def _edit_flow_control(self) -> None:
+        """表のフロー制御列で F2 / ダブルクリック: 下の詳細欄へ移る。"""
         if self.controller.state.is_inputting:
             return
-        self.grid_editor._ensure_focus()
-        row_index = self.grid_editor.focus_row_index
-        max_flow = len(self.controller.state.commands)
-        if max_flow < 1:
-            messagebox.showinfo("フロー制御", "フローがありません。")
+        self._sync_flow_panel()
+        self.flow_panel.focus_editor()
+
+    def _sync_flow_panel(self) -> None:
+        """詳細欄を、表で選んでいるフローに合わせる。"""
+        commands = self.controller.state.commands
+        if not commands or not hasattr(self, "grid_editor"):
             return
-        row_index = max(0, min(row_index, max_flow - 1))
-        control = self.controller.get_flow_control(row_index)
-
-        def on_save(updated) -> None:
-            self.controller.set_flow_control(row_index, updated)
-
-        FlowControlEditor(
-            self.root,
-            flow_number=row_index + 1,
-            control=control,
-            max_flow=max_flow,
-            on_save=on_save,
+        row_index = max(0, min(self.grid_editor.focus_row_index, len(commands) - 1))
+        control = self.controller.get_flow_control(row_index).normalized()
+        busy = self.controller.state.is_inputting
+        self.flow_panel.set_enabled(not busy)
+        if self.flow_panel.row_index == row_index and self.flow_panel.current_control() == control:
+            # 同じ内容なら作り直さない（比較値を打っている途中のカーソルを動かさない）。
+            self.flow_panel.set_target_count(len(commands))
+            return
+        self.flow_panel.load(
+            row_index,
+            self.controller.get_flow_control(row_index),
+            flow_count=len(commands),
         )
+
+    def _on_status_action(self, action: str) -> None:
+        """ステータスバーのクリック: 開始できない原因の場所へ。"""
+        if self.controller.state.is_inputting:
+            return
+        if action == ACTION_FIX_INVALID:
+            self._jump_to_first_invalid()
+        elif action == ACTION_LOAD_DATA:
+            self.data_panel._browse()
+        elif action == ACTION_EDIT_COMMAND:
+            items = self.tree.get_children()
+            if items:
+                self.grid_editor.focus_row_index = 0
+                self.grid_editor._begin_cell_edit(items[0], DataGridEditor.COMMAND_COL)
 
     def _open_image_templates(self) -> None:
         if self.controller.state.is_inputting:
@@ -799,6 +816,17 @@ class AutoInputApp:
         rows = self.controller.grid_rows()
         invalid = self._invalid_rows
         rows = [marked_row_values(row, index in invalid) for index, row in enumerate(rows)]
+        # まだ何も入力していなければ、最初の行に入力例を出す。
+        placeholder = not any(command.strip() for command in self.controller.state.commands)
+        if placeholder and rows:
+            first = rows[0]
+            rows[0] = (first[0], first[1], COMMAND_PLACEHOLDER, *first[3:])
+
+        def tags(row_index: int) -> tuple[str, ...]:
+            if placeholder and row_index == 0:
+                return (PLACEHOLDER_TAG,)
+            return row_tags_for_index(row_index, highlight, invalid)
+
         items = self.tree.get_children()
         if (
             self.controller.state.is_inputting
@@ -808,7 +836,7 @@ class AutoInputApp:
                 self.tree.item(
                     item,
                     values=row,
-                    tags=row_tags_for_index(row_index, highlight, invalid),
+                    tags=tags(row_index),
                 )
             return False
         for item in items:
@@ -818,7 +846,7 @@ class AutoInputApp:
                 "",
                 tk.END,
                 values=row,
-                tags=row_tags_for_index(row_index, highlight, invalid),
+                tags=tags(row_index),
             )
         return True
 
@@ -835,21 +863,7 @@ class AutoInputApp:
     def _apply_refresh(self) -> None:
         st = self.controller.state
         self._invalid_rows = self.controller.invalid_flow_errors()
-        if st.is_inputting:
-            text = st.status_message
-        else:
-            text = self.controller.status_bar_text()
-        invalid = getattr(self, "_invalid_rows", {})
-        if invalid and not st.is_inputting:
-            first = min(invalid) + 1
-            text = f"{INVALID_MARK} フロー{first} の書き方に誤りがあります（クリックで修正）" + (
-                f"　ほか {len(invalid) - 1} 行" if len(invalid) > 1 else ""
-            )
-        self.status_label.config(
-            text=text,
-            fg=INVALID_FG if invalid and not st.is_inputting else self._status_fg,
-            cursor="hand2" if invalid and not st.is_inputting else "",
-        )
+        self.status_bar.show(self.controller.status_view())
         if self.topmost_var.get() != st.always_on_top:
             self.topmost_var.set(st.always_on_top)
             self.root.attributes("-topmost", st.always_on_top)
@@ -861,6 +875,7 @@ class AutoInputApp:
         )
         if not self.grid_editor.is_editing:
             grid_rebuilt = self._apply_grid_rows(highlight)
+        self._sync_flow_panel()
 
         busy = st.is_inputting
         focus = self.grid_editor.focus_row_index

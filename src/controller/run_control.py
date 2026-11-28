@@ -30,6 +30,7 @@ from src.domain.scope import (
 from src.domain.trigger_parse import DEFAULT_HOTKEY, hotkey_description, parse_hotkey
 from src.infra import win_keyboard, win_window
 from src.infra.hotkey_listener import HotkeyListener
+from src.controller.status_view import StatusView, build_status_view
 from src.messages import (
     CELL_REF_NO_SHEET,
     COMMAND_NOT_SET,
@@ -413,6 +414,29 @@ class RunControlMixin:
             self.notify_change()
 
         self._schedule_main(apply)
+
+    def status_view(self) -> StatusView:
+        """ステータスバーの表示（状態・開始/停止の方法・対象範囲）。"""
+        state = self.state
+        message = state.status_message.strip()
+        routine = {"", "待機中", "実行中", self._waiting_status_message()}
+        invalid = [] if state.is_inputting else [index + 1 for index in sorted(self.invalid_flow_errors())]
+        reason = None if state.is_inputting else self.input_block_reason()
+        row_text = self.data_row_label_text()
+        return build_status_view(
+            is_inputting=state.is_inputting,
+            running_message=message,
+            processing_flow=state.processing_flow_order,
+            flow_count=state.execution_flow_count,
+            hotkey=hotkey_description(state.trigger_command),
+            block_reason=reason,
+            invalid_flows=invalid,
+            data_not_ready_reason=DATA_NOT_READY,
+            command_not_set_reason=COMMAND_NOT_SET,
+            last_message="" if message in routine or message == reason else message,
+            row_text="" if row_text in ("行: -", "セル参照") else row_text,
+            stop_on_user_input=state.stop_on_user_input,
+        )
 
     def trigger_status_label(self) -> str:
         if self.state.is_inputting:
