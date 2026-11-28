@@ -256,3 +256,104 @@ class TestFlowControlPanel(unittest.TestCase):
         self.panel.value_var.set("abc")
         self.panel.load(2, FlowControl(), flow_count=3)
         self.assertEqual((self.changes[-1][0], self.changes[-1][1].value), (0, "abc"))
+
+
+class TestV27Gui(unittest.TestCase):
+    """メニュー・設定画面・フロー制御欄の v2.7 追加分。"""
+
+    def setUp(self) -> None:
+        import pathlib
+        import tempfile
+        from unittest.mock import patch
+
+        self.root = tk.Tk()
+        self._patch = patch(
+            "src.infra.setting_store.config_path",
+            return_value=pathlib.Path(tempfile.mkdtemp()) / "config.json",
+        )
+        self._patch.start()
+        from src.infra import setting_store
+
+        setting_store.reset_cache()
+        from src.gui.app import AutoInputApp
+
+        self.app = AutoInputApp(self.root)
+        for _ in range(10):
+            self.root.update()
+
+    def tearDown(self) -> None:
+        self.app.controller.shutdown(skip_save=True)
+        self.root.destroy()
+        self._patch.stop()
+
+    def pump(self) -> None:
+        for _ in range(5):
+            self.root.update()
+
+    def test_menu_follows_state(self) -> None:
+        app = self.app
+        app.batch_var.set(True)
+        app._run_menu.invoke(0)
+        self.assertFalse(app.controller.state.batch_mode)  # invoke でトグルされ、状態に合わせる
+        app.controller.set_run_options(batch_mode=True, dry_run=True)
+        self.pump()
+        self.assertTrue(app.batch_var.get())
+        self.assertTrue(app.dry_run_var.get())
+        self.assertEqual(str(app._record_menu.entrycget(1, "state")), "disabled")
+        app.controller.state.is_inputting = True
+        app._sync_menu()
+        self.assertEqual(str(app._run_menu.entrycget(0, "state")), "disabled")
+        self.assertEqual(str(app._run_menu.entrycget(8, "state")), "normal")
+        app.controller.state.is_inputting = False
+
+    def test_recent_menu(self) -> None:
+        app = self.app
+        app._fill_recent_menu()
+        self.assertEqual(str(app._recent_menu.entrycget(0, "state")), "disabled")
+        app.controller.remember_scenario("C:/a.json")
+        app._fill_recent_menu()
+        self.assertEqual(app._recent_menu.entrycget(0, "label"), "C:/a.json")
+
+    def test_settings_dialog_applies_options(self) -> None:
+        import src.gui.settings_dialog as sd
+
+        self.app._open_settings()
+        self.pump()
+        dialog = [w for w in self.root.winfo_children() if isinstance(w, sd.SettingsDialog)][0]
+        self.assertEqual(dialog.stop_hotkey_var.get(), "Ctrl+Alt+F12")
+        dialog.stop_hotkey_var.set("ctrl+alt+f10")
+        dialog.ime_off_var.set(True)
+        dialog.error_screenshot_var.set(False)
+        dialog._apply()
+        self.pump()
+        state = self.app.controller.state
+        self.assertEqual((state.stop_hotkey, state.ime_off_on_start, state.error_screenshot), ("Ctrl+Alt+F10", True, False))
+
+    def test_settings_dialog_rejects_duplicate_hotkey(self) -> None:
+        from unittest.mock import patch
+
+        import src.gui.settings_dialog as sd
+
+        self.app._open_settings()
+        self.pump()
+        dialog = [w for w in self.root.winfo_children() if isinstance(w, sd.SettingsDialog)][0]
+        dialog.pause_hotkey_var.set(dialog.trigger_var.get())
+        with patch("src.gui.settings_dialog.messagebox.showwarning") as warn:
+            self.assertFalse(dialog._commit_form())
+        warn.assert_called_once()
+        self.assertEqual(dialog._notebook.index("current"), 0)
+        dialog.destroy()
+
+    def test_flow_panel_data_column(self) -> None:
+        from src.domain.flow_control import ON_MATCH_NEXT_ROW, SOURCE_DATA_COLUMN, FlowControl
+
+        panel = self.app.flow_panel
+        panel.load(0, FlowControl(enabled=True, source=SOURCE_DATA_COLUMN, operator="empty", data_column=3, on_match=ON_MATCH_NEXT_ROW), flow_count=1)
+        self.pump()
+        self.assertTrue(panel.column_spin.winfo_ismapped())
+        self.assertTrue(panel.operator_box.winfo_ismapped())
+        self.assertGreater(panel.operator_box.winfo_width(), 20)
+        self.assertEqual(panel.current_control().data_column, 3)
+        panel.load(0, FlowControl(enabled=True), flow_count=1)
+        self.pump()
+        self.assertFalse(panel.column_spin.winfo_ismapped())

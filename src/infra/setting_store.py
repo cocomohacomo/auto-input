@@ -32,6 +32,7 @@ from src.infra.hardware_keyboard import (
 from src.infra.app_log import normalize_log_level
 # 互換のため、変換側の公開名もここから import できるようにする。
 from src.infra.setting_schema import (  # noqa: F401
+    OPTION_FIELDS,
     CONFIG_VERSION,
     DEFAULT_SCENARIO_NAME,
     FLOW_COLUMN_MIN_WIDTH,
@@ -212,6 +213,7 @@ def save_settings(
     on_empty_data: object = _UNSET,
     stop_on_user_input: bool | None = None,
     notify_on_finish: bool | None = None,
+    options: dict[str, object] | None = None,
     hardware_key_step_delay_ms: object = _UNSET,
     flow_interval_ms: object = _UNSET,
 ) -> None:
@@ -342,6 +344,10 @@ def save_settings(
         notify_on_finish=finish_notify,
         hardware_key_step_delay_ms=key_delay,
     )
+    # v2.7 の項目は options で渡したものだけ変え、ほかは今の値を引き継ぐ。
+    for name in OPTION_FIELDS:
+        value = (options or {}).get(name, getattr(current, name))
+        setattr(_active, name, list(value) if isinstance(value, list) else value)
     _write_json(_active)
 
 

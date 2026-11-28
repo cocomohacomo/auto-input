@@ -25,7 +25,15 @@ from src.domain.image_template import (
 )
 from src.domain.nav_parse import format_nav_line, parse_nav_line, upgrade_legacy_notation
 from src.domain.models import DATA_VIEW_ROW_LEGACY, DATA_VIEW_SHEET, DATA_VIEW_TABLE
-from src.domain.trigger_parse import DEFAULT_HOTKEY, format_hotkey, parse_hotkey
+from src.domain.trigger_parse import (
+    DEFAULT_HOTKEY,
+    DEFAULT_PAUSE_HOTKEY,
+    DEFAULT_STOP_HOTKEY,
+    HotkeyFormatError,
+    format_hotkey,
+    parse_hotkey,
+    parse_hotkey_strict,
+)
 from src.infra.hardware_keyboard import DEFAULT_STEP_DELAY_MS, normalize_step_delay_ms
 from src.infra.app_log import DEFAULT_LOG_LEVEL, normalize_log_level
 
@@ -93,6 +101,61 @@ class SettingFile:
     stop_on_user_input: bool = False
     notify_on_finish: bool = False
     hardware_key_step_delay_ms: int = DEFAULT_STEP_DELAY_MS
+    # v2.7 で追加（無い config は既定値で読む。旧版はこれらを無視する）
+    stop_hotkey: str = DEFAULT_STOP_HOTKEY
+    pause_hotkey: str = DEFAULT_PAUSE_HOTKEY
+    ime_off_on_start: bool = False
+    restore_clipboard: bool = False
+    error_screenshot: bool = True
+    recent_scenarios: list[str] = field(default_factory=list)
+
+
+# save_settings の options で個別に渡せる、v2.7 で足した項目。
+OPTION_FIELDS: tuple[str, ...] = (
+    "stop_hotkey",
+    "pause_hotkey",
+    "ime_off_on_start",
+    "restore_clipboard",
+    "error_screenshot",
+    "recent_scenarios",
+)
+MAX_RECENT_SCENARIOS = 8
+
+
+def normalize_optional_hotkey(value: object, default: str) -> str:
+    """停止・一時停止のホットキー。空は「使わない」。解釈できなければ既定値。"""
+    if value is None:
+        return default
+    text = str(value).strip()
+    if not text:
+        return ""
+    try:
+        return format_hotkey(parse_hotkey_strict(text))
+    except HotkeyFormatError:
+        return default
+
+
+def normalize_recent_scenarios(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    paths: list[str] = []
+    for item in value:
+        text = str(item).strip()
+        if text and text not in paths:
+            paths.append(text)
+    return paths[:MAX_RECENT_SCENARIOS]
+
+
+def normalize_options(data: dict) -> dict[str, object]:
+    """config の dict から v2.7 の項目を読む。"""
+    return {
+        "stop_hotkey": normalize_optional_hotkey(data.get("stop_hotkey"), DEFAULT_STOP_HOTKEY),
+        "pause_hotkey": normalize_optional_hotkey(data.get("pause_hotkey"), DEFAULT_PAUSE_HOTKEY),
+        "ime_off_on_start": _parse_bool(data.get("ime_off_on_start"), default=False),
+        "restore_clipboard": _parse_bool(data.get("restore_clipboard"), default=False),
+        "error_screenshot": _parse_bool(data.get("error_screenshot"), default=True),
+        "recent_scenarios": normalize_recent_scenarios(data.get("recent_scenarios")),
+    }
 
 
 def _looks_like_trigger(line: str) -> bool:
@@ -364,6 +427,7 @@ def _settings_from_data(data: dict) -> SettingFile:
                 DEFAULT_STEP_DELAY_MS,
             ),
         ),
+        **normalize_options(data),
     )
     flows = data.get("flows", [])
     if isinstance(flows, list):
@@ -451,6 +515,7 @@ def _settings_payload(settings: SettingFile) -> dict:
             settings.hardware_key_step_delay_ms,
         ),
     }
+    payload.update(normalize_options({name: getattr(settings, name) for name in OPTION_FIELDS}))
     return payload
 
 

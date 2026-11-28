@@ -11,6 +11,7 @@ from src.domain.flow_control import normalize_max_skip_count
 from src.domain.scope import invalid_command_orders
 from src.domain.trigger_parse import DEFAULT_HOTKEY, hotkey_error
 from src.infra import setting_store
+from src.infra.setting_schema import OPTION_FIELDS
 from src.messages import CONFIG_SAVE_ERROR, invalid_commands_loaded_message
 
 
@@ -46,6 +47,9 @@ class SettingsMixin:
         self.state.on_empty_data = settings.on_empty_data
         self.state.stop_on_user_input = settings.stop_on_user_input
         self.state.notify_on_finish = settings.notify_on_finish
+        for name in OPTION_FIELDS:
+            value = getattr(settings, name)
+            setattr(self.state, name, list(value) if isinstance(value, list) else value)
         self.state.hardware_key_step_delay_ms = (
             settings.hardware_key_step_delay_ms
         )
@@ -102,6 +106,7 @@ class SettingsMixin:
                     self.state.hardware_key_step_delay_ms
                 ),
                 flow_interval_ms=self.state.flow_interval_ms,
+                options={name: getattr(self.state, name) for name in OPTION_FIELDS},
             )
             return None
         except OSError as exc:
@@ -152,6 +157,8 @@ class SettingsMixin:
         settings, error = setting_store.validate_scenario_text(text)
         if error or settings is None:
             return error or "シナリオファイルの形式ではありません。"
+        # 最近使ったシナリオの一覧と停止・一時停止キーはアプリの持ち物なので、読み込んだファイルの値で消さない。
+        settings.recent_scenarios = list(self.state.recent_scenarios)
         try:
             setting_store.replace_settings(settings)
         except OSError as exc:
@@ -171,6 +178,25 @@ class SettingsMixin:
             self.state.status_message = "シナリオを読み込みました。"
             self.notify_change()
         return None
+
+    def remember_scenario(self, path: str) -> None:
+        """開いた・保存したシナリオを「最近使ったシナリオ」の先頭へ（C5）。"""
+        from src.infra.setting_schema import normalize_recent_scenarios
+
+        text = str(path).strip()
+        if not text:
+            return
+        self.state.recent_scenarios = normalize_recent_scenarios(
+            [text, *[item for item in self.state.recent_scenarios if item != text]],
+        )
+        self._autosave()
+        self.notify_change()
+
+    def forget_scenario(self, path: str) -> None:
+        """見つからなくなったシナリオを一覧から外す。"""
+        self.state.recent_scenarios = [item for item in self.state.recent_scenarios if item != path]
+        self._autosave()
+        self.notify_change()
 
     def export_scenario_text(self) -> tuple[str | None, str | None]:
         """現在の config.json と同じ JSON を返す。"""
@@ -194,6 +220,7 @@ class SettingsMixin:
         on_empty_data: str | None = None,
         stop_on_user_input: bool | None = None,
         notify_on_finish: bool | None = None,
+        options: dict[str, object] | None = None,
         hardware_key_step_delay_ms: int | None = None,
         flow_interval_ms: int | None = None,
     ) -> str | None:
@@ -224,6 +251,13 @@ class SettingsMixin:
             self.state.stop_on_user_input = bool(stop_on_user_input)
         if notify_on_finish is not None:
             self.state.notify_on_finish = bool(notify_on_finish)
+        if options:
+            from src.infra.setting_schema import normalize_options
+
+            current = {name: getattr(self.state, name) for name in OPTION_FIELDS}
+            current.update(options)
+            for name, value in normalize_options(current).items():
+                setattr(self.state, name, value)
         if flow_interval_ms is not None:
             self.state.flow_interval_ms = max(0, int(flow_interval_ms))
         if hardware_key_step_delay_ms is not None:

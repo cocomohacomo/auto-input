@@ -45,8 +45,12 @@ class HotkeyListener:
         on_hotkey: Callable[[], None],
         *,
         is_enabled: Callable[[], bool] | None = None,
+        extra_hotkeys: list[tuple[HotkeySpec, Callable[[], None]]] | None = None,
     ) -> None:
         self._hotkey = hotkey
+        # 停止・一時停止など、開始以外のホットキー（ID 2 以降）。登録できなくても開始は使える。
+        self._extra = {HOTKEY_ID + 1 + index: pair for index, pair in enumerate(extra_hotkeys or [])}
+        self.extra_failed: list[HotkeySpec] = []
         self._on_hotkey = on_hotkey
         self._is_enabled = is_enabled or (lambda: True)
         self._thread: threading.Thread | None = None
@@ -136,12 +140,21 @@ class HotkeyListener:
 
     def _unregister(self) -> None:
         user32.UnregisterHotKey(None, HOTKEY_ID)
+        for hotkey_id in self._extra:
+            user32.UnregisterHotKey(None, hotkey_id)
 
     def _register(self) -> bool:
         self._unregister()
         mods = self._hotkey.modifiers_with_norepeat
         ok = user32.RegisterHotKey(None, HOTKEY_ID, mods, self._hotkey.vk)
-        return bool(ok)
+        if not ok:
+            return False
+        self.extra_failed = []
+        for hotkey_id, (spec, _callback) in self._extra.items():
+            if not user32.RegisterHotKey(None, hotkey_id, spec.modifiers_with_norepeat, spec.vk):
+                self.extra_failed.append(spec)
+                write("warning", "hotkey.extra_register_failed", vk=spec.vk)
+        return True
 
     def _run(self) -> None:
         try:
@@ -180,6 +193,8 @@ class HotkeyListener:
                         and msg.wParam == HOTKEY_ID
                     ):
                         self._dispatch_hotkey()
+                    elif msg.message == WM_HOTKEY and msg.wParam in self._extra:
+                        self._dispatch_extra(int(msg.wParam))
                     elif msg.message == WM_QUIT:
                         break
                     else:
@@ -195,6 +210,15 @@ class HotkeyListener:
             write("error", "hotkey.listener_failed", error=detail)
         finally:
             self._ready.set()
+
+    def _dispatch_extra(self, hotkey_id: int) -> None:
+        """停止・一時停止のホットキー。開始の有効・無効に関係なく届ける。"""
+        if self._stop.is_set():
+            return
+        try:
+            self._extra[hotkey_id][1]()
+        except Exception as exc:  # noqa: BLE001 - 監視ループを止めない
+            write("error", "hotkey.extra_callback_failed", error=repr(exc))
 
     def _dispatch_hotkey(self) -> None:
         """コールバックの例外で監視ループを止めない。"""

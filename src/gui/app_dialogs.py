@@ -52,6 +52,12 @@ class AppDialogsMixin:
         )
         if not path:
             return None
+        return self._open_scenario_path(path, parent)
+
+    def _open_scenario_path(self, path: str, parent: tk.Misc) -> SettingsForm | None:
+        """シナリオファイルを開く（メニュー・最近使ったシナリオ・設定画面から）。"""
+        if self.controller.state.is_inputting:
+            return None
         try:
             text = Path(path).read_text(encoding="utf-8-sig")
         except OSError as exc:
@@ -60,6 +66,8 @@ class AppDialogsMixin:
                 f"ファイルを読み取れません。 ({exc})",
                 parent=parent,
             )
+            if not Path(path).exists():
+                self.controller.forget_scenario(path)
             return None
         error = self.controller.import_scenario_text(text)
         if error:
@@ -73,9 +81,10 @@ class AppDialogsMixin:
             self._image_manager.abandon()
             self._image_manager = None
         self._apply_imported_view()
+        self.controller.remember_scenario(path)
         messagebox.showinfo(
             "シナリオのインポート",
-            "シナリオを読み込みました。",
+            f"シナリオを読み込みました。\n{path}",
             parent=parent,
         )
         return self._settings_form()
@@ -122,11 +131,18 @@ class AppDialogsMixin:
                 f"ファイルを保存できません。 ({exc})",
                 parent=parent,
             )
+            return
+        self.controller.remember_scenario(path)
 
     def _settings_form(self) -> SettingsForm:
         """現在の状態から設定ウィンドウの表示値を作る。"""
         state = self.controller.state
         return SettingsForm(
+            stop_hotkey=state.stop_hotkey,
+            pause_hotkey=state.pause_hotkey,
+            ime_off_on_start=state.ime_off_on_start,
+            restore_clipboard=state.restore_clipboard,
+            error_screenshot=state.error_screenshot,
             trigger_command=state.trigger_command,
             command_interval_ms=state.command_interval_ms,
             max_skip_count=state.max_skip_count,

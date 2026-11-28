@@ -9,12 +9,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from src.domain.flow_control import ON_MATCH_SKIP_TO, FlowControl, evaluate_flow_control
+from src.domain.flow_control import (
+    ON_MATCH_NEXT_ROW,
+    ON_MATCH_SKIP_TO,
+    FlowControl,
+    evaluate_flow_control,
+)
 from src.domain.models import InputStep
 from src.messages import ended_by_flow_control_message, skip_notice_message
 
 # continue: 次へ / end: シナリオの指示で終了 / skip: 指定フローへジャンプ
-FlowAction = Literal["continue", "end", "skip"]
+# next_row: この行を飛ばす（この行の実行を完了として終え、次の行へ）
+FlowAction = Literal["continue", "end", "skip", "next_row"]
 
 
 @dataclass(frozen=True)
@@ -72,6 +78,8 @@ def decide_flow_control(
         return CONTINUE
     assert control is not None
     item = control.normalized()
+    if item.on_match == ON_MATCH_NEXT_ROW:
+        return FlowDecision(action="next_row", message=f"フロー{steps[pc].order} の条件によりこの行を飛ばしました")
     if item.on_match != ON_MATCH_SKIP_TO:
         return FlowDecision(action="end", message=ended_by_flow_control_message(steps[pc].order))
     return decide_skip(steps, pc, item.target_flow)

@@ -15,6 +15,7 @@ from src.messages import (
     invalid_now_format_message,
     invalid_sheet_name_message,
 )
+from src.domain.nav_parse.actions import action_bracket_error
 from src.domain.nav_parse.constants import DATA_PREFIX_BODY_RE
 from src.domain.nav_parse.cell_ref import is_valid_sheet_name, normalize_cell_address
 from src.domain.nav_parse.tokens import (
@@ -291,7 +292,8 @@ def _locate_bracket_error(text: str) -> tuple[int, str]:
             and _parse_bracket_inner(inner) is None
         ):
             detail = (
-                _data_bracket_error(inner)
+                action_bracket_error(inner)
+                or _data_bracket_error(inner)
                 or _now_bracket_error(inner)
                 or _image_bracket_error(inner)
                 or _each_bracket_error(inner)

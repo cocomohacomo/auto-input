@@ -16,6 +16,9 @@ MOD_SHIFT = 0x0004
 MOD_NOREPEAT = 0x4000
 
 DEFAULT_HOTKEY = "Ctrl+Shift+I"
+# 実行中に止める・一時停止するホットキー（A1）。ふだんの操作と重なりにくい組み合わせ。
+DEFAULT_STOP_HOTKEY = "Ctrl+Alt+F12"
+DEFAULT_PAUSE_HOTKEY = "Ctrl+Alt+F11"
 
 # 開始ホットキーに使える修飾キー（RegisterHotKey のフラグ）。
 # Win は Windows 自身のショートカットと重なりやすいので使わない。

@@ -6,6 +6,7 @@ import re
 
 from src.domain.key_chord import chord_token, repeated_chord_token
 from src.domain.now_format import LEGACY_SHEET_NOW_FORMAT, is_valid_now_format
+from src.domain.nav_parse.actions import parse_action_inner
 from src.domain.nav_parse.constants import (
     CURRENT_ROW_BRACKET_RE,
     CURRENT_SHEET_TOKEN,
@@ -412,6 +413,9 @@ def _parse_bracket_inner(inner: str) -> str | None:
     current_row = _parse_current_row_bracket_inner(inner)
     if current_row is not None:
         return current_row
+    action = parse_action_inner(inner)
+    if action is not None:
+        return action
     stripped = inner.strip()
     if stripped.casefold() == "stop":
         return STOP_TOKEN

@@ -9,7 +9,7 @@ from src.domain.models import SheetGrid
 from src.domain.nav_parse import set_nav_label_providers
 from src.domain import nav_suggestions
 from src.domain.scope import calc_execution_flow_count
-from src.domain.trigger_parse import parse_hotkey
+
 from src.infra import setting_store
 from src.infra.hotkey_listener import HotkeyListener
 from src.services.input_engine import UI_INVOKE_TIMEOUT_SEC, InputEngine
@@ -53,11 +53,10 @@ class AppController(
         # 完了時にカレント行を自動で次へ進めるか（実行開始時に決める）。
         self._auto_advance_row = True
         self._load_settings()
-        self._hotkey_listener = HotkeyListener(
-            parse_hotkey(self.state.trigger_command),
-            self._on_hotkey_fired,
-            is_enabled=self._trigger_enabled,
-        )
+        self._run_row_index = 0
+        self._dry_running = False
+        self._recorder = None
+        self._hotkey_listener = self._new_hotkey_listener()
         self._recalc_scope()
         self._sync_nav_suggestions()
 

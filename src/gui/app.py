@@ -10,6 +10,7 @@ from tkinter import messagebox, ttk
 from src.app_controller import AppController
 from src.controller.app_state import MIN_FLOWS
 from src.gui.app_dialogs import AppDialogsMixin
+from src.gui.app_menu import AppMenuMixin
 from src.gui.data_panel import DataPanel
 from src.gui.flow_actions import FlowActionsMixin
 from src.gui.flow_control_panel import FlowControlPanel
@@ -31,7 +32,7 @@ from src.infra.debug_log import debug_log
 from src.paths import APP_VERSION
 
 
-class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin):
+class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenuMixin):
     """Tkinter GUI。"""
 
     _GRID_COL_RATIOS: tuple[tuple[str, float, str], ...] = (
@@ -81,6 +82,7 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin):
             on_edit_flow_control=self._edit_flow_control,
         )
         TreeCellTooltip(self.tree, self._grid_cell_tooltip)
+        self._build_menu()
         self.tree.bind("<Delete>", self._on_grid_delete_key, add="+")
         self.root.bind("<Control-n>", lambda _e: self._shortcut(self._add_flow))
         self.root.bind("<Control-N>", lambda _e: self._shortcut(self._add_flow))
@@ -386,6 +388,7 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin):
         if not self.grid_editor.is_editing:
             grid_rebuilt = self._apply_grid_rows(highlight)
         self._sync_flow_panel()
+        self._sync_menu()
 
         busy = st.is_inputting
         focus = self.grid_editor.focus_row_index

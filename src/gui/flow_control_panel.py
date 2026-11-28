@@ -12,6 +12,8 @@ from collections.abc import Callable
 from tkinter import ttk
 
 from src.domain.flow_control import (
+    ON_MATCH_NEXT_ROW,
+    SOURCE_DATA_COLUMN,
     ON_MATCH_ABORT,
     ON_MATCH_SKIP_TO,
     SOURCE_IMAGE,
@@ -38,6 +40,8 @@ def source_hint(source_key: str) -> str:
         )
     if source_key == SOURCE_IMAGE:
         return "画像マッチ成功直後（[Image:ID] / [WaitImage:ID]）に比較します。比較値は画像 ID です。"
+    if source_key == SOURCE_DATA_COLUMN:
+        return "フローの最初に、カレント行の指定した列の値と比較します（例: 列 5 が空なら「この行を飛ばす」）。"
     return "[Table:N]・[Data:sheet,A1] は送信直前（成立すると送らない）、Ctrl+C・Ctrl+X は更新直後に比較します。"
 
 
@@ -60,14 +64,15 @@ class FlowControlPanel(ttk.LabelFrame):
         self.enabled_var = tk.BooleanVar(self, value=False)
         self.enabled_check = ttk.Checkbutton(
             self,
-            text="条件が成り立ったら、実行を終了するかフローへ飛ぶ",
+            text="条件で分ける（成り立ったら終了・フローへ・この行を飛ばす）",
             variable=self.enabled_var,
             command=self._on_enabled,
         )
         self.enabled_check.grid(row=0, column=0, columnspan=5, sticky=tk.W)
 
         self._detail = ttk.Frame(self)
-        self._detail.columnconfigure(3, weight=1)
+        # 伸びるのは右端の空き列だけ（伸びる列は狭いとき先に潰れるため、部品の列には付けない）。
+        self._detail.columnconfigure(4, weight=1)
         detail = self._detail
         ttk.Label(detail, text="評価対象").grid(row=0, column=0, sticky=tk.W)
         self.source_var = tk.StringVar(self)
@@ -86,6 +91,13 @@ class FlowControlPanel(ttk.LabelFrame):
         self.operator_box.grid(row=0, column=3, sticky=tk.W, padx=(4, 0), pady=2)
         self.operator_box.bind("<<ComboboxSelected>>", lambda _e: self._apply())
 
+        self.column_label = ttk.Label(detail, text="データ列")
+        self.column_label.grid(row=2, column=0, sticky=tk.W)
+        self.column_var = tk.StringVar(self, value="1")
+        self.column_spin = ttk.Spinbox(detail, from_=1, to=999, textvariable=self.column_var, width=4, command=self._apply)
+        self.column_spin.grid(row=2, column=1, sticky=tk.W, padx=(4, 0), pady=2)
+        self.column_spin.bind("<FocusOut>", lambda _e: self._apply())
+        self.column_spin.bind("<Return>", lambda _e: self._apply())
         ttk.Label(detail, text="比較値").grid(row=1, column=0, sticky=tk.W)
         self.value_var = tk.StringVar(self)
         self.value_entry = ttk.Entry(detail, textvariable=self.value_var)
@@ -100,22 +112,22 @@ class FlowControlPanel(ttk.LabelFrame):
             variable=self.case_var,
             command=self._apply,
         )
-        self.case_check.grid(row=1, column=4, sticky=tk.W, padx=(8, 0))
+        self.case_check.grid(row=2, column=2, columnspan=3, sticky=tk.W)
 
         action = ttk.Frame(detail)
-        action.grid(row=2, column=0, columnspan=5, sticky=tk.W, pady=(2, 0))
+        action.grid(row=3, column=0, columnspan=5, sticky=tk.W, pady=(2, 0))
         ttk.Label(action, text="成り立ったら").pack(side=tk.LEFT, padx=(0, 6))
         self.action_var = tk.StringVar(self, value=ON_MATCH_ABORT)
         ttk.Radiobutton(
             action,
-            text="実行を終了",
+            text="終了",
             variable=self.action_var,
             value=ON_MATCH_ABORT,
             command=self._apply,
         ).pack(side=tk.LEFT)
         ttk.Radiobutton(
             action,
-            text="フローへ飛ぶ:",
+            text="フローへ:",
             variable=self.action_var,
             value=ON_MATCH_SKIP_TO,
             command=self._apply,
@@ -132,9 +144,16 @@ class FlowControlPanel(ttk.LabelFrame):
         self.target_spin.pack(side=tk.LEFT, padx=(4, 0))
         self.target_spin.bind("<FocusOut>", lambda _e: self._apply())
         self.target_spin.bind("<Return>", lambda _e: self._apply())
+        ttk.Radiobutton(
+            action,
+            text="この行を飛ばす",
+            variable=self.action_var,
+            value=ON_MATCH_NEXT_ROW,
+            command=self._apply,
+        ).pack(side=tk.LEFT, padx=(8, 0))
 
         self.hint = ttk.Label(detail, foreground=COLOR_MUTED, justify=tk.LEFT)
-        self.hint.grid(row=3, column=0, columnspan=5, sticky=tk.W, pady=(2, 0))
+        self.hint.grid(row=4, column=0, columnspan=5, sticky=tk.W, pady=(2, 0))
         detail.bind("<Configure>", lambda e: self.hint.configure(wraplength=max(160, e.width - 8)))
 
     # --- 外から ---
@@ -159,6 +178,7 @@ class FlowControlPanel(ttk.LabelFrame):
             self.action_var.set(item.on_match)
             self.target_spin.configure(to=max(1, flow_count))
             self.target_var.set(str(max(1, min(item.target_flow or 1, max(1, flow_count)))))
+            self.column_var.set(str(item.data_column))
             self._sync_visibility()
         finally:
             self._loading = False
@@ -170,7 +190,7 @@ class FlowControlPanel(ttk.LabelFrame):
     def set_enabled(self, enabled: bool) -> None:
         """実行中は編集できないようにする。"""
         state = ["!disabled"] if enabled else ["disabled"]
-        for widget in (self.enabled_check, self.value_entry, self.case_check, self.target_spin):
+        for widget in (self.enabled_check, self.value_entry, self.case_check, self.target_spin, self.column_spin):
             widget.state(state)
         for box in (self.source_box, self.operator_box):
             box.configure(state="readonly" if enabled else "disabled")
@@ -187,6 +207,10 @@ class FlowControlPanel(ttk.LabelFrame):
             target = int(self.target_var.get())
         except ValueError:
             target = 1
+        try:
+            column = int(self.column_var.get())
+        except ValueError:
+            column = 1
         return FlowControl(
             enabled=self.enabled_var.get(),
             source=source_from_display(self.source_var.get()),
@@ -195,6 +219,7 @@ class FlowControlPanel(ttk.LabelFrame):
             on_match=self.action_var.get(),
             target_flow=target,
             case_insensitive=self.case_var.get(),
+            data_column=column,
         ).normalized()
 
     # --- 内部 ---
@@ -218,6 +243,12 @@ class FlowControlPanel(ttk.LabelFrame):
             self.case_check.grid_remove()
         else:
             self.case_check.grid()
+        if source == SOURCE_DATA_COLUMN:
+            self.column_label.grid()
+            self.column_spin.grid()
+        else:
+            self.column_label.grid_remove()
+            self.column_spin.grid_remove()
 
     def _on_enabled(self) -> None:
         self._sync_visibility()

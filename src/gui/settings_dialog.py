@@ -15,7 +15,7 @@ from src.domain.empty_data_policy import (
     normalize_on_empty_data,
 )
 from src.domain.flow_control import DEFAULT_MAX_SKIP_COUNT
-from src.domain.trigger_parse import DEFAULT_HOTKEY, hotkey_error
+from src.domain.trigger_parse import DEFAULT_PAUSE_HOTKEY, DEFAULT_STOP_HOTKEY, DEFAULT_HOTKEY, hotkey_error
 from src.gui.window_utils import center_toplevel
 from src.infra.debug_log import debug_log
 from src.infra.app_log import (
@@ -70,6 +70,11 @@ class SettingsForm:
     notify_on_finish: bool = False
     hardware_key_step_delay_ms: int = DEFAULT_STEP_DELAY_MS
     flow_interval_ms: int = 0
+    stop_hotkey: str = DEFAULT_STOP_HOTKEY
+    pause_hotkey: str = DEFAULT_PAUSE_HOTKEY
+    ime_off_on_start: bool = False
+    restore_clipboard: bool = False
+    error_screenshot: bool = True
 
 
 class SettingsDialog(tk.Toplevel):
@@ -105,9 +110,11 @@ class SettingsDialog(tk.Toplevel):
             self._notebook.add(tab, text=name)
             self._tabs[name] = tab
         self._build_execution_section(self._tabs[TAB_RUN], form)
+        self._build_stop_section(self._tabs[TAB_RUN], form)
         self._build_timing_section(self._tabs[TAB_RUN], form)
         self._build_data_section(self._tabs[TAB_DATA], form)
         self._build_safety_section(self._tabs[TAB_SAFETY], form)
+        self._build_assist_section(self._tabs[TAB_SAFETY], form)
         self._build_scenario_section(self._tabs[TAB_SCENARIO], form)
         self._build_log_section(self._tabs[TAB_SCENARIO], form)
         self._build_footer(root)
@@ -328,6 +335,37 @@ class SettingsDialog(tk.Toplevel):
             pady=(10, 0),
         )
 
+    def _build_stop_section(self, parent: ttk.Frame, form: SettingsForm) -> None:
+        """実行中に止める・一時停止するキー（A1）。"""
+        box = self._section(parent, "停止・一時停止")
+        self.stop_hotkey_var = tk.StringVar(value=form.stop_hotkey)
+        self.pause_hotkey_var = tk.StringVar(value=form.pause_hotkey)
+        for row, (label, var) in enumerate((("停止キー", self.stop_hotkey_var), ("一時停止キー", self.pause_hotkey_var))):
+            self._label(box, label, row=row)
+            ttk.Entry(box, textvariable=var, width=20).grid(row=row, column=1, sticky=tk.W, padx=(8, 0), pady=(4, 0))
+        self._hint(
+            box,
+            "実行中・記録中にこのキーで止めます。一時停止キーで再開・ステップ実行の次へ。空にすると使いません",
+            row=2,
+        )
+
+    def _build_assist_section(self, parent: ttk.Frame, form: SettingsForm) -> None:
+        """入力の失敗を減らすオプション（A2・A4・C4）。"""
+        box = self._section(parent, "入力の補助")
+        self.ime_off_var = tk.BooleanVar(value=form.ime_off_on_start)
+        self.restore_clipboard_var = tk.BooleanVar(value=form.restore_clipboard)
+        self.error_screenshot_var = tk.BooleanVar(value=form.error_screenshot)
+        rows = (
+            (self.ime_off_var, "開始時に入力先の日本語入力をオフにする", "IME がオンのまま英数字を送って変換されるのを防ぎます"),
+            (self.restore_clipboard_var, "終了後にクリップボードを実行前の内容へ戻す", "貼り付けに使ったクリップボードを元に戻します（文字だけ）"),
+            (self.error_screenshot_var, "エラー時に画面を保存する", "config.json と同じフォルダの errors に PNG で保存します"),
+        )
+        for index, (var, text, hint) in enumerate(rows):
+            ttk.Checkbutton(box, text=text, variable=var).grid(
+                row=index * 2, column=0, columnspan=2, sticky=tk.W, pady=(8 if index else 0, 0)
+            )
+            self._hint(box, hint, row=index * 2 + 1)
+
     def _build_safety_section(
         self,
         parent: ttk.Frame,
@@ -533,6 +571,16 @@ class SettingsDialog(tk.Toplevel):
     def _commit_form(self) -> bool:
         """画面の値を controller へ適用する。成功時 True。"""
         trigger = self.trigger_var.get().strip() or DEFAULT_HOTKEY
+        for title, var in (("停止キー", self.stop_hotkey_var), ("一時停止キー", self.pause_hotkey_var)):
+            text = var.get().strip()
+            if text:
+                key_error = hotkey_error(text)
+                if key_error:
+                    self._warn("開始ホットキー", f"{title}: {key_error}", parent=self)
+                    return False
+                if text.casefold() == trigger.strip().casefold():
+                    self._warn("開始ホットキー", f"{title}が開始ホットキーと同じです", parent=self)
+                    return False
         trigger_error = hotkey_error(trigger)
         if trigger_error:
             # 以前は打ち間違いが黙って既定値（Ctrl+Shift+I）に置き換わっていた。
@@ -603,6 +651,13 @@ class SettingsDialog(tk.Toplevel):
             notify_on_finish=bool(self.notify_on_finish_var.get()),
             hardware_key_step_delay_ms=key_delay,
             flow_interval_ms=flow_interval,
+            options={
+                "stop_hotkey": self.stop_hotkey_var.get().strip(),
+                "pause_hotkey": self.pause_hotkey_var.get().strip(),
+                "ime_off_on_start": bool(self.ime_off_var.get()),
+                "restore_clipboard": bool(self.restore_clipboard_var.get()),
+                "error_screenshot": bool(self.error_screenshot_var.get()),
+            },
         )
         if applied:
             self._warn("シナリオ", applied, parent=self)
@@ -645,6 +700,11 @@ class SettingsDialog(tk.Toplevel):
         self.stop_on_user_input_var.set(form.stop_on_user_input)
         self.notify_on_finish_var.set(form.notify_on_finish)
         self.key_delay_var.set(str(form.hardware_key_step_delay_ms))
+        self.stop_hotkey_var.set(form.stop_hotkey)
+        self.pause_hotkey_var.set(form.pause_hotkey)
+        self.ime_off_var.set(form.ime_off_on_start)
+        self.restore_clipboard_var.set(form.restore_clipboard)
+        self.error_screenshot_var.set(form.error_screenshot)
         self.scenario_name_var.set(form.scenario_name)
         self.log_level_var.set(
             LOG_LEVEL_LABELS[normalize_log_level(form.log_level)],

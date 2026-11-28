@@ -27,7 +27,13 @@ from src.domain.scope import (
     referenced_data_ids,
     referenced_data_sheets,
 )
-from src.domain.trigger_parse import DEFAULT_HOTKEY, hotkey_description, parse_hotkey
+from src.domain.trigger_parse import (
+    DEFAULT_HOTKEY,
+    HotkeyFormatError,
+    hotkey_description,
+    parse_hotkey,
+    parse_hotkey_strict,
+)
 from src.infra import win_keyboard, win_window
 from src.infra.hotkey_listener import HotkeyListener
 from src.controller.status_view import StatusView, build_status_view
@@ -107,11 +113,7 @@ class RunControlMixin:
         if previous.is_running and not previous.stop():
             self._stale_hotkey_listeners.append(previous)
         self._stop_stale_hotkey_listeners()
-        self._hotkey_listener = HotkeyListener(
-            parse_hotkey(self.state.trigger_command),
-            self._on_hotkey_fired,
-            is_enabled=self._trigger_enabled,
-        )
+        self._hotkey_listener = self._new_hotkey_listener()
         if not self.state.is_trigger_armed:
             return None
         if self._hotkey_listener.start():
@@ -119,6 +121,174 @@ class RunControlMixin:
         if self._stale_hotkey_listeners:
             return HOTKEY_PREVIOUS_STILL_RUNNING
         return HOTKEY_REGISTER_FAILED
+
+    def _new_hotkey_listener(self) -> HotkeyListener:
+        """開始・停止・一時停止のホットキー監視を作る（停止・一時停止は空なら使わない）。"""
+        trigger = parse_hotkey(self.state.trigger_command)
+        extra = []
+        for text, callback in (
+            (self.state.stop_hotkey, self._on_stop_hotkey),
+            (self.state.pause_hotkey, self._on_pause_hotkey),
+        ):
+            if not text:
+                continue
+            try:
+                spec = parse_hotkey_strict(text)
+            except HotkeyFormatError:
+                continue
+            if spec == trigger:
+                # 開始と同じキーは登録しない（開始が優先）。
+                continue
+            extra.append((spec, lambda callback=callback: self._schedule_main(callback)))
+        return HotkeyListener(
+            trigger,
+            self._on_hotkey_fired,
+            is_enabled=self._trigger_enabled,
+            extra_hotkeys=extra,
+        )
+
+    def _on_stop_hotkey(self) -> None:
+        """停止キー（A1）: 実行・連続実行・記録を止める。"""
+        if self.state.is_recording:
+            self.stop_recording()
+            return
+        if self.state.is_inputting:
+            self.state.batch_mode = False
+            self.stop_input()
+
+    def _on_pause_hotkey(self) -> None:
+        """一時停止キー（A1）: 実行中なら一時停止 ⇔ 再開（ステップ実行では次のフローへ）。"""
+        if not self.state.is_inputting:
+            return
+        paused = self._engine.toggle_pause()
+        self.state.is_paused = paused
+        self.state.status_message = "一時停止中" if paused else "実行中..."
+        self.notify_change()
+
+    def start_recording(self) -> str | None:
+        """操作の記録を始める（C1）。始められないときは説明。"""
+        if self.state.is_inputting:
+            return "実行中は記録できません"
+        if self.state.is_recording:
+            return None
+        from src.infra.input_recorder import InputRecorder
+
+        ignore: set[int] = set()
+        for text in (self.state.stop_hotkey, self.state.pause_hotkey):
+            try:
+                ignore.add(parse_hotkey_strict(text).vk)
+            except HotkeyFormatError:
+                pass
+        recorder = InputRecorder(ignore_vks=ignore)
+        if not recorder.start():
+            recorder.stop()
+            return "操作の記録を始められませんでした"
+        self._recorder = recorder
+        self.state.is_recording = True
+        self.notify_change()
+        return None
+
+    def stop_recording(self) -> int | None:
+        """記録を終え、記録した操作をフローとして入れる。入れたフローの位置（0 始まり）。"""
+        recorder = self._recorder
+        self._recorder = None
+        self.state.is_recording = False
+        if recorder is None:
+            self.notify_change()
+            return None
+        from datetime import datetime
+
+        from src.domain.recording import recording_to_line
+
+        line = recording_to_line(recorder.stop())
+        if not line:
+            self.state.status_message = "記録した操作はありません"
+            self.notify_change()
+            return None
+        commands = self.state.commands
+        empty = [index for index, command in enumerate(commands) if not command.strip()]
+        if empty:
+            row = empty[0]
+        else:
+            inserted = self.insert_flow_after(len(commands) - 1)
+            row = inserted if inserted is not None else len(commands) - 1
+        self.set_command(row, line)
+        self.set_label(row, datetime.now().strftime("記録 %H:%M"))
+        self.state.status_message = f"記録した操作をフロー{row + 1} に入れました"
+        self.notify_change()
+        return row
+
+    def _record_row_result(self, status: str, message: str) -> None:
+        """行ごとの結果を残す（A5）。ログにも書く。"""
+        from src.infra.app_log import write
+
+        if self.state.excel is None or self._dry_running:
+            return
+        self.state.row_results[self._run_row_index] = (status, message)
+        write("info", "row.result", row=self._run_row_index + 1, status=status, message=message)
+
+    def failed_rows(self) -> list[int]:
+        """エラー・中断で終わった行（0 始まり、昇順）。"""
+        return sorted(
+            row for row, (status, _message) in self.state.row_results.items() if status in ("error", "stopped")
+        )
+
+    def go_to_first_failed_row(self) -> bool:
+        """失敗した最初の行をカレント行にする（そこから再開する）。"""
+        rows = self.failed_rows()
+        if not rows or self.state.is_inputting:
+            return False
+        self.state.current_row_index = rows[0]
+        self.state.status_message = f"行 {rows[0] + 1}（前回: 失敗）から再開できます"
+        self.notify_change()
+        return True
+
+    def set_run_options(
+        self,
+        *,
+        batch_mode: bool | None = None,
+        batch_end_row: int | None | object = ...,
+        step_mode: bool | None = None,
+        dry_run: bool | None = None,
+    ) -> None:
+        """連続実行・ステップ実行・送らずに試す（次の開始から効く）。"""
+        if self.state.is_inputting:
+            return
+        if batch_mode is not None:
+            self.state.batch_mode = bool(batch_mode)
+        if batch_end_row is not ...:
+            self.state.batch_end_row = batch_end_row  # type: ignore[assignment]
+        if step_mode is not None:
+            self.state.step_mode = bool(step_mode)
+        if dry_run is not None:
+            self.state.dry_run = bool(dry_run)
+        self.notify_change()
+
+    def run_from_flow(self, row_index: int) -> None:
+        """次の開始を、このフローから始める（C2。1 回だけ）。"""
+        if self.state.is_inputting:
+            return
+        self.state.start_flow_index = max(0, row_index)
+        self.state.status_message = f"次の開始はフロー{row_index + 1} から"
+        self.notify_change()
+
+    def _continue_batch(self) -> None:
+        """連続実行: 次の行を同じ入力先で始める（B3）。"""
+        if not self.state.batch_mode or self.state.is_inputting:
+            return
+        error = self.start_input()
+        if error:
+            self.state.batch_mode = False
+            self.pending_error = f"連続実行を止めました: {error}"
+            self.state.status_message = error
+            self.notify_change()
+
+    def _batch_should_continue(self, advanced: bool) -> bool:
+        excel = self.state.excel
+        if not (self.state.batch_mode and advanced and excel and excel.rows):
+            return False
+        end = self.state.batch_end_row
+        return end is None or self.state.current_row_index <= end
 
     def _stop_stale_hotkey_listeners(self, timeout: float = 0.5) -> None:
         """終わりきらなかった古い監視を、もう一度止める。"""
@@ -168,7 +338,38 @@ class RunControlMixin:
             ),
             flow_interval_ms=self.state.flow_interval_ms,
             self_hwnd=int(self._self_hwnd or 0),
+            ime_off_on_start=self.state.ime_off_on_start,
+            restore_clipboard=self.state.restore_clipboard,
+            dry_run=self.state.dry_run,
+            step_mode=self.state.step_mode,
+            start_flow_index=self._start_step_index(),
+            error_screenshot_dir=self._error_screenshot_dir(),
         )
+
+    def _start_step_index(self) -> int:
+        """「ここから実行」のフロー番号 → 実行順の位置（実行対象の手前の空フローは数えない）。"""
+        target = self.state.start_flow_index
+        if target <= 0:
+            return 0
+        try:
+            steps = build_flow_steps(
+                self.state.commands,
+                self.state.flow_controls,
+                exec_count=self.state.execution_flow_count,
+            )
+        except ValueError:
+            return 0
+        for index, step in enumerate(steps):
+            if step.order >= target + 1:
+                return index
+        return 0
+
+    def _error_screenshot_dir(self) -> str:
+        if not self.state.error_screenshot:
+            return ""
+        from src.paths import config_path
+
+        return str(config_path().parent / "errors")
 
     def _on_engine_current_row(self, index: int) -> None:
         """実行中のカレント行変更を UI 状態へ反映する。"""
@@ -265,6 +466,8 @@ class RunControlMixin:
         """開始できない理由。開始できるときは None。"""
         if self.state.is_inputting:
             return NOT_INPUT_READY
+        if self.state.is_recording:
+            return "記録中は実行できません"
         commands = self._active_commands()
         if not commands:
             return COMMAND_NOT_SET
@@ -347,8 +550,16 @@ class RunControlMixin:
         self._auto_advance_row = not flow_requires_current_row(
             self._active_commands(),
         )
+        self._run_row_index = self.state.current_row_index
+        self._dry_running = self.state.dry_run
+        if self._dry_running:
+            # 送らずに試すときは、行を進めない。
+            self._auto_advance_row = False
+        context = self._build_execution_context()
+        self.state.start_flow_index = 0
+        self.state.is_paused = False
         self.state.is_inputting = True
-        self.state.processing_flow_order = steps[0].order
+        self.state.processing_flow_order = steps[min(context.start_flow_index, len(steps) - 1)].order
         self.state.status_message = "実行中..."
         from src.infra.app_log import write
 
@@ -360,7 +571,7 @@ class RunControlMixin:
                 steps,
                 target,
                 self.state.command_interval_ms,
-                self._build_execution_context(),
+                context,
                 release_vks=win_keyboard.physical_vks_for_trigger(
                     trigger.modifiers,
                     trigger.vk,
@@ -434,9 +645,29 @@ class RunControlMixin:
             data_not_ready_reason=DATA_NOT_READY,
             command_not_set_reason=COMMAND_NOT_SET,
             last_message="" if message in routine or message == reason else message,
-            row_text="" if row_text in ("行: -", "セル参照") else row_text,
+            row_text="" if row_text in ("行: -", "セル参照") else row_text.split("（")[0],
             stop_on_user_input=state.stop_on_user_input,
+            stop_hotkey=state.stop_hotkey,
+            pause_hotkey=state.pause_hotkey,
+            paused=self._engine.is_paused,
+            run_modes=self.run_modes_text(),
+            failed_rows=len(self.failed_rows()),
+            recording=state.is_recording,
         )
+
+    def run_modes_text(self) -> str:
+        """有効な実行の段取り（連続・ステップ・試行・ここから）を短く。"""
+        parts = []
+        if self.state.dry_run:
+            parts.append("送らずに試す")
+        if self.state.batch_mode:
+            end = self.state.batch_end_row
+            parts.append("連続" if end is None else f"連続: 行 {end + 1} まで")
+        if self.state.step_mode:
+            parts.append("ステップ")
+        if self.state.start_flow_index > 0:
+            parts.append(f"フロー{self.state.start_flow_index + 1} から")
+        return "・".join(parts)
 
     def trigger_status_label(self) -> str:
         if self.state.is_inputting:
@@ -476,7 +707,15 @@ class RunControlMixin:
 
         def apply() -> None:
             self.state.is_inputting = False
+            self.state.is_paused = False
             self.state.processing_flow_order = 0
+            self._record_row_result("complete", "")
+            if self._dry_running:
+                self._dry_running = False
+                self.state.status_message = "送らずに試しました（行は進めていません）"
+                self.pending_finish_notice = ("送らずに試す", self._engine.last_dry_run_summary, "info")
+                self.notify_change()
+                return
             excel = self.state.excel
             is_last_row = bool(
                 excel
@@ -495,6 +734,14 @@ class RunControlMixin:
                     self.state.current_row_index += 1
                 self.state.status_message = self._waiting_status_message()
                 notice = FINISH_NOTIFY_COMPLETE_DEFAULT
+                if self._batch_should_continue(advanced=True):
+                    self.state.status_message = f"連続実行中: 行 {self.state.current_row_index + 1} へ"
+                    self.notify_change()
+                    self._schedule_main(self._continue_batch)
+                    return
+            if self.state.batch_mode:
+                self.state.batch_mode = False
+                self.state.status_message = "連続実行が終わりました"
             self._queue_finish_notice(
                 FINISH_NOTIFY_COMPLETE_TITLE,
                 notice,
@@ -517,7 +764,11 @@ class RunControlMixin:
 
         def apply() -> None:
             self.state.is_inputting = False
+            self.state.is_paused = False
             self.state.processing_flow_order = 0
+            self.state.batch_mode = False
+            self._dry_running = False
+            self._record_row_result("ended", text)
             self.state.status_message = text
             self._queue_finish_notice(FINISH_NOTIFY_ENDED_TITLE, text, "info")
             self.notify_change()
@@ -531,7 +782,11 @@ class RunControlMixin:
 
         def apply() -> None:
             self.state.is_inputting = False
+            self.state.is_paused = False
             self.state.processing_flow_order = 0
+            self.state.batch_mode = False
+            self._dry_running = False
+            self._record_row_result("error", message)
             self.state.status_message = f"エラー: {message}"
             if self.state.notify_on_finish:
                 self._queue_finish_notice(
@@ -552,7 +807,11 @@ class RunControlMixin:
 
         def apply() -> None:
             self.state.is_inputting = False
+            self.state.is_paused = False
             self.state.processing_flow_order = 0
+            self.state.batch_mode = False
+            self._dry_running = False
+            self._record_row_result("stopped", (reason or "").strip())
             notice = (reason or "").strip() or FINISH_NOTIFY_STOPPED_DEFAULT
             if reason:
                 self.state.status_message = reason

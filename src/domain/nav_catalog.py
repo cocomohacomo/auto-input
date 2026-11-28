@@ -300,6 +300,30 @@ def _control_suggestions() -> list[NavCommandSuggestion]:
     ]
 
 
+def _operation_suggestions() -> list[NavCommandSuggestion]:
+    """マウス・ウィンドウ・IME・値の保存（v2.7）。"""
+    rows = (
+        ("[IME:off]", "日本語入力をオフにする（英数字をそのまま送る前に）", "ウィンドウ", "ime 日本語 半角 英数"),
+        ("[IME:on]", "日本語入力をオンにする", "ウィンドウ", "ime 日本語 全角"),
+        ('[Window:"メモ帳"]', "タイトルにこの文字を含むウィンドウを前面にする", "ウィンドウ", "window 切り替え 前面 アクティブ"),
+        ('[WaitWindow:"保存",5000]', "タイトルにこの文字を含むウィンドウが前面に来るまで待つ（ms）", "ウィンドウ", "wait window 待つ ダイアログ"),
+        ('[Run:"notepad.exe"]', "アプリ・ファイルを起動する", "ウィンドウ", "run 起動 実行 アプリ"),
+        ("[Click:100,50]", "入力先ウィンドウ左上から (100,50) をクリック", "マウス", "click クリック マウス 座標"),
+        ("[Click:100,50,right]", "右クリック", "マウス", "click 右クリック マウス"),
+        ("[Click:100,50,double]", "ダブルクリック", "マウス", "click ダブルクリック マウス"),
+        ("[Move:100,50]", "マウスを移す（ポイントして表示されるメニュー用）", "マウス", "move hover マウス 移動"),
+        ("[Drag:10,10,200,10]", "ドラッグ（始点 → 終点、入力先ウィンドウ左上から）", "マウス", "drag ドラッグ マウス"),
+        ("[Scroll:-3]", "マウスホイールで下へ 3 ノッチ（正の数で上へ）", "マウス", "scroll wheel スクロール ホイール"),
+        ("[WaitImageGone:1,10000]", "画像が消えるまで待つ（読込中の表示など。ms）", "画像", "wait gone 消える 待つ 読込"),
+        ("[Save:値1]", "クリップボードの内容を名前を付けて覚える", "制御", "save 保存 変数 覚える"),
+        ("[Load:値1]", "[Save] で覚えた内容を貼り付ける", "制御", "load 貼り付け 変数 呼び出し"),
+    )
+    return [
+        NavCommandSuggestion(token=token, tip=tip, category=category, keywords=keywords)
+        for token, tip, category, keywords in rows
+    ]
+
+
 def _data_column_suggestions(column_count: int) -> list[NavCommandSuggestion]:
     from src.domain.nav_parse import lookup_data_name
 
@@ -497,6 +521,7 @@ def build_catalog(*, data_column_count: int = 0) -> tuple[NavCommandSuggestion, 
         + _delay_suggestions()
         + _text_suggestions()
         + _control_suggestions()
+        + _operation_suggestions()
         + _data_column_suggestions(data_column_count)
         + _data_cell_suggestions([])
     )

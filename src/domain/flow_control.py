@@ -38,16 +38,20 @@ def normalize_max_skip_count(value: object) -> int | None:
 SOURCE_CLIPBOARD = "clipboard"
 SOURCE_NUMERIC = "numeric"
 SOURCE_IMAGE = "image"
-SOURCES = frozenset({SOURCE_CLIPBOARD, SOURCE_NUMERIC, SOURCE_IMAGE})
+# カレント行のデータ列の値（フローの最初に評価する。B4）
+SOURCE_DATA_COLUMN = "data_column"
+SOURCES = frozenset({SOURCE_CLIPBOARD, SOURCE_NUMERIC, SOURCE_IMAGE, SOURCE_DATA_COLUMN})
 SOURCE_LABELS: dict[str, str] = {
     SOURCE_CLIPBOARD: "評価値文字列",
     SOURCE_NUMERIC: "評価値数値",
     SOURCE_IMAGE: "画像マッチ ID",
+    SOURCE_DATA_COLUMN: "データ列の値",
 }
 SOURCE_LABEL_ORDER: tuple[str, ...] = (
     SOURCE_CLIPBOARD,
     SOURCE_NUMERIC,
     SOURCE_IMAGE,
+    SOURCE_DATA_COLUMN,
 )
 
 TEXT_OPERATORS = frozenset(
@@ -95,6 +99,9 @@ NUMERIC_OPERATOR_LABEL_ORDER: tuple[str, ...] = (
 IMAGE_OPERATOR_LABEL_ORDER: tuple[str, ...] = ("equals", "not_equals")
 ON_MATCH_ABORT = "abort"
 ON_MATCH_SKIP_TO = "skip_to"
+# この行を飛ばす（この行の実行を完了扱いで終え、次の行へ進む）
+ON_MATCH_NEXT_ROW = "next_row"
+ON_MATCHES = (ON_MATCH_ABORT, ON_MATCH_SKIP_TO, ON_MATCH_NEXT_ROW)
 
 
 def source_display_label(source: str) -> str:
@@ -151,12 +158,16 @@ def format_flow_control_summary(control: FlowControl | None) -> str:
     item = control.normalized()
     src = source_display_label(item.source)
     op_label = operator_display_label(item.operator)
+    if item.source == SOURCE_DATA_COLUMN:
+        src = f"列{item.data_column}"
     if item.operator in ("empty", "not_empty"):
         condition = f"{src}: {op_label}"
     else:
         condition = f"{src}: {op_label} '{item.value}'"
     if item.on_match == ON_MATCH_SKIP_TO:
         action = f"フロー{item.target_flow}へスキップ"
+    elif item.on_match == ON_MATCH_NEXT_ROW:
+        action = "この行を飛ばす"
     else:
         action = "終了"
     return f"{condition} → {action}"
@@ -173,6 +184,7 @@ class FlowControl:
     on_match: str = ON_MATCH_ABORT
     target_flow: int = 0
     case_insensitive: bool = True
+    data_column: int = 1
 
     def normalized(self) -> FlowControl:
         """正規化コピーを返す。"""
@@ -183,11 +195,7 @@ class FlowControl:
         if not operator:
             operator = "equals"
         # ソースに無い演算子は等しい等へ置き換えない。評価は不一致になる。
-        on_match = (
-            self.on_match
-            if self.on_match in (ON_MATCH_ABORT, ON_MATCH_SKIP_TO)
-            else ON_MATCH_ABORT
-        )
+        on_match = self.on_match if self.on_match in ON_MATCHES else ON_MATCH_ABORT
         return FlowControl(
             enabled=self.enabled,
             source=source,
@@ -196,6 +204,7 @@ class FlowControl:
             on_match=on_match,
             target_flow=max(0, self.target_flow),
             case_insensitive=self.case_insensitive,
+            data_column=max(1, int(self.data_column or 1)),
         )
 
 
@@ -247,6 +256,7 @@ def flow_control_from_dict(data: dict | None) -> FlowControl:
             data.get("case_insensitive", True),
             True,
         ),
+        data_column=_parse_target_flow(data.get("data_column", 1)) or 1,
     ).normalized()
 
 
@@ -261,6 +271,7 @@ def flow_control_to_dict(control: FlowControl) -> dict:
         "on_match": item.on_match,
         "target_flow": item.target_flow,
         "case_insensitive": item.case_insensitive,
+        "data_column": item.data_column,
     }
 
 

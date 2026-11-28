@@ -8,7 +8,7 @@ from src.domain.empty_data_policy import DEFAULT_ON_EMPTY_DATA
 from src.domain.flow_control import DEFAULT_MAX_SKIP_COUNT, FlowControl
 from src.domain.image_template import DEFAULT_CONFIDENCE, ImageTemplate
 from src.domain.models import DATA_VIEW_TABLE, ExcelData
-from src.domain.trigger_parse import DEFAULT_HOTKEY
+from src.domain.trigger_parse import DEFAULT_HOTKEY, DEFAULT_PAUSE_HOTKEY, DEFAULT_STOP_HOTKEY
 from src.infra.app_log import DEFAULT_LOG_LEVEL
 from src.infra.hardware_keyboard import DEFAULT_STEP_DELAY_MS
 
@@ -46,6 +46,23 @@ class AppState:
     stop_on_user_input: bool = False
     flow_interval_ms: int = 0
     notify_on_finish: bool = False
+    # v2.7
+    stop_hotkey: str = DEFAULT_STOP_HOTKEY
+    pause_hotkey: str = DEFAULT_PAUSE_HOTKEY
+    ime_off_on_start: bool = False
+    restore_clipboard: bool = False
+    error_screenshot: bool = True
+    recent_scenarios: list[str] = field(default_factory=list)
+    # 実行の段取り（保存しない）: 連続実行（B3）・ステップ実行・ここから実行（C2）・送らずに試す（C3）
+    batch_mode: bool = False
+    batch_end_row: int | None = None
+    step_mode: bool = False
+    dry_run: bool = False
+    start_flow_index: int = 0
+    is_paused: bool = False
+    is_recording: bool = False
+    # 行ごとの結果（A5）: 0 始まりの行 → (状態, 説明)。状態は complete / ended / error / stopped
+    row_results: dict[int, tuple[str, str]] = field(default_factory=dict)
     hardware_key_step_delay_ms: int = DEFAULT_STEP_DELAY_MS
     is_inputting: bool = False
     processing_flow_order: int = 0

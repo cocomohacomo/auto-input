@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from src.domain.flow_control import (
+    SOURCE_DATA_COLUMN,
     DEFAULT_MAX_SKIP_COUNT,
     SOURCE_IMAGE,
     FlowControl,
@@ -22,6 +23,21 @@ from src.domain.empty_data_policy import (
     normalize_on_empty_data,
 )
 from src.domain.models import ExecutionContext, InputStep, WindowTarget
+from src.domain.nav_parse import format_nav_line, image_token_parts, is_action_token
+from src.domain.nav_parse.actions import (
+    ACTION_CLICK,
+    ACTION_DRAG,
+    ACTION_IME,
+    ACTION_LOAD,
+    ACTION_MOVE,
+    ACTION_RUN,
+    ACTION_SAVE,
+    ACTION_SCROLL,
+    ACTION_WAIT_IMAGE_GONE,
+    ACTION_WAIT_WINDOW,
+    ACTION_WINDOW,
+)
+from src.domain.scope import resolve_data_value
 from src.domain.nav_parse import (
     current_row_token_action,
     current_row_token_amount,
@@ -160,6 +176,17 @@ class _TokenGap:
         self.from_delay = False
 
 
+DEFAULT_WAIT_WINDOW_MS = 10_000
+DRY_RUN_SUMMARY_LINES = 12
+
+
+def dry_run_summary(lines: list[str]) -> str:
+    """送らずに試した結果のまとめ（先頭の数行と件数）。"""
+    head = "\n".join(f"・{line}" for line in lines[:DRY_RUN_SUMMARY_LINES])
+    more = f"\n…ほか {len(lines) - DRY_RUN_SUMMARY_LINES} 件" if len(lines) > DRY_RUN_SUMMARY_LINES else ""
+    return f"送らずに試しました（{len(lines)} 操作。入力・クリックはしていません）\n{head}{more}"
+
+
 class InputEngine:
     """カレント行を Win32 API で順次入力する。"""
 
@@ -194,6 +221,14 @@ class InputEngine:
         self._current_hwnd = 0
         self._stop_on_user_input = False
         self._user_key_baseline = 0
+        # 一時停止（A1）・ステップ実行（C2）。セットされている間は次の操作の前で待つ。
+        self._pause = threading.Event()
+        self._dry_run = False
+        self._dry_log: list[str] = []
+        # [Save:名前] で保存した値（1 回の実行の間だけ）。
+        self._variables: dict[str, str] = {}
+        self._context: ExecutionContext | None = None
+        self.last_dry_run_summary = ""
 
     def set_ui_thread_invoke(
         self,
@@ -264,6 +299,29 @@ class InputEngine:
     def stop(self) -> None:
         """入力処理の中止を要求する。"""
         self._stop.set()
+        self._pause.clear()
+
+    @property
+    def is_paused(self) -> bool:
+        return self._pause.is_set() and self.is_running
+
+    def toggle_pause(self) -> bool:
+        """一時停止 ⇔ 再開。一時停止になったら True。"""
+        if self._pause.is_set():
+            self._pause.clear()
+            return False
+        if not self.is_running:
+            return False
+        self._pause.set()
+        return True
+
+    def _wait_if_paused(self) -> None:
+        """一時停止中は、再開か停止まで待つ（その間も FAILSAFE と停止要求は見る）。"""
+        while self._pause.is_set():
+            if self._stop.is_set():
+                raise ImageMatchInterrupted()
+            win_keyboard.check_failsafe()
+            time.sleep(0.05)
 
     def join(self, timeout: float | None = None) -> None:
         """ワーカーの終了を待つ。呼び出し元がワーカーなら待たない。"""
@@ -275,7 +333,7 @@ class InputEngine:
         thread.join(timeout)
 
     def _sleep_ms(self, ms: int) -> None:
-        if ms <= 0:
+        if ms <= 0 or self._dry_run:
             return
         remaining = ms / 1000.0
         while remaining > 0:
@@ -295,6 +353,7 @@ class InputEngine:
         win_keyboard.check_failsafe()
         if self._stop.is_set():
             raise ImageMatchInterrupted()
+        self._wait_if_paused()
         if self._stop_on_user_input and self._user_input_detected():
             raise SafetyStop(USER_INPUT_STOPPED)
 
@@ -418,6 +477,9 @@ class InputEngine:
         if control is None or not control.enabled:
             return "continue", None, None
         item = control.normalized()
+        if item.source == SOURCE_DATA_COLUMN:
+            # データ列の条件はフローの最初に 1 回だけ見る（_check_data_column_control）。
+            return "continue", None, None
         if item.source == SOURCE_IMAGE:
             if image_template_id is None:
                 return "continue", None, None
@@ -537,6 +599,150 @@ class InputEngine:
             return win_window.get_window_rect(self._current_hwnd)
         return target.rect
 
+    # --- 操作コマンド（v2.7: IME・ウィンドウ・起動・マウス・値の保存） ---
+
+    def _run_command_action(
+        self,
+        token: str,
+        *,
+        target: WindowTarget,
+        context: ExecutionContext,
+    ) -> None:
+        from src.domain.nav_parse import action_parts
+        from src.infra import win_actions
+
+        name, args = action_parts(token)
+        if self._dry_run:
+            line = format_nav_line([token])
+            if name == ACTION_SAVE:
+                self._variables[args[0]] = "（試行中は保存しません）"
+            self._dry_log.append(line)
+            return
+        hwnd = self._target_hwnd(target)
+        try:
+            if name == ACTION_IME:
+                if not win_actions.set_ime_open(hwnd, args[0] == "on"):
+                    self._notice("日本語入力を切り替えられませんでした（入力先が IME に対応していない可能性）")
+            elif name == ACTION_WAIT_IMAGE_GONE:
+                self._wait_image_gone(args, target=target, context=context)
+            elif name == ACTION_WAIT_WINDOW:
+                title = args[0]
+                timeout = int(args[1]) if len(args) > 1 else DEFAULT_WAIT_WINDOW_MS
+                found = win_actions.wait_until(
+                    lambda: win_actions.foreground_title_contains(title),
+                    timeout_ms=timeout,
+                    abort_check=self._abort_check,
+                )
+                if not found:
+                    raise ValueError(f"「{title}」を含むウィンドウが {timeout / 1000:g} 秒以内に前面に来ませんでした")
+                self._follow_foreground()
+            elif name == ACTION_WINDOW:
+                self._current_hwnd = win_actions.activate_window(args[0])
+            elif name == ACTION_RUN:
+                win_actions.run_program(args[0], args[1] if len(args) > 1 else "")
+            elif name in (ACTION_CLICK, ACTION_MOVE):
+                x, y = win_actions.window_point(hwnd, int(args[0]), int(args[1]))
+                if name == ACTION_MOVE:
+                    win_actions.move_to(x, y)
+                else:
+                    win_actions.click(x, y, args[2] if len(args) > 2 else "left")
+            elif name == ACTION_DRAG:
+                x1, y1 = win_actions.window_point(hwnd, int(args[0]), int(args[1]))
+                x2, y2 = win_actions.window_point(hwnd, int(args[2]), int(args[3]))
+                win_actions.drag(x1, y1, x2, y2)
+            elif name == ACTION_SCROLL:
+                win_actions.scroll(int(args[0]))
+            elif name == ACTION_SAVE:
+                self._variables[args[0]] = win_clipboard.get_text()
+            elif name == ACTION_LOAD:
+                if args[0] not in self._variables:
+                    raise ValueError(f"[Load:{args[0]}] の前に [Save:{args[0]}] がありません")
+                from src.services.input_router import send_text
+
+                send_text(self._variables[args[0]], "paste", clipboard=win_clipboard, keyboard=win_keyboard)
+        except win_actions.ActionError as exc:
+            raise ValueError(str(exc)) from exc
+
+    def _wait_image_gone(
+        self,
+        args: list[str],
+        *,
+        target: WindowTarget,
+        context: ExecutionContext,
+    ) -> None:
+        """画像が見えなくなるまで待つ（読込中の表示が消えるのを待つ用途）。"""
+        from src.domain.nav_parse import parse_nav_line
+        from src.infra import win_actions
+        from src.infra.image_click import locate_image_token
+
+        template_id = args[0]
+        if template_id not in context.image_templates:
+            raise ValueError(f"未登録の画像 ID: {template_id}")
+        timeout = int(args[1]) if len(args) > 1 else max(context.image_timeout_ms, DEFAULT_WAIT_WINDOW_MS)
+        probe = parse_nav_line(f"[WaitImage:{template_id},0]")[0]
+        full_desktop = context.image_match_full_desktop
+
+        def gone() -> bool:
+            try:
+                locate_image_token(
+                    probe,
+                    templates=context.image_templates,
+                    window_rect=self._match_rect(target, context),
+                    default_timeout_ms=0,
+                    abort_check=self._abort_check,
+                    target_hwnd=None if full_desktop else self._target_hwnd(target),
+                    full_desktop=full_desktop,
+                )
+            except ImageMatchError:
+                return True
+            return False
+
+        if not win_actions.wait_until(gone, timeout_ms=timeout, abort_check=self._abort_check):
+            raise ValueError(f"画像 {template_id} が {timeout / 1000:g} 秒以内に消えませんでした")
+
+    def _check_data_column_control(
+        self,
+        step: InputStep,
+        context: ExecutionContext,
+        steps: list[InputStep],
+        pc: int,
+    ) -> tuple[FlowAction, int | None, str | None]:
+        """フロー制御「データ列の値」をフローの最初に評価する（B4）。"""
+        control = step.flow_control
+        if control is None or not control.enabled:
+            return "continue", None, None
+        item = control.normalized()
+        if item.source != SOURCE_DATA_COLUMN or context.excel is None:
+            return "continue", None, None
+        excel = context.excel
+        value = ""
+        if 0 <= context.current_row_index < len(excel.rows):
+            value = resolve_data_value(excel, context.current_row_index, item.data_column) or ""
+        probe = FlowControl(
+            enabled=True,
+            source="clipboard",
+            operator=item.operator,
+            value=item.value,
+            on_match=item.on_match,
+            target_flow=item.target_flow,
+            case_insensitive=item.case_insensitive,
+        )
+        return self._apply_decision(decide_flow_control(probe, actual=str(value), steps=steps, pc=pc))
+
+    def _save_error_screenshot(self, message: str) -> str:
+        """エラー時の画面を保存し、保存先を説明に添える（C4）。"""
+        context = self._context
+        if context is None or not context.error_screenshot_dir or self._dry_run:
+            return message
+        from datetime import datetime
+        from pathlib import Path
+
+        from src.infra import win_actions
+
+        stem = datetime.now().strftime("error_%Y%m%d_%H%M%S")
+        path = win_actions.save_screenshot(Path(context.error_screenshot_dir), stem)
+        return f"{message}\n（エラー時の画面: {path}）" if path else message
+
     def _run_image_token(
         self,
         token: str,
@@ -590,6 +796,11 @@ class InputEngine:
             target_hwnd=getattr(target, "hwnd", None),
             thread=threading.current_thread().name,
         )
+        if self._dry_run:
+            self._dry_log.append(format_nav_line([token]))
+            if is_image_token(token) or is_wait_image_token(token):
+                return image_token_parts(token)[0]
+            return None
         if is_image_token(token) or is_wait_image_token(token):
             return self._run_image_token(token, target=target, context=context)
         from src.services.input_router import RouterContext, execute_token
@@ -611,6 +822,9 @@ class InputEngine:
         from src.domain.nav_parse import value_send_each, value_send_mode
         from src.services.input_router import send_text
 
+        if self._dry_run:
+            self._dry_log.append(f"{format_nav_line([token])} → {value}")
+            return
         send_text(
             value,
             value_send_mode(token) or "paste",
@@ -776,6 +990,9 @@ class InputEngine:
             )
         if is_skip_token(token):
             return self._apply_decision(decide_skip(steps, pc, skip_token_flow(token)))
+        if is_action_token(token):
+            self._run_command_action(token, target=target, context=context)
+            return "continue", None, None
         if is_current_row_token(token):
             if self._apply_current_row_token(token, context):
                 return "continue", None, None
@@ -887,16 +1104,29 @@ class InputEngine:
         context: ExecutionContext | None,
         max_skip_count: int | None = DEFAULT_MAX_SKIP_COUNT,
     ) -> None:
+        saved_clipboard: str | None = None
+        exec_context = context or ExecutionContext(image_templates={})
+        self._context = exec_context
+        self._dry_run = bool(exec_context.dry_run)
+        self._dry_log = []
+        self._variables = {}
+        self._pause.clear()
         try:
-            exec_context = context or ExecutionContext(image_templates={})
             from src.infra.win_window_snap import set_snap_target_hwnd
 
             win_keyboard.wait_for_physical_release(self._release_vks)
+            if exec_context.restore_clipboard and not self._dry_run:
+                saved_clipboard = win_clipboard.get_text()
             configure_step_delay_ms(exec_context.hardware_key_step_delay_ms)
             set_snap_target_hwnd(target.hwnd)
-            if not win_window.is_foreground(target.hwnd):
+            if not self._dry_run and not win_window.is_foreground(target.hwnd):
                 win_window.activate(target.hwnd)
             self._current_hwnd = target.hwnd
+            if exec_context.ime_off_on_start and not self._dry_run:
+                from src.infra import win_actions
+
+                if not win_actions.set_ime_open(target.hwnd, False):
+                    self._notice("開始時に日本語入力をオフにできませんでした")
             self._stop_on_user_input = bool(
                 exec_context.stop_on_user_input,
             )
@@ -905,7 +1135,7 @@ class InputEngine:
             # 開始ホットキーを離し終えた時点を基準にする（それ以降の人の操作を検知）。
             self._user_key_baseline = user_key_down_count()
             flow_interval_ms = max(0, int(exec_context.flow_interval_ms))
-            pc = 0
+            pc = max(0, min(int(exec_context.start_flow_index), len(steps)))
             skip_count = 0
             first_flow = True
             while pc < len(steps):
@@ -926,20 +1156,33 @@ class InputEngine:
                             exc,
                             level="warning",
                         )
-                token_action, skip_index, message = self._execute_flow_tokens(
+                self._wait_if_paused()
+                token_action, skip_index, message = self._check_data_column_control(
                     step,
-                    command_interval_ms,
-                    target=target,
-                    context=exec_context,
-                    steps=steps,
-                    pc=pc,
+                    exec_context,
+                    steps,
+                    pc,
                 )
+                if token_action == "continue":
+                    token_action, skip_index, message = self._execute_flow_tokens(
+                        step,
+                        command_interval_ms,
+                        target=target,
+                        context=exec_context,
+                        steps=steps,
+                        pc=pc,
+                    )
                 self._maybe_clear_clipboard(exec_context)
                 if self._stop.is_set():
                     self._notify_stopped(INPUT_ABORTED)
                     return
                 if token_action == "end":
                     self._notify_ended(message or "")
+                    return
+                if token_action == "next_row":
+                    if message:
+                        self._notice(message)
+                    self._notify_complete(None)
                     return
                 if token_action == "skip" and skip_index is not None:
                     skip_count += 1
@@ -954,6 +1197,12 @@ class InputEngine:
                     pc = skip_index
                     continue
                 pc += 1
+                if exec_context.step_mode and pc < len(steps):
+                    # ステップ実行: 1 フローごとに止まり、一時停止キーで次へ。
+                    self._notice(f"フロー{step.order} まで実行しました。一時停止キーで次のフローへ")
+                    self._pause.set()
+            if self._dry_run:
+                self.last_dry_run_summary = dry_run_summary(self._dry_log)
             self._notify_complete(None)
         except ImageMatchInterrupted:
             self._notify_stopped(INPUT_ABORTED)
@@ -969,11 +1218,18 @@ class InputEngine:
             ValueError,
         ) as exc:
             _log_fault("engine.error", exc)
-            self._notify_error(_exception_text(exc))
+            self._notify_error(self._save_error_screenshot(_exception_text(exc)))
         except Exception as exc:
             _log_fault("engine.unhandled", exc)
-            self._notify_error(_exception_text(exc))
+            self._notify_error(self._save_error_screenshot(_exception_text(exc)))
         finally:
+            self._pause.clear()
+            self._dry_run = False
+            if saved_clipboard is not None:
+                try:
+                    win_clipboard.set_text(saved_clipboard)
+                except Exception as exc:  # noqa: BLE001
+                    _log_fault("engine.restore_clipboard", exc, level="warning")
             from src.infra.win_window_snap import set_snap_target_hwnd
 
             set_snap_target_hwnd(None)

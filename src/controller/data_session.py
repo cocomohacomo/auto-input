@@ -15,6 +15,10 @@ from src.messages import NO_HEADER
 from src.services.data_reader import read_data, sheet_grid_from_table
 
 
+# 行ごとの結果（A5）の表示名
+ROW_RESULT_LABELS = {"complete": "完了", "ended": "終了", "error": "エラー", "stopped": "中断"}
+
+
 class DataSessionMixin:
     """データファイルの読込・解放、カレント行の移動、シート表示。"""
 
@@ -60,6 +64,7 @@ class DataSessionMixin:
         self._release_excel()
         resolved = setting_store.normalize_data_file_path(path)
         self.state.excel = excel
+        self.state.row_results = {}
         self.state.excel_path = resolved or str(Path(path))
         self.state.data_folder = str(Path(self.state.excel_path).parent)
         self.state.current_row_index = 0
@@ -113,9 +118,11 @@ class DataSessionMixin:
             ):
                 return "セル参照"
             return "行: -"
-        return (
-            f"行 {self.state.current_row_index + 1} / {len(excel.rows)}"
-        )
+        text = f"行 {self.state.current_row_index + 1} / {len(excel.rows)}"
+        result = self.state.row_results.get(self.state.current_row_index)
+        if result is not None:
+            text = f"{text}（前回: {ROW_RESULT_LABELS.get(result[0], result[0])}）"
+        return text
 
     def prev_row(self) -> None:
         if self.state.is_inputting:

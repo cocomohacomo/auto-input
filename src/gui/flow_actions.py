@@ -9,7 +9,7 @@ from __future__ import annotations
 from tkinter import messagebox
 
 from src.gui.grid_editor import DataGridEditor
-from src.controller.status_view import ACTION_EDIT_COMMAND, ACTION_FIX_INVALID, ACTION_LOAD_DATA
+from src.controller.status_view import ACTION_EDIT_COMMAND, ACTION_FAILED_ROW, ACTION_FIX_INVALID, ACTION_LOAD_DATA
 
 
 class FlowActionsMixin:
@@ -115,6 +115,8 @@ class FlowActionsMixin:
             self._jump_to_first_invalid()
         elif action == ACTION_LOAD_DATA:
             self.data_panel._browse()
+        elif action == ACTION_FAILED_ROW:
+            self.controller.go_to_first_failed_row()
         elif action == ACTION_EDIT_COMMAND:
             items = self.tree.get_children()
             if items:

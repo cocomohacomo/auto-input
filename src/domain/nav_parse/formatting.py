@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from src.domain.key_chord import is_chord_token, parse_chord_token
+from src.domain.nav_parse.actions import format_action_token, is_action_token
 from src.domain.nav_parse.constants import (
     DATA_VALUE_KINDS,
     DISPLAY_LABELS,
@@ -218,6 +219,8 @@ def _format_token(token: str) -> str:
         body = _format_token(inner)
         each_part = f",each={_each_label(each)}" if each is not None else ""
         return f"{body[:-1]},{mode}{each_part}]"
+    if is_action_token(token):
+        return format_action_token(token)
     if is_delay_token(token):
         return f"[{delay_token_ms(token)}]"
     if is_text_token(token):

@@ -56,6 +56,13 @@ from src.domain.nav_parse.cell_ref import (
     normalize_cell_address,
 )
 
+from src.domain.nav_parse.actions import (  # noqa: F401
+    ACTION_SPECS,
+    action_parts,
+    action_token,
+    format_action_token,
+    is_action_token,
+)
 from src.domain.nav_parse.tokens import (  # noqa: F401
     EACH_MODES,
     _EACH_RE,

@@ -145,6 +145,13 @@ class ExecutionContext:
     self_hwnd: int = 0
     hardware_key_step_delay_ms: int = 50
     clipboard_sync_timeout_ms: int = 400
+    # v2.7 で追加
+    ime_off_on_start: bool = False  # 開始時に入力先の日本語入力をオフにする（A2）
+    restore_clipboard: bool = False  # 終了時にクリップボードを実行前の内容へ戻す（A4）
+    dry_run: bool = False  # 送らずに試す（C3）
+    step_mode: bool = False  # 1 フローごとに一時停止する（C2）
+    start_flow_index: int = 0  # この位置のフローから始める（C2。実行順の 0 始まり）
+    error_screenshot_dir: str = ""  # エラー時に画面を保存するフォルダ。空なら保存しない（C4）
 
 
 @dataclass
