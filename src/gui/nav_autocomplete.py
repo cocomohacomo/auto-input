@@ -1,452 +1,495 @@
-"""遷移コマンド入力用オートコンプリート。"""
+"""コマンド入力欄（候補ポップアップ・入力の確認表示・パレット呼び出し）。
+
+操作:
+- 入力欄にフォーカスを置いたまま、↑↓ で候補を選び、Enter / Tab で確定、Esc で候補を閉じる
+  （候補が出ていないときの Esc は編集の取り消し）。
+- [ ^ ! # を打つと候補が出る。Ctrl+Space / Alt+↓ でいつでも出せる。
+- 候補は「カーソルがあるコマンド」に対して出し、確定するとそのコマンドを置き換える。
+- 入力欄の下の 1 行に、エラー → 正規化した表記 → 書き方のヒントの順で 1 つだけ出す。
+"""
 
 from __future__ import annotations
 
 import tkinter as tk
+import tkinter.font as tkfont
 from collections.abc import Callable
 from tkinter import ttk
 
 from src.domain.nav_catalog import NavCommandSuggestion
-from src.domain.nav_parse import preview_normalize, validate_nav_line
+from src.domain.nav_parse import validate_nav_line
 from src.domain.nav_suggestions import (
-    apply_suggestion,
+    _input_fragment,
     context_tip_for,
     filter_suggestions,
+    insert_token,
+    replace_fragment,
 )
-from src.gui.nav_palette import MiniNavPalette
+from src.gui.popup_geometry import place_below_or_above
 from src.infra.debug_log import debug_log
 
-POPUP_HELP = "候補 Alt+↓ / [ ^ ! #"
+COLOR_BG = "#ffffff"
+COLOR_BORDER = "#9aa4b2"
+COLOR_MUTED = "#5f6b7a"
+COLOR_ERROR = "#b00020"
+COLOR_PREVIEW = "#0b5cad"
+COLOR_SELECT = "#0078d4"
+STATUS_DELAY_MS = 80
+FOCUS_CHECK_MS = 50
 
 
-class NavCommandAutocomplete(ttk.Frame):
-    """Tip 付き入力候補・プレビュー付きエディタ。"""
-
-    POPUP_HEIGHT = 200
-    TRIGGER_CHARS = frozenset({"[", "^", "!", "#"})
-
-    def __init__(
-        self,
-        parent: tk.Misc,
-        *,
-        on_commit: Callable[..., None],
-    ) -> None:
-        super().__init__(parent)
-        self._parent = parent
-        self._on_commit = on_commit
-        self.entry = ttk.Entry(self)
-        self.entry.pack(fill=tk.X)
-
-        helper = ttk.Frame(self)
-        helper.pack(fill=tk.X, pady=(2, 0))
-        self._palette_btn = ttk.Button(
-            helper, text="…", width=3, command=self._open_mini_palette
-        )
-        self._palette_btn.pack(side=tk.RIGHT)
-        self._context_label = ttk.Label(
-            helper,
-            text="",
-            foreground="#666666",
-            wraplength=360,
-        )
-        self._context_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
-
-        self._preview_label = ttk.Label(
-            self,
-            text="",
-            foreground="#0066aa",
-            wraplength=380,
-        )
-        self._preview_label.pack(anchor=tk.W, pady=(2, 0))
-
-        self._popup: tk.Toplevel | None = None
-        self._listbox: tk.Listbox | None = None
-        self._popup_help_label: tk.Label | None = None
-        self._tip_label: ttk.Label | None = None
-        self._preview_popup_label: ttk.Label | None = None
-        self._suggestions: list[NavCommandSuggestion] = []
-        self._active_palette: tk.Toplevel | None = None
-
-        self.entry.bind("<KeyPress>", self._on_key_press)
-        self.entry.bind("<KeyRelease>", self._on_key_release)
-        self.entry.bind("<Return>", self._on_return)
-        self.entry.bind("<Escape>", self._on_escape)
-        self.entry.bind("<FocusOut>", self._on_focus_out)
-        self.entry.bind("<Tab>", self._on_tab)
-        self.entry.bind("<Alt-Down>", self._show_tip)
-
-    def place(self, **kwargs) -> None:
-        super().place(**kwargs)
-
-    def focus_set(self) -> None:
-        self.entry.focus_set()
-
-    def insert(self, index: str, text: str) -> None:
-        self.entry.insert(index, text)
-        self._update_helpers(text)
-
-    def select_range(self, start: int, end: int) -> None:
-        self.entry.select_range(start, end)
-
-    def get(self) -> str:
-        return self.entry.get()
-
-    def unbind_focus_out(self) -> None:
-        self.entry.unbind("<FocusOut>")
-
-    def bind_focus_out(self) -> None:
-        """警告ダイアログ後に、フォーカス外れでの確定を戻す。"""
-        self.entry.bind("<FocusOut>", self._on_focus_out)
-
-    def destroy(self) -> None:
-        self._hide_popup()
-        super().destroy()
-
-    def _open_mini_palette(self) -> None:
-        self._show_palette(
-            MiniNavPalette(
-                self.winfo_toplevel(),
-                current=self.get(),
-                on_insert=self._append_token,
-                get_current=self.get,
-                anchor=self.entry,
-            )
-        )
-
-    def _show_palette(self, palette: tk.Toplevel) -> None:
-        """パレット表示中は FocusOut による編集確定を抑止する。"""
-        self._active_palette = palette
-
-        def _on_palette_closed(_event: tk.Event | None = None) -> None:
-            if self._active_palette is palette:
-                self._active_palette = None
-            if self.entry.winfo_exists():
-                self.entry.focus_set()
-
-        palette.bind("<Destroy>", _on_palette_closed, add="+")
-
-    def _set_value(self, value: str) -> None:
-        self.entry.delete(0, tk.END)
-        self.entry.insert(0, value)
-        self.entry.focus_set()
-        self.entry.icursor(tk.END)
-        self._update_helpers(value)
-
-    def _append_token(self, token: str) -> None:
-        from src.domain.nav_suggestions import append_token
-
-        value = append_token(self.get(), token)
-        self._set_value(value)
-
-    def _show_tip(self, _event: tk.Event | None = None) -> str:
-        self._refresh_suggestions(self.get())
-        return "break"
-
-    def _should_show_popup(self, text: str, char: str = "") -> bool:
-        if char in self.TRIGGER_CHARS:
-            return True
-        stripped = text.rsplit(",", maxsplit=1)[-1].strip()
-        if stripped and stripped[0] in "^!#":
-            return True
+def _is_auto_open_fragment(fragment: str) -> bool:
+    """打っている途中で候補を自動で出す断片か（[…、^c / !Tab / #Up など）。"""
+    if not fragment:
         return False
+    if fragment[0] in "^!#":
+        return True
+    return fragment.startswith("[") and "]" not in fragment
 
-    def _on_key_press(self, event: tk.Event) -> str | None:
-        if event.keysym == "Down" and self._popup_visible():
-            self._activate_listbox()
-            return "break"
-        if event.char in self.TRIGGER_CHARS:
-            self.entry.after_idle(
-                lambda: self._refresh_suggestions(self.get())
-            )
-        return None
 
-    def _on_key_release(self, event: tk.Event) -> None:
-        if event.keysym in (
-            "Return",
-            "Escape",
-            "Tab",
-            "Up",
-            "Shift_L",
-            "Shift_R",
-            "Alt_L",
-            "Alt_R",
-            "Control_L",
-            "Control_R",
-        ):
-            return
-        if event.keysym == "Down" and self._listbox_has_focus():
-            return
-        text = self.get()
-        self._update_helpers(text)
-        if self._should_show_popup(text, event.char):
-            self._refresh_suggestions(text)
-        elif event.char in "^!#" or (
-            self._popup_visible() and any(ch in text for ch in "^!#[")
-        ):
-            self._refresh_suggestions(text)
+class SuggestionPopup:
+    """入力欄の下（入りきらなければ上）に出す候補一覧。フォーカスは取らない。"""
 
-    def _update_helpers(self, text: str) -> None:
-        self._context_label.config(text=context_tip_for(text))
-        preview = preview_normalize(text)
-        if preview:
-            self._preview_label.config(text=f"正規化: {preview}")
-        else:
-            result = validate_nav_line(text)
-            if text.strip() and not result.ok:
-                self._preview_label.config(
-                    text=f"エラー: {result.error_message}",
-                    foreground="#aa0000",
-                )
-            else:
-                self._preview_label.config(text="", foreground="#0066aa")
+    MAX_ROWS = 8
+    MIN_WIDTH = 320
+    MAX_WIDTH = 640
 
-    def _popup_visible(self) -> bool:
-        return bool(
-            self._popup
-            and self._popup.winfo_exists()
-            and self._popup.winfo_viewable()
-        )
-
-    def _listbox_has_focus(self) -> bool:
-        return bool(
-            self._listbox
-            and self._parent.focus_get() == self._listbox
-        )
-
-    def _on_tab(self, _event: tk.Event) -> str | None:
-        if self._popup_visible() and self._listbox is not None:
-            self._activate_listbox()
-            return "break"
-        return None
-
-    def _activate_listbox(self) -> None:
-        if not self._listbox:
-            return
-        self._listbox.focus_set()
-        if self._listbox.size() > 0:
-            self._listbox.selection_clear(0, tk.END)
-            self._listbox.selection_set(0)
-            self._listbox.activate(0)
-            self._update_tip(0)
-
-    def _on_return(self, _event: tk.Event) -> str:
-        if self._listbox_has_focus() and self._listbox:
-            selection = self._listbox.curselection()
-            if selection:
-                self._apply_index(selection[0])
-            return "break"
-        self._hide_popup()
-        self._on_commit()
-        return "break"
-
-    def _on_escape(self, _event: tk.Event) -> str:
-        if self._listbox_has_focus():
-            self.entry.focus_set()
-            return "break"
-        self._hide_popup()
-        self._on_commit(cancel=True)
-        return "break"
-
-    def _on_focus_out(self, _event: tk.Event) -> None:
-        self._parent.after(50, self._check_focus_out)
-
-    def _check_focus_out(self) -> None:
-        if not self.entry.winfo_exists():
-            return
-        try:
-            focus = self._parent.focus_get()
-        except KeyError:
-            return
-        if self._should_keep_editing(focus):
-            return
-        self._hide_popup()
-        self._on_commit()
-
-    def _should_keep_editing(self, focus: tk.Misc | None) -> bool:
-        """フォーカス先がコマンド編集を継続すべきウィジェットか。"""
-        keep_focus: set[tk.Misc] = {self.entry, self._palette_btn}
-        if self._listbox is not None:
-            keep_focus.add(self._listbox)
-        if self._popup is not None and self._popup.winfo_exists():
-            keep_focus.add(self._popup)
-        if focus in keep_focus:
-            return True
-        if self._active_palette is not None and self._active_palette.winfo_exists():
-            widget = focus
-            try:
-                while widget is not None:
-                    if widget == self._active_palette:
-                        return True
-                    widget = widget.master
-            except tk.TclError as exc:
-                debug_log(
-                    "gui.nav_autocomplete.palette_parent_failed",
-                    error=repr(exc),
-                )
-        return False
-
-    def _ensure_popup(self) -> None:
-        if self._popup and self._popup.winfo_exists():
-            return
-
-        self._popup = tk.Toplevel(self._parent)
-        self._popup.withdraw()
-        self._popup.overrideredirect(True)
-        self._popup.attributes("-topmost", True)
-        self._popup.configure(bg="#ffffff")
-
+    def __init__(self, owner: tk.Misc, on_accept: Callable[[int], None]) -> None:
+        self._owner = owner
+        self._on_accept = on_accept
+        self.items: list[NavCommandSuggestion] = []
+        self.window = tk.Toplevel(owner)
+        self.window.withdraw()
+        self.window.overrideredirect(True)
         frame = tk.Frame(
-            self._popup,
-            bg="#ffffff",
-            bd=1,
-            relief=tk.FLAT,
+            self.window,
+            bg=COLOR_BG,
             highlightthickness=1,
-            highlightbackground="#cccccc",
+            highlightbackground=COLOR_BORDER,
         )
         frame.pack(fill=tk.BOTH, expand=True)
-
-        self._listbox = tk.Listbox(
-            frame,
-            height=7,
+        self._font = tkfont.nametofont("TkDefaultFont")
+        body = tk.Frame(frame, bg=COLOR_BG)
+        body.pack(fill=tk.BOTH, expand=True, padx=2, pady=(2, 0))
+        self.listbox = tk.Listbox(
+            body,
             activestyle=tk.NONE,
             exportselection=False,
             relief=tk.FLAT,
             bd=0,
             highlightthickness=0,
-            selectbackground="#0078d4",
+            takefocus=0,
+            selectbackground=COLOR_SELECT,
             selectforeground="#ffffff",
-            bg="#ffffff",
-            fg="#000000",
-            font=("Segoe UI", 9),
+            bg=COLOR_BG,
+            font=self._font,
         )
-        self._listbox.pack(fill=tk.BOTH, expand=True, padx=4, pady=(4, 0))
-        self._listbox.bind("<ButtonRelease-1>", self._on_list_select)
-        self._listbox.bind("<Return>", self._on_list_select)
-        self._listbox.bind("<<ListboxSelect>>", self._on_listbox_select)
-        self._listbox.bind("<Tab>", self._on_listbox_tab)
-        self._listbox.bind("<Escape>", self._on_listbox_escape)
-
-        self._popup_help_label = tk.Label(
+        self._scrollbar = ttk.Scrollbar(body, orient=tk.VERTICAL, command=self.listbox.yview)
+        self.listbox.configure(yscrollcommand=self._scrollbar.set)
+        self.listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.tip = tk.Label(
             frame,
-            text=POPUP_HELP,
             anchor=tk.W,
             justify=tk.LEFT,
-            bg="#ffffff",
-            fg="#666666",
-            font=("Segoe UI", 9),
+            bg=COLOR_BG,
+            fg=COLOR_MUTED,
             padx=4,
             pady=2,
         )
-        self._popup_help_label.pack(fill=tk.X)
+        self.tip.pack(fill=tk.X)
+        # クリックで入力欄からフォーカスを奪わない（Listbox 既定の束縛を通さない）。
+        self.listbox.bind("<Button-1>", self._on_click)
+        self.listbox.bind("<Motion>", self._on_motion)
 
-        self._tip_label = tk.Label(
-            frame,
-            text="",
+    def visible(self) -> bool:
+        try:
+            return bool(self.window.winfo_ismapped())
+        except tk.TclError:
+            return False
+
+    def selected(self) -> int | None:
+        selection = self.listbox.curselection()
+        return int(selection[0]) if selection else None
+
+    def show(self, items: list[NavCommandSuggestion], anchor: tk.Misc) -> None:
+        self.items = items
+        self.listbox.delete(0, tk.END)
+        for item in items:
+            self.listbox.insert(tk.END, f" {item.token}    {item.tip}")
+        rows = min(len(items), self.MAX_ROWS)
+        self.listbox.configure(height=rows)
+        if len(items) > self.MAX_ROWS:
+            self._scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        else:
+            self._scrollbar.pack_forget()
+        self.select(0)
+        self._place(anchor)
+
+    def _place(self, anchor: tk.Misc) -> None:
+        widest = max((self._font.measure(self.listbox.get(i)) for i in range(len(self.items))), default=0)
+        width = max(anchor.winfo_width(), self.MIN_WIDTH, min(widest + 32, self.MAX_WIDTH))
+        self.tip.configure(wraplength=width - 12)
+        self.window.update_idletasks()
+        height = self.window.winfo_reqheight()
+        x, y = place_below_or_above(
+            anchor_x=anchor.winfo_rootx(),
+            anchor_top=anchor.winfo_rooty(),
+            anchor_bottom=anchor.winfo_rooty() + anchor.winfo_height(),
+            width=width,
+            height=height,
+            screen_width=anchor.winfo_screenwidth(),
+            screen_height=anchor.winfo_screenheight(),
+        )
+        self.window.geometry(f"{width}x{height}+{x}+{y}")
+        # 最前面固定のメイン画面の後ろに隠れないよう、親の最前面設定に合わせる。
+        try:
+            topmost = bool(anchor.winfo_toplevel().attributes("-topmost"))
+            self.window.attributes("-topmost", topmost)
+        except tk.TclError:
+            pass
+        self.window.deiconify()
+        self.window.lift()
+
+    def reposition(self, anchor: tk.Misc) -> None:
+        if self.visible():
+            self._place(anchor)
+
+    def select(self, index: int) -> None:
+        if not self.items:
+            self.tip.configure(text="")
+            return
+        index = max(0, min(index, len(self.items) - 1))
+        self.listbox.selection_clear(0, tk.END)
+        self.listbox.selection_set(index)
+        self.listbox.activate(index)
+        self.listbox.see(index)
+        item = self.items[index]
+        example = f"　入力例: {item.caret}" if item.caret else ""
+        self.tip.configure(text=f"{item.tip}{example}　（Enter / Tab で確定）")
+
+    def move(self, delta: int) -> None:
+        current = self.selected()
+        self.select((current if current is not None else -1) + delta)
+
+    def hide(self) -> None:
+        try:
+            self.window.withdraw()
+        except tk.TclError:
+            pass
+
+    def destroy(self) -> None:
+        try:
+            self.window.destroy()
+        except tk.TclError:
+            pass
+
+    def _on_click(self, event: tk.Event) -> str:
+        index = self.listbox.nearest(event.y)
+        if 0 <= index < len(self.items):
+            self.select(index)
+            self._on_accept(index)
+        return "break"
+
+    def _on_motion(self, event: tk.Event) -> None:
+        index = self.listbox.nearest(event.y)
+        if 0 <= index < len(self.items) and index != self.selected():
+            self.select(index)
+
+
+class NavCommandAutocomplete(ttk.Frame):
+    """コマンド入力欄。グリッドのセルの上に place して使う。"""
+
+    def __init__(self, parent: tk.Misc, *, on_commit: Callable[..., None]) -> None:
+        super().__init__(parent)
+        self._parent = parent
+        self._on_commit = on_commit
+        self._status_job: str | None = None
+        self._active_palette: tk.Toplevel | None = None
+
+        row = ttk.Frame(self)
+        row.pack(fill=tk.X)
+        self._text = tk.StringVar(self)
+        self.entry = ttk.Entry(row, textvariable=self._text)
+        self.entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self._palette_btn = ttk.Button(
+            row,
+            text="…",
+            width=3,
+            takefocus=False,
+            command=self.open_palette,
+        )
+        self._palette_btn.pack(side=tk.LEFT)
+        self._status = tk.Label(
+            self,
             anchor=tk.W,
             justify=tk.LEFT,
-            wraplength=320,
-            bg="#ffffff",
-            fg="#333333",
-            font=("Segoe UI", 9),
+            bg=COLOR_BG,
+            fg=COLOR_MUTED,
             padx=4,
+            highlightthickness=1,
+            highlightbackground=COLOR_BORDER,
         )
-        self._tip_label.pack(fill=tk.X, pady=(0, 2))
-        self._preview_popup_label = tk.Label(
-            frame,
-            text="",
-            anchor=tk.W,
-            justify=tk.LEFT,
-            wraplength=320,
-            bg="#ffffff",
-            fg="#0066aa",
-            font=("Segoe UI", 9),
-            padx=4,
+        self._status.pack(fill=tk.X)
+        self._status_font = tkfont.nametofont(self._status.cget("font"))
+        self._status.bind("<Configure>", lambda _e: self._schedule_status())
+
+        self._popup = SuggestionPopup(self, self._accept)
+        self._text.trace_add("write", self._on_text_changed)
+        for sequence, handler in (
+            ("<Down>", self._on_down),
+            ("<Up>", self._on_up),
+            ("<Next>", lambda _e: self._page(1)),
+            ("<Prior>", lambda _e: self._page(-1)),
+            ("<Return>", self._on_return),
+            ("<KP_Enter>", self._on_return),
+            ("<Tab>", self._on_tab),
+            ("<Escape>", self._on_escape),
+            ("<Control-space>", self._open_suggestions),
+            ("<Alt-Down>", self._open_suggestions),
+            ("<FocusOut>", self._on_focus_out),
+            ("<KeyRelease-Left>", self._on_cursor_moved),
+            ("<KeyRelease-Right>", self._on_cursor_moved),
+            ("<KeyRelease-Home>", self._on_cursor_moved),
+            ("<KeyRelease-End>", self._on_cursor_moved),
+            ("<ButtonRelease-1>", self._on_cursor_moved),
+        ):
+            self.entry.bind(sequence, handler)
+        self._follow_tag = f"NavAutocompleteFollow{id(self)}"
+        toplevel = self.winfo_toplevel()
+        toplevel.bindtags((self._follow_tag, *toplevel.bindtags()))
+        self.bind_class(self._follow_tag, "<Configure>", lambda _e: self._popup.reposition(self))
+        self._schedule_status()
+
+    # --- 外から使う操作（grid_editor） ---
+
+    def focus_set(self) -> None:
+        self.entry.focus_set()
+
+    def insert(self, index: str | int, text: str) -> None:
+        self.entry.insert(index, text)
+
+    def select_range(self, start: str | int, end: str | int) -> None:
+        self.entry.select_range(start, end)
+
+    def get(self) -> str:
+        return self._text.get()
+
+    def unbind_focus_out(self) -> None:
+        self.entry.unbind("<FocusOut>")
+
+    def bind_focus_out(self) -> None:
+        """警告ダイアログの後に、フォーカス外れでの確定を戻す。"""
+        self.entry.bind("<FocusOut>", self._on_focus_out)
+
+    def open_suggestions_if_typing(self) -> None:
+        """入力途中（[… や ^ など）なら候補を出す。セルへの直接入力で編集を始めたとき用。"""
+        if _is_auto_open_fragment(self._fragment()):
+            self._refresh_popup()
+
+    def destroy(self) -> None:
+        if self._status_job is not None:
+            try:
+                self.after_cancel(self._status_job)
+            except tk.TclError:
+                pass
+        try:
+            toplevel = self.winfo_toplevel()
+            toplevel.bindtags(tuple(tag for tag in toplevel.bindtags() if tag != self._follow_tag))
+        except tk.TclError:
+            pass
+        self._popup.destroy()
+        super().destroy()
+
+    # --- パレット ---
+
+    def open_palette(self) -> None:
+        from src.gui.nav_palette import MiniNavPalette
+
+        self._popup.hide()
+        palette = MiniNavPalette(
+            self.winfo_toplevel(),
+            on_insert=self.insert_at_cursor,
+            get_current=self.get,
+            anchor=self,
         )
-        self._preview_popup_label.pack(fill=tk.X, pady=(0, 4))
+        self._active_palette = palette
 
-    def _position_popup(self) -> None:
-        if not self._popup:
+        def on_closed(_event: tk.Event | None = None) -> None:
+            if self._active_palette is palette:
+                self._active_palette = None
+            if self.entry.winfo_exists():
+                self.entry.focus_set()
+
+        palette.bind("<Destroy>", on_closed, add="+")
+
+    def insert_at_cursor(self, token: str) -> None:
+        """パレットから選んだトークンを、カーソル位置のコマンドの後ろへ足す。"""
+        value, cursor = insert_token(self.get(), self._cursor(), token)
+        self._set_value(value, cursor)
+
+    # --- 内部 ---
+
+    def _cursor(self) -> int:
+        return int(self.entry.index(tk.INSERT))
+
+    def _fragment(self) -> str:
+        return _input_fragment(self.get(), self._cursor())
+
+    def _set_value(self, value: str, cursor: int) -> None:
+        self._text.set(value)
+        self.entry.icursor(cursor)
+        self.entry.xview_moveto(1.0 if cursor >= len(value) else 0.0)
+        self.entry.focus_set()
+
+    def _on_text_changed(self, *_args: object) -> None:
+        self._schedule_status()
+        # 文字の挿入はこの通知の後でカーソルが進むので、描画前に判定する。
+        self.after_idle(self._update_popup_for_typing)
+
+    def _update_popup_for_typing(self) -> None:
+        if not self.entry.winfo_exists():
             return
-        self.entry.update_idletasks()
-        x = self.entry.winfo_rootx()
-        y = self.entry.winfo_rooty() + self.entry.winfo_height()
-        width = max(self.entry.winfo_width(), 360)
-        self._popup.geometry(f"{width}x{self.POPUP_HEIGHT}+{x}+{y}")
+        if self._popup.visible() or _is_auto_open_fragment(self._fragment()):
+            self._refresh_popup()
 
-    def _refresh_suggestions(self, text: str) -> None:
-        self._suggestions = filter_suggestions(text)
-        if not self._suggestions:
-            self._hide_popup()
+    def _on_cursor_moved(self, _event: tk.Event | None = None) -> None:
+        self._schedule_status()
+        if self._popup.visible():
+            self._refresh_popup()
+
+    def _refresh_popup(self) -> None:
+        items = filter_suggestions(self.get(), self._cursor())
+        if not items:
+            self._popup.hide()
             return
+        self._popup.show(items, self)
 
-        self._ensure_popup()
-        assert self._listbox is not None
+    def _open_suggestions(self, _event: tk.Event | None = None) -> str:
+        self._refresh_popup()
+        return "break"
 
-        self._listbox.delete(0, tk.END)
-        for item in self._suggestions:
-            self._listbox.insert(tk.END, item.display)
-
-        preview = preview_normalize(text)
-        if self._preview_popup_label is not None:
-            if preview:
-                self._preview_popup_label.config(
-                    text=f"正規化: {preview}",
-                    foreground="#0066aa",
-                )
-            else:
-                self._preview_popup_label.config(text="")
-
-        self._position_popup()
-        self._popup.deiconify()
-        if self._listbox.size() > 0 and not self._listbox_has_focus():
-            self._listbox.selection_clear(0, tk.END)
-            self._listbox.selection_set(0)
-            self._listbox.activate(0)
-            self._update_tip(0)
-
-    def _update_tip(self, index: int) -> None:
-        if not self._tip_label or index < 0 or index >= len(self._suggestions):
+    def _accept(self, index: int) -> None:
+        if not 0 <= index < len(self._popup.items):
             return
-        item = self._suggestions[index]
-        caret = f"  入力例: {item.caret}" if item.caret else ""
-        self._tip_label.config(text=f"Tip: {item.tip}{caret}")
+        token = self._popup.items[index].token
+        self._popup.hide()
+        value, cursor = replace_fragment(self.get(), self._cursor(), token)
+        self._set_value(value, cursor)
+        # 確定直後に同じ候補を出し直さない。
+        self.after_idle(self._popup.hide)
 
-    def _on_listbox_select(self, _event: tk.Event) -> None:
-        if not self._listbox:
-            return
-        selection = self._listbox.curselection()
-        if selection:
-            self._update_tip(selection[0])
+    def _on_down(self, _event: tk.Event) -> str:
+        if self._popup.visible():
+            self._popup.move(1)
+        else:
+            self._refresh_popup()
+        return "break"
 
-    def _on_list_select(self, _event: tk.Event) -> str:
-        if not self._listbox:
+    def _on_up(self, _event: tk.Event) -> str | None:
+        if self._popup.visible():
+            self._popup.move(-1)
             return "break"
-        selection = self._listbox.curselection()
-        if not selection:
+        return None
+
+    def _page(self, direction: int) -> str | None:
+        if self._popup.visible():
+            self._popup.move(direction * SuggestionPopup.MAX_ROWS)
             return "break"
-        self._apply_index(selection[0])
+        return None
+
+    def _on_return(self, _event: tk.Event) -> str:
+        index = self._popup.selected() if self._popup.visible() else None
+        if index is not None:
+            self._accept(index)
+            return "break"
+        self._popup.hide()
+        self._on_commit()
         return "break"
 
-    def _apply_index(self, index: int) -> None:
-        if index < 0 or index >= len(self._suggestions):
+    def _on_tab(self, _event: tk.Event) -> str | None:
+        index = self._popup.selected() if self._popup.visible() else None
+        if index is not None:
+            self._accept(index)
+            return "break"
+        return None
+
+    def _on_escape(self, _event: tk.Event) -> str:
+        if self._popup.visible():
+            self._popup.hide()
+            return "break"
+        self._on_commit(cancel=True)
+        return "break"
+
+    def _on_focus_out(self, _event: tk.Event) -> None:
+        self.after(FOCUS_CHECK_MS, self._check_focus_out)
+
+    def _check_focus_out(self) -> None:
+        if not self.entry.winfo_exists():
             return
-        token = self._suggestions[index].token
-        value = apply_suggestion(self.get(), token)
-        self.entry.delete(0, tk.END)
-        self.entry.insert(0, value)
-        self.entry.focus_set()
-        self.entry.icursor(tk.END)
-        self._update_helpers(value)
-        self._refresh_suggestions(value)
+        try:
+            focus = self.focus_get()
+        except (KeyError, tk.TclError):
+            return
+        if self._should_keep_editing(focus):
+            return
+        self._popup.hide()
+        self._on_commit()
 
-    def _on_listbox_tab(self, _event: tk.Event) -> str:
-        self.entry.focus_set()
-        return "break"
+    def _should_keep_editing(self, focus: tk.Misc | None) -> bool:
+        """フォーカス先がコマンド編集を続けるべき部品か（入力欄・候補・パレット）。"""
+        keep = (self.entry, self._palette_btn, self._popup.window, self._popup.listbox)
+        if focus in keep:
+            return True
+        palette = self._active_palette
+        if palette is None or not palette.winfo_exists():
+            return False
+        widget = focus
+        try:
+            while widget is not None:
+                if widget == palette:
+                    return True
+                widget = widget.master
+        except tk.TclError as exc:
+            debug_log("gui.nav_autocomplete.palette_parent_failed", error=repr(exc))
+        return False
 
-    def _on_listbox_escape(self, _event: tk.Event) -> str:
-        self.entry.focus_set()
-        return "break"
+    def _schedule_status(self) -> None:
+        if self._status_job is not None:
+            self.after_cancel(self._status_job)
+        self._status_job = self.after(STATUS_DELAY_MS, self._update_status)
 
-    def _hide_popup(self) -> None:
-        if self._popup and self._popup.winfo_exists():
-            self._popup.withdraw()
+    def _update_status(self) -> None:
+        self._status_job = None
+        if not self._status.winfo_exists():
+            return
+        message, color = status_line(self.get(), self._cursor())
+        width = self._status.winfo_width() - 12
+        self._status.configure(text=fit_one_line(message, self._status_font, width), fg=color)
+
+
+def fit_one_line(text: str, font: tkfont.Font, width: int) -> str:
+    """1 行に収まらなければ末尾を「…」で省く（折り返して下の行を隠さないため）。"""
+    text = " ".join(text.split())
+    if width <= 0 or font.measure(text) <= width:
+        return text
+    low, high = 0, len(text)
+    while low < high:
+        middle = (low + high + 1) // 2
+        if font.measure(text[:middle] + "…") <= width:
+            low = middle
+        else:
+            high = middle - 1
+    return text[:low] + "…"
+
+
+def status_line(text: str, cursor: int | None = None) -> tuple[str, str]:
+    """入力欄の下に出す 1 行（文言, 色）。エラー → 正規化した表記 → ヒントの順。"""
+    typing = _is_auto_open_fragment(_input_fragment(text, cursor))
+    if text.strip():
+        result = validate_nav_line(text)
+        # 書きかけの [… は誤りではないので、エラーではなくヒントを出す。
+        if not result.ok and not typing:
+            return f"エラー: {result.error_message}", COLOR_ERROR
+        if result.normalized and result.normalized != text.strip():
+            return f"正規化: {result.normalized}", COLOR_PREVIEW
+    hint = context_tip_for(text, cursor)
+    return hint, COLOR_MUTED

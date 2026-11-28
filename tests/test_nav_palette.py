@@ -3,13 +3,12 @@
 import unittest
 
 from src.gui.nav_palette import (
-    _palette_button_width,
-    _palette_grid_columns_for_keys,
-    _palette_key_button_width,
     _palette_key_label,
     _palette_key_rows,
     _palette_supported_keys,
+    key_token,
 )
+from src.gui.popup_geometry import flow_positions, place_below_or_above
 
 
 class TestNavPaletteHelpers(unittest.TestCase):
@@ -21,10 +20,6 @@ class TestNavPaletteHelpers(unittest.TestCase):
         self.assertEqual(_palette_key_label("f1"), "F1")
         self.assertEqual(_palette_key_label("a"), "a")
         self.assertEqual(_palette_key_label("5"), "5")
-
-    def test_button_width_matches_text(self) -> None:
-        self.assertEqual(_palette_button_width("Backspace"), 9)
-        self.assertEqual(_palette_button_width("a", min_width=3), 3)
 
     def test_supported_keys_layout_includes_core_keys(self) -> None:
         keys = _palette_supported_keys()
@@ -65,27 +60,42 @@ class TestNavPaletteHelpers(unittest.TestCase):
         self.assertIn("win", rows.special)
         self.assertEqual(len(_palette_supported_keys()), 68)  # Insert を含む
 
-    def test_key_button_width_fits_label(self) -> None:
-        self.assertEqual(_palette_key_button_width("backspace"), 10)
-        self.assertEqual(_palette_key_button_width("home"), 5)
-        self.assertEqual(_palette_key_button_width("pageup"), 7)
-        self.assertEqual(_palette_key_button_width("pagedown"), 9)
-        self.assertEqual(_palette_key_button_width("down"), 5)
-        self.assertEqual(_palette_key_button_width("prtsc"), 6)
-        self.assertEqual(_palette_key_button_width("esc"), 4)
+    def test_key_token(self) -> None:
+        self.assertEqual(key_token("c", ["ctrl"]), "[Ctrl+C]")
+        self.assertEqual(key_token("1", []), "[Key:1]")
+        self.assertEqual(key_token("tab", []), "[Tab]")
 
-    def test_grid_columns_wraps_within_window(self) -> None:
-        rows = _palette_key_rows()
-        fn_cols = _palette_grid_columns_for_keys(rows.function)
-        self.assertGreaterEqual(fn_cols, 4)
-        self.assertLess(fn_cols, len(rows.function))
-        special_cols = _palette_grid_columns_for_keys(rows.special)
-        self.assertGreaterEqual(special_cols, 2)
-        self.assertLess(special_cols, len(rows.special))
-        for keys in (rows.function, rows.numbers, rows.letters, rows.special):
-            cols = _palette_grid_columns_for_keys(keys)
-            rows_needed = (len(keys) + cols - 1) // cols
-            self.assertGreaterEqual(cols * rows_needed, len(keys))
+
+class TestPopupGeometry(unittest.TestCase):
+    """はみ出さない配置と折り返し。"""
+
+    def test_flow_wraps_by_real_width(self) -> None:
+        positions, height = flow_positions([(40, 20), (40, 20), (40, 20)], 90, gap=2)
+        self.assertEqual(positions, [(0, 0), (42, 0), (0, 22)])
+        self.assertEqual(height, 42)
+
+    def test_flow_puts_too_wide_item_on_its_own_row(self) -> None:
+        positions, _ = flow_positions([(30, 10), (200, 10), (30, 10)], 100, gap=0)
+        self.assertEqual(positions, [(0, 0), (0, 10), (0, 20)])
+
+    def test_flow_empty(self) -> None:
+        self.assertEqual(flow_positions([], 100), ([], 0))
+
+    def test_place_below_when_room(self) -> None:
+        self.assertEqual(
+            place_below_or_above(
+                anchor_x=100, anchor_top=100, anchor_bottom=120,
+                width=300, height=200, screen_width=1280, screen_height=800,
+            ),
+            (100, 120),
+        )
+
+    def test_place_above_near_bottom_and_clamp_right(self) -> None:
+        x, y = place_below_or_above(
+            anchor_x=1200, anchor_top=700, anchor_bottom=720,
+            width=300, height=200, screen_width=1280, screen_height=800,
+        )
+        self.assertEqual((x, y), (980, 500))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,167 @@
+"""コマンド入力欄（候補ポップアップ）とコマンドパレットの画面テスト。"""
+
+from __future__ import annotations
+
+import tkinter as tk
+import unittest
+from types import SimpleNamespace
+
+
+class _GuiCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = tk.Tk()
+        self.root.geometry("800x500+0+0")
+        self.commits: list[bool] = []
+        from src.gui.nav_autocomplete import NavCommandAutocomplete
+
+        self.editor = NavCommandAutocomplete(
+            self.root,
+            on_commit=lambda *_a, cancel=False: self.commits.append(cancel),
+        )
+        self.editor.place(x=10, y=10, width=400)
+        self.pump()
+
+    def tearDown(self) -> None:
+        self.editor.destroy()
+        self.root.destroy()
+
+    def pump(self) -> None:
+        for _ in range(5):
+            self.root.update()
+
+    def type_text(self, text: str) -> None:
+        self.editor.entry.insert(tk.INSERT, text)
+        self.pump()
+
+
+class TestAutocomplete(_GuiCase):
+    def test_bracket_opens_popup_and_return_accepts(self) -> None:
+        self.type_text("[Sp")
+        popup = self.editor._popup
+        self.assertTrue(popup.visible())
+        self.assertEqual([item.token for item in popup.items], ["[Space]"])
+        self.editor._on_return(SimpleNamespace())
+        self.pump()
+        self.assertEqual(self.editor.get(), "[Space]")
+        self.assertFalse(popup.visible())
+        self.assertEqual(self.commits, [])
+
+    def test_down_moves_selection_and_tab_accepts(self) -> None:
+        self.type_text("[Ta")
+        self.editor._on_down(SimpleNamespace())
+        selected = self.editor._popup.items[self.editor._popup.selected()].token
+        self.editor._on_tab(SimpleNamespace())
+        self.pump()
+        self.assertEqual(self.editor.get(), selected)
+
+    def test_accept_replaces_command_at_cursor_only(self) -> None:
+        self.editor.entry.insert(0, "[Tab],[En,[Space]")
+        self.editor.entry.icursor(len("[Tab],[En"))
+        self.editor._open_suggestions()
+        self.editor._on_return(SimpleNamespace())
+        self.pump()
+        self.assertEqual(self.editor.get(), "[Tab],[Enter],[Space]")
+        self.assertEqual(int(self.editor.entry.index(tk.INSERT)), len("[Tab],[Enter]"))
+
+    def test_escape_closes_popup_first_then_cancels(self) -> None:
+        self.type_text("[Ta")
+        self.editor._on_escape(SimpleNamespace())
+        self.assertFalse(self.editor._popup.visible())
+        self.assertEqual(self.commits, [])
+        self.editor._on_escape(SimpleNamespace())
+        self.assertEqual(self.commits, [True])
+
+    def test_return_without_popup_commits(self) -> None:
+        self.type_text("t")
+        self.assertFalse(self.editor._popup.visible())
+        self.editor._on_return(SimpleNamespace())
+        self.assertEqual(self.commits, [False])
+
+    def test_status_shows_hint_while_typing_and_error_otherwise(self) -> None:
+        from src.gui.nav_autocomplete import COLOR_ERROR, status_line
+
+        self.assertNotEqual(status_line("[Ta")[1], COLOR_ERROR)
+        self.assertEqual(status_line("[Tab],[Zzz]")[1], COLOR_ERROR)
+        self.assertIn("[Ctrl+C]", status_line("^c")[0])
+
+    def test_fit_one_line(self) -> None:
+        import tkinter.font as tkfont
+
+        from src.gui.nav_autocomplete import fit_one_line
+
+        font = tkfont.nametofont("TkDefaultFont")
+        text = "とても長い説明 " * 20
+        fitted = fit_one_line(text, font, 200)
+        self.assertTrue(fitted.endswith("…"))
+        self.assertLessEqual(font.measure(fitted), 200)
+        self.assertEqual(fit_one_line("短い", font, 200), "短い")
+
+
+class TestPalette(_GuiCase):
+    def open_palette(self):
+        self.editor.open_palette()
+        self.pump()
+        return self.editor._active_palette
+
+    def test_insert_at_cursor_and_keep_open(self) -> None:
+        self.editor.entry.insert(0, "[Tab],[Space]")
+        self.editor.entry.icursor(2)
+        palette = self.open_palette()
+        palette._insert("[Enter]")
+        palette._insert("[Esc]")
+        self.assertEqual(self.editor.get(), "[Tab],[Enter],[Esc],[Space]")
+        self.assertTrue(palette.winfo_exists())
+        palette.destroy()
+
+    def test_search_filters_and_return_inserts_first(self) -> None:
+        palette = self.open_palette()
+        palette._query.set("stop")
+        self.pump()
+        rows = palette._command_rows()
+        self.assertEqual([palette._tree.item(row, "text") for row in rows], ["[Stop]"])
+        palette._insert_first_match()
+        self.assertEqual(self.editor.get(), "[Stop]")
+        palette.destroy()
+
+    def test_key_with_modifiers(self) -> None:
+        palette = self.open_palette()
+        palette._modifier_vars["ctrl"].set(True)
+        palette._modifier_vars["shift"].set(True)
+        palette._insert_key("s")
+        self.assertEqual(self.editor.get(), "[Ctrl+Shift+S]")
+        palette.destroy()
+
+    def test_key_buttons_do_not_overlap_or_overflow(self) -> None:
+        palette = self.open_palette()
+        palette._notebook.select(1)
+        for _ in range(4):
+            self.pump()
+        from src.gui.nav_palette import FlowFrame
+
+        flows = [w for w in palette.winfo_children()[0].winfo_children()[1].winfo_children() if isinstance(w, FlowFrame)]
+        self.assertEqual(len(flows), 4)
+        for flow in flows:
+            width = flow.winfo_width()
+            boxes = [
+                (b.winfo_x(), b.winfo_y(), b.winfo_x() + b.winfo_width(), b.winfo_y() + b.winfo_height())
+                for b in flow.winfo_children()
+            ]
+            for left, top, right, bottom in boxes:
+                self.assertLessEqual(right, width)
+                self.assertLessEqual(bottom, flow.winfo_height())
+            for i, a in enumerate(boxes):
+                for b in boxes[i + 1 :]:
+                    overlap = a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+                    self.assertFalse(overlap)
+        # 窓が中身より低く、下の段が切れていないこと。
+        self.assertGreaterEqual(palette.winfo_height(), palette.winfo_reqheight())
+        palette.destroy()
+
+    def test_escape_closes(self) -> None:
+        palette = self.open_palette()
+        self.assertTrue(palette.bind("<Escape>"))
+        palette.destroy()
+
+
+if __name__ == "__main__":
+    unittest.main()

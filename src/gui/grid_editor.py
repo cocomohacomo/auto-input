@@ -518,13 +518,13 @@ class DataGridEditor:
             editor.select_range(0, tk.END)
         else:
             editor.select_range(tk.END, tk.END)
-        editor.place(x=x, y=y, width=max(w, 400))
+        # 最低 400px にするが、表の見えている範囲からははみ出さない（右端の「…」が隠れないように）。
+        visible = self._tree.winfo_width() - x - 2
+        editor.place(x=x, y=y, width=max(w, min(400, visible)))
         editor.focus_set()
         self._edit_entry = editor
-        if replace_with and editor._should_show_popup(current, replace_with):
-            editor.entry.after_idle(
-                lambda: editor._refresh_suggestions(editor.get())
-            )
+        if replace_with:
+            editor.entry.after_idle(editor.open_suggestions_if_typing)
 
     def _commit_cell_edit(
         self,

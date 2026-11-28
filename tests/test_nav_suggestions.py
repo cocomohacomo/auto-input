@@ -108,3 +108,57 @@ class TestNavSuggestions(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCursorAwareEditing(unittest.TestCase):
+    """カーソル位置のコマンドを扱う。"""
+
+    def test_fragment_ignores_commas_inside_brackets(self) -> None:
+        from src.domain.nav_suggestions import fragment_span
+
+        text = "[Tab],[Table:1,氏名],[Data:[Now:00],A1]"
+        start, end = fragment_span(text, text.index("氏名"))
+        self.assertEqual(text[start:end], "[Table:1,氏名]")
+        start, end = fragment_span(text, len(text) - 2)
+        self.assertEqual(text[start:end], "[Data:[Now:00],A1]")
+        self.assertEqual(fragment_span(text, 0), (0, 5))
+
+    def test_fragment_ignores_commas_in_quotes(self) -> None:
+        from src.domain.nav_suggestions import fragment_span
+
+        text = '["a,b"],[Tab]'
+        self.assertEqual(text[slice(*fragment_span(text, 3))], '["a,b"]')
+
+    def test_replace_partial_in_the_middle(self) -> None:
+        from src.domain.nav_suggestions import replace_fragment
+
+        text = "[Tab],[En,[Space]"
+        new, cursor = replace_fragment(text, text.index("[En") + 3, "[Enter]")
+        self.assertEqual(new, "[Tab],[Enter],[Space]")
+        self.assertEqual(new[:cursor], "[Tab],[Enter]")
+
+    def test_replace_on_complete_command_appends_after_it(self) -> None:
+        from src.domain.nav_suggestions import replace_fragment
+
+        new, cursor = replace_fragment("[Tab],[Space]", 3, "[Enter]")
+        self.assertEqual(new, "[Tab],[Enter],[Space]")
+        self.assertEqual(cursor, len("[Tab],[Enter]"))
+
+    def test_insert_token_at_cursor(self) -> None:
+        from src.domain.nav_suggestions import insert_token
+
+        self.assertEqual(insert_token("", 0, "[Tab]"), ("[Tab]", 5))
+        self.assertEqual(insert_token("[Tab],[Space]", 2, "[Enter]")[0], "[Tab],[Enter],[Space]")
+        self.assertEqual(insert_token("[Tab],", 6, "[Enter]")[0], "[Tab],[Enter]")
+
+    def test_filter_uses_cursor_fragment(self) -> None:
+        text = "[Sp,[Tab]"
+        tokens = {item.token for item in filter_suggestions(text, 3)}
+        self.assertEqual(tokens, {"[Space]"})
+
+    def test_search_requires_all_words(self) -> None:
+        from src.domain.nav_suggestions import palette_suggestions, search_suggestions
+
+        items = search_suggestions(palette_suggestions(), "win left")
+        self.assertIn("[Win+Left]", {item.token for item in items})
+        self.assertTrue(all("left" in (item.token + item.tip + item.keywords).casefold() for item in items))
