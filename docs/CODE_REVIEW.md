@@ -115,6 +115,8 @@ UPX 圧縮（`upx=True`）でさらに 3〜4 割小さくできるが、ウイ�
 | 4 | ✅ | 画像マッチを numpy 版（`ncc_engine.py`、FFT による `TM_CCOEFF_NORMED`）へ置き換え、OpenCV・Pillow 版・エンジン切り替え（`factory`・`engine_name` 引数・`image_match_engine` 設定）を削除（R-01 / R-21 / R-37）。乱数画像 40 件で OpenCV との差は最大 1.3e-5、位置は全一致。倍率違いの合成画面 150 件でも位置・倍率が全一致。単色テンプレートは OpenCV でも結果が揺れるため、こちらは常に「曖昧」で失敗させる。速度は Full HD・16 倍率すべて不一致で 0.62 秒（OpenCV 0.5〜0.8 秒）、100% で一致なら 0.15 秒。Linux onefile は 101 MB → **37.8 MB** |
 | 5 | ✅ | R-31: AppController を責務ごとの 4 つ（フロー編集・データ・実行・設定）に分割（`src/controller/*`、公開 API は不変）。R-30: domain → infra・infra → services の逆流を解消し、層の向きをテストで固定（`test_architecture_layers.py`）。R-32: nav_parse を tokens / parser / parse_keys / parse_image / formatting / validation に分割（名前空間は不変）。R-33: 値の取り出し（`services/data_values.py`）とフロー制御の行き先（`services/flow_decision.py`）を純粋関数として分離。R-34: config.json と SettingFile の変換・検証・v1/v2 からの移行を `setting_schema.py` へ分離（`setting_store` はファイル入出力とキャッシュだけ。名前は従来どおり `setting_store` から import 可）。R-36: キー送信間隔は設定読込で書き換えず、実行の間だけ ExecutionContext の値を使い終了時に既定へ戻す。候補・ラベルの提供元に既定へ戻す関数を用意し、テストごとに戻す |
 
+| 6 | ✅ | UI: コマンド入力補助・パレットの作り直し（カーソル位置のコマンドを対象、検索、実幅の折り返し）。第1弾（データパネル 2 段化・コマンド列が残り幅を使う・誤りのある行の強調・ツールバー整理とショートカット）、第2弾（ステータスバーに状態・開始/停止方法・対象範囲、原因へのクリック移動、未読込・未入力の案内、評価値の予定表示）、第3弾（フロー制御ダイアログを廃止して表の下の詳細欄へ、設定をタブ化、`app.py` を 988 行 → 498 行＋3 モジュールに分割） |
+
 ## 5. 進め方（提案）
 
 UI リファクタの前に、壊れにくい順に進める。各段階でテスト全体を前後比較する（これまでと同じ方法）。

@@ -37,7 +37,21 @@ _EMPTY_DATA_VALUES = {
 }
 _HINT_FG = "#666666"
 _LABEL_WIDTH = 18
-_DIALOG_WIDTH = 820
+_DIALOG_WIDTH = 600
+# タブの中の説明文の折り返し幅（右端で切れないように）。
+_HINT_WRAP = 500
+TAB_RUN = "実行"
+TAB_DATA = "データ"
+TAB_SAFETY = "安全"
+TAB_SCENARIO = "シナリオ・ログ"
+_TAB_NAMES = (TAB_RUN, TAB_DATA, TAB_SAFETY, TAB_SCENARIO)
+# 警告の見出し → その項目があるタブ
+_WARNING_TABS = {
+    "開始ホットキー": TAB_RUN,
+    "タイミング": TAB_RUN,
+    "データとフロー": TAB_DATA,
+    "シナリオ": TAB_SCENARIO,
+}
 
 
 @dataclass(frozen=True)
@@ -82,22 +96,20 @@ class SettingsDialog(tk.Toplevel):
         root = ttk.Frame(self, padding=(16, 14))
         root.pack(fill=tk.BOTH, expand=True)
 
-        columns = ttk.Frame(root)
-        columns.pack(fill=tk.X)
-        columns.columnconfigure(0, weight=1, uniform="settings_col")
-        columns.columnconfigure(1, weight=1, uniform="settings_col")
-
-        left = ttk.Frame(columns)
-        left.grid(row=0, column=0, sticky=tk.NSEW, padx=(0, 8))
-        right = ttk.Frame(columns)
-        right.grid(row=0, column=1, sticky=tk.NSEW, padx=(8, 0))
-
-        self._build_execution_section(left, form)
-        self._build_timing_section(left, form)
-        self._build_data_section(left, form)
-        self._build_safety_section(right, form)
-        self._build_scenario_section(right, form)
-        self._build_log_section(right, form)
+        # 項目が多いので、目的ごとのタブに分ける（縦に長い 2 列並びをやめる）。
+        self._notebook = ttk.Notebook(root)
+        self._notebook.pack(fill=tk.BOTH, expand=True)
+        self._tabs: dict[str, ttk.Frame] = {}
+        for name in _TAB_NAMES:
+            tab = ttk.Frame(self._notebook, padding=(10, 10, 10, 0))
+            self._notebook.add(tab, text=name)
+            self._tabs[name] = tab
+        self._build_execution_section(self._tabs[TAB_RUN], form)
+        self._build_timing_section(self._tabs[TAB_RUN], form)
+        self._build_data_section(self._tabs[TAB_DATA], form)
+        self._build_safety_section(self._tabs[TAB_SAFETY], form)
+        self._build_scenario_section(self._tabs[TAB_SCENARIO], form)
+        self._build_log_section(self._tabs[TAB_SCENARIO], form)
         self._build_footer(root)
 
         self.bind("<Escape>", lambda _event: self.destroy())
@@ -110,6 +122,13 @@ class SettingsDialog(tk.Toplevel):
             height=self.winfo_reqheight(),
         )
         self.after_idle(self._focus_primary)
+
+    def _warn(self, title: str, message: str, **_kwargs: object) -> None:
+        """入力の誤りを知らせる。その項目があるタブを先に開く。"""
+        tab = _WARNING_TABS.get(title)
+        if tab is not None:
+            self._notebook.select(self._tabs[tab])
+        messagebox.showwarning(title, message, parent=self)
 
     def _section(
         self,
@@ -126,7 +145,7 @@ class SettingsDialog(tk.Toplevel):
 
     def _hint(self, parent: ttk.Frame, text: str, *, row: int) -> None:
         """欄の下に薄い説明を置く。"""
-        ttk.Label(parent, text=text, foreground=_HINT_FG).grid(
+        ttk.Label(parent, text=text, foreground=_HINT_FG, wraplength=_HINT_WRAP).grid(
             row=row,
             column=0,
             columnspan=2,
@@ -517,13 +536,13 @@ class SettingsDialog(tk.Toplevel):
         trigger_error = hotkey_error(trigger)
         if trigger_error:
             # 以前は打ち間違いが黙って既定値（Ctrl+Shift+I）に置き換わっていた。
-            messagebox.showwarning("開始ホットキー", trigger_error, parent=self)
+            self._warn("開始ホットキー", trigger_error, parent=self)
             self._trigger_entry.focus_set()
             return False
         try:
             interval = max(0, int(self.interval_var.get().strip() or "100"))
         except ValueError:
-            messagebox.showwarning(
+            self._warn(
                 "タイミング",
                 "コマンド間隔は 0 以上の整数で入力してください。",
                 parent=self,
@@ -535,7 +554,7 @@ class SettingsDialog(tk.Toplevel):
                 int(self.flow_interval_var.get().strip() or "0"),
             )
         except ValueError:
-            messagebox.showwarning(
+            self._warn(
                 "タイミング",
                 "フロー間隔は 0 以上の整数で入力してください。",
                 parent=self,
@@ -544,7 +563,7 @@ class SettingsDialog(tk.Toplevel):
         try:
             max_skip = self._read_max_skip_count()
         except ValueError as exc:
-            messagebox.showwarning("データとフロー", str(exc), parent=self)
+            self._warn("データとフロー", str(exc), parent=self)
             return False
         try:
             key_delay = max(
@@ -555,7 +574,7 @@ class SettingsDialog(tk.Toplevel):
                 ),
             )
         except ValueError:
-            messagebox.showwarning(
+            self._warn(
                 "タイミング",
                 "キー打鍵間隔は 0 以上の整数で入力してください。",
                 parent=self,
@@ -569,7 +588,7 @@ class SettingsDialog(tk.Toplevel):
         name = self.scenario_name_var.get()
         name_error = scenario_name_error(name)
         if name_error:
-            messagebox.showwarning("シナリオ", name_error, parent=self)
+            self._warn("シナリオ", name_error, parent=self)
             return False
         applied = self._on_apply(
             trigger,
@@ -586,7 +605,7 @@ class SettingsDialog(tk.Toplevel):
             flow_interval_ms=flow_interval,
         )
         if applied:
-            messagebox.showwarning("シナリオ", applied, parent=self)
+            self._warn("シナリオ", applied, parent=self)
             return False
         return True
 
