@@ -76,7 +76,7 @@ from src.services.flow_decision import (
     decide_flow_control,
     decide_skip,
 )
-from src.infra.hardware_keyboard import configure_step_delay_ms
+from src.infra.hardware_keyboard import configure_step_delay_ms, step_delay_reset
 from src.infra.ui_invoke import (
     DEFAULT_UI_INVOKE_TIMEOUT_SEC,
     invoke_sync,
@@ -977,6 +977,7 @@ class InputEngine:
             from src.infra.win_window_snap import set_snap_target_hwnd
 
             set_snap_target_hwnd(None)
+            step_delay_reset()
             self._current_hwnd = 0
             self._stop_on_user_input = False
             try:

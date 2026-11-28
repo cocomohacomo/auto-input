@@ -50,10 +50,8 @@ class SettingsMixin:
             settings.hardware_key_step_delay_ms
         )
         from src.infra.app_log import configure
-        from src.infra.hardware_keyboard import configure_step_delay_ms
 
         configure(settings.log_level)
-        configure_step_delay_ms(settings.hardware_key_step_delay_ms)
         nav_lists.ensure_flow_controls(
             self.state.flow_controls,
             len(self.state.commands),
@@ -202,10 +200,7 @@ class SettingsMixin:
         """設定ダイアログからの適用。シナリオ名が不正ならメッセージ。"""
         from src.domain.empty_data_policy import normalize_on_empty_data
         from src.infra.app_log import configure, normalize_log_level, write
-        from src.infra.hardware_keyboard import (
-            configure_step_delay_ms,
-            normalize_step_delay_ms,
-        )
+        from src.infra.hardware_keyboard import normalize_step_delay_ms
 
         if self.state.is_inputting:
             return "実行中は設定を変更できません。"
@@ -236,7 +231,6 @@ class SettingsMixin:
                 hardware_key_step_delay_ms,
             )
         configure(self.state.log_level)
-        configure_step_delay_ms(self.state.hardware_key_step_delay_ms)
         write("info", "settings.updated", log_level=self.state.log_level)
         self.apply_hotkey()
         return None

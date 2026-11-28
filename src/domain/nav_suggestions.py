@@ -54,6 +54,14 @@ def set_recent_tokens_provider(provider: Callable[[], list[str]]) -> None:
     _recent_tokens_provider = provider
 
 
+def reset_providers() -> None:
+    """候補の提供元をすべて既定（データ・画像・最近使ったコマンド無し）に戻す。"""
+    set_data_column_provider(lambda: 0)
+    set_sheet_names_provider(lambda: [])
+    set_image_templates_provider(lambda: [])
+    set_recent_tokens_provider(lambda: [])
+
+
 def data_column_count() -> int:
     """登録済みプロバイダから列数を返す。"""
     return _data_column_provider()

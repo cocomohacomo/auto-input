@@ -40,5 +40,17 @@ try:
         yield
         gc.collect()
 
+    @pytest.fixture(autouse=True)
+    def _reset_module_state():
+        """前のテストが登録した提供元・キー間隔を、各テストの後に既定へ戻す（R-36）。"""
+        yield
+        from src.domain import nav_suggestions
+        from src.domain.nav_parse.providers import reset_nav_label_providers
+        from src.infra.hardware_keyboard import step_delay_reset
+
+        nav_suggestions.reset_providers()
+        reset_nav_label_providers()
+        step_delay_reset()
+
 except ImportError:  # pytest 以外（unittest）で実行するとき
     pass

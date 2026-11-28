@@ -21,6 +21,13 @@ def set_nav_label_providers(
         _image_label_provider = image_label
 
 
+def reset_nav_label_providers() -> None:
+    """ラベルの提供元を既定（ラベル無し）に戻す。"""
+    global _data_name_provider, _image_label_provider
+    _data_name_provider = lambda _data_id: None
+    _image_label_provider = lambda _template_id: None
+
+
 def lookup_data_name(data_id: int) -> str | None:
     """列 ID に対応する項目名を返す。"""
     return _data_name_provider(data_id)

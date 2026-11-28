@@ -13,9 +13,19 @@ _configured_step_delay_sec = DEFAULT_STEP_DELAY_SEC
 
 
 def configure_step_delay_ms(ms: int) -> None:
-    """SendInput 間隔（ms）をプロセス既定として設定する。"""
+    """SendInput 間隔（ms）を設定する。
+
+    実行エンジンが実行の間だけ設定し、終了時に step_delay_reset で既定へ戻す（R-36）。
+    設定の読込・変更ではプロセス全体の値を書き換えない（実行ごとに ExecutionContext から渡す）。
+    """
     global _configured_step_delay_sec
     _configured_step_delay_sec = max(0, int(ms)) / 1000.0
+
+
+def step_delay_reset() -> None:
+    """SendInput 間隔を既定に戻す。"""
+    global _configured_step_delay_sec
+    _configured_step_delay_sec = DEFAULT_STEP_DELAY_SEC
 
 
 def configured_step_delay_sec() -> float:

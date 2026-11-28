@@ -131,3 +131,39 @@ class TestLogTrim(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestStepDelayScopedToRun(unittest.TestCase):
+    """キー送信間隔は実行の間だけ有効（R-36）。"""
+
+    def test_engine_restores_default_after_run(self) -> None:
+        from unittest.mock import MagicMock, patch
+
+        from src.domain.models import ExecutionContext, InputStep, WindowTarget
+        from src.infra import hardware_keyboard
+        from src.services.input_engine import InputEngine
+
+        seen: list[float] = []
+        with (
+            patch("src.services.input_engine.win_window") as window,
+            patch("src.services.input_engine.win_clipboard"),
+            patch("src.services.input_engine.time.sleep"),
+            patch(
+                "src.services.input_router.execute_token",
+                side_effect=lambda *_a, **_k: seen.append(
+                    hardware_keyboard.configured_step_delay_sec(),
+                ),
+            ),
+        ):
+            window.is_foreground.return_value = True
+            window.is_own_process_window.return_value = False
+            window.get_foreground_hwnd.return_value = 1
+            engine = InputEngine(on_complete=MagicMock())
+            context = ExecutionContext(image_templates={}, hardware_key_step_delay_ms=7)
+            engine.start([InputStep(order=1, tokens=["tab"])], WindowTarget(1, "T"), 0, context)
+            engine._thread.join(timeout=5)
+        self.assertEqual(seen, [0.007])
+        self.assertEqual(
+            hardware_keyboard.configured_step_delay_sec(),
+            hardware_keyboard.DEFAULT_STEP_DELAY_SEC,
+        )
