@@ -14,10 +14,11 @@ from src.domain.nav_parse.constants import (
     DATA_PREFIX_BODY_RE,
     EXCEL_INVALID_SHEET_CHARS,
     EXCEL_MAX_SHEET_NAME,
+    LOOP_COUNT_PREFIX,
+    LOOP_END_TOKEN,
+    LOOP_ROWS_TOKEN,
     MAX_COMMAND_REPEAT,
     NOW_PREFIX,
-    REPEAT_END_TOKEN,
-    REPEAT_START_PREFIX,
     SKIP_PREFIX,
     STOP_TOKEN,
     TABLE_BRACKET_RE,
@@ -201,6 +202,8 @@ def upgrade_legacy_notation(line: str) -> str:
 
     - シート欄の書式なし [Now]（[Data:[Now],A2] / [Data:Now,A2]）は、旧版では
       日の 2 桁を意味していた → [Data:[Now:00],A2]
+    - [Repeat:N] / [EndRepeat] は解析時に [Loop:N] / [EndLoop] として受け、
+      正規化（format）で書き出す。文字列リテラル内は触らない。
     """
     return _LEGACY_BARE_SHEET_NOW_RE.sub(
         lambda m: f"[{m.group(1)}[Now:{LEGACY_SHEET_NOW_FORMAT}]{m.group(2)}",
@@ -419,14 +422,26 @@ def _parse_bracket_inner(inner: str) -> str | None:
     stripped = inner.strip()
     if stripped.casefold() == "stop":
         return STOP_TOKEN
-    repeat_match = re.fullmatch(r"Repeat:(\d+)", stripped, re.IGNORECASE)
-    if repeat_match:
-        count = int(repeat_match.group(1))
+    loop_rows = re.fullmatch(r"LoopRows", stripped, re.IGNORECASE)
+    if loop_rows:
+        return LOOP_ROWS_TOKEN
+    loop_match = re.fullmatch(
+        r"(?:Loop|Repeat):(\d+)",
+        stripped,
+        re.IGNORECASE,
+    )
+    if loop_match:
+        count = int(loop_match.group(1))
         if count > MAX_COMMAND_REPEAT:
             return None
-        return f"{REPEAT_START_PREFIX}{count}"
-    if stripped.casefold() in ("endrepeat", "/endrepeat"):
-        return REPEAT_END_TOKEN
+        return f"{LOOP_COUNT_PREFIX}{count}"
+    if stripped.casefold() in (
+        "endloop",
+        "/endloop",
+        "endrepeat",
+        "/endrepeat",
+    ):
+        return LOOP_END_TOKEN
     skip_match = re.fullmatch(r"Skip:(\d+)", stripped, re.IGNORECASE)
     if skip_match:
         flow = int(skip_match.group(1))

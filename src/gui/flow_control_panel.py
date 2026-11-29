@@ -54,7 +54,11 @@ class FlowControlPanel(ttk.LabelFrame):
         *,
         on_change: Callable[[int, FlowControl], None],
     ) -> None:
-        super().__init__(parent, text="フロー制御", padding=(8, 2, 8, 4))
+        super().__init__(
+            parent,
+            text="条件分岐（if）",
+            padding=(8, 2, 8, 4),
+        )
         self._on_change = on_change
         self._row_index: int | None = None
         self._loading = False
@@ -64,7 +68,7 @@ class FlowControlPanel(ttk.LabelFrame):
         self.enabled_var = tk.BooleanVar(self, value=False)
         self.enabled_check = ttk.Checkbutton(
             self,
-            text="条件で分ける（成り立ったら終了・フローへ・この行を飛ばす）",
+            text="条件が成り立ったら（終了 / フローへ / この行を飛ばす）",
             variable=self.enabled_var,
             command=self._on_enabled,
         )
@@ -168,7 +172,7 @@ class FlowControlPanel(ttk.LabelFrame):
         self._loading = True
         try:
             self._row_index = row_index
-            self.configure(text=f"フロー{row_index + 1} のフロー制御")
+            self.configure(text=f"フロー{row_index + 1} の条件分岐（if）")
             item = control.normalized()
             self.enabled_var.set(item.enabled)
             self.source_var.set(source_display_label(item.source))

@@ -253,7 +253,7 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
         self.tree.heading("label", text="ラベル")
         self.tree.heading("command", text="コマンド")
         self.tree.heading("sent", text="評価値")
-        self.tree.heading("flow", text="フロー制御")
+        self.tree.heading("flow", text="条件分岐")
         for name, ratio, anchor in self._GRID_COL_RATIOS:
             self.tree.column(
                 name,

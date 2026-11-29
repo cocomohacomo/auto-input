@@ -21,8 +21,8 @@ from src.domain.nav_parse.cell_ref import is_valid_sheet_name, normalize_cell_ad
 from src.domain.nav_parse.tokens import (
     _each_key_name,
     _split_mode_and_kind,
-    is_repeat_end_token,
-    is_repeat_start_token,
+    is_loop_end_token,
+    is_loop_start_token,
 )
 from src.domain.nav_parse.parse_keys import (
     _parse_caret_modifiers,
@@ -313,20 +313,37 @@ def _locate_bracket_error(text: str) -> tuple[int, str]:
     return 0, "形式が不正です"
 
 
-def _repeat_balance_error(tokens: list[str]) -> str | None:
-    """対応の取れない Repeat / EndRepeat の説明。"""
+def _loop_balance_error(tokens: list[str]) -> str | None:
+    """対応の取れない Loop / EndLoop の説明（1 フロー行内）。
+
+    フローまたぎ用の単独マーカー（[LoopRows] / [Loop:N] / [EndLoop] だけ）は
+    行内では閉じなくてよい。閉じ忘れはシナリオ全体の検証で拾う。
+    """
+    if not tokens:
+        return None
+    if len(tokens) == 1 and (
+        is_loop_start_token(tokens[0]) or is_loop_end_token(tokens[0])
+    ):
+        return None
     depth = 0
     for token in tokens:
-        if is_repeat_start_token(token):
+        if is_loop_start_token(token):
             depth += 1
             continue
-        if is_repeat_end_token(token):
+        if is_loop_end_token(token):
             if depth == 0:
-                return "[EndRepeat] に対応する [Repeat] がありません"
+                return (
+                    "[EndLoop] に対応する [Loop] / [LoopRows] がありません"
+                )
             depth -= 1
     if depth:
-        return "[Repeat] に対応する [EndRepeat] がありません"
+        return "[Loop] / [LoopRows] に対応する [EndLoop] がありません"
     return None
+
+
+def _repeat_balance_error(tokens: list[str]) -> str | None:
+    """互換エイリアス。"""
+    return _loop_balance_error(tokens)
 
 
 def validate_nav_line(line: str) -> NavValidationResult:
@@ -336,7 +353,7 @@ def validate_nav_line(line: str) -> NavValidationResult:
         return NavValidationResult(ok=True, normalized="")
     tokens = parse_nav_line(text)
     if tokens:
-        balance = _repeat_balance_error(tokens)
+        balance = _loop_balance_error(tokens)
         if balance:
             return NavValidationResult(
                 ok=False,

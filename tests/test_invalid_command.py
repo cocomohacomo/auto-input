@@ -113,7 +113,11 @@ class TestControllerBlocksInvalidCommand(_ControllerCase):
 
     def test_unbalanced_repeat_blocks_before_sending(self) -> None:
         controller = self.make_controller(["[Tab]", "[Repeat:2],[Tab]"])
-        self.assertIn("EndRepeat", controller.input_block_reason() or "")
+        reason = controller.input_block_reason() or ""
+        self.assertTrue(
+            "EndLoop" in reason or "EndRepeat" in reason,
+            msg=reason,
+        )
 
     def test_invalid_line_after_blank_does_not_block(self) -> None:
         controller = self.make_controller(["[Tab]", "", "[Foo]"])

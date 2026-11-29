@@ -23,7 +23,12 @@ from src.domain.image_template import (
     image_template_from_dict,
     image_template_to_dict,
 )
-from src.domain.nav_parse import format_nav_line, parse_nav_line, upgrade_legacy_notation
+from src.domain.nav_parse import (
+    format_nav_line,
+    parse_nav_line,
+    upgrade_legacy_notation,
+    validate_nav_line,
+)
 from src.domain.models import DATA_VIEW_ROW_LEGACY, DATA_VIEW_SHEET, DATA_VIEW_TABLE
 from src.domain.trigger_parse import (
     DEFAULT_HOTKEY,
@@ -312,6 +317,15 @@ def _flow_command_from_legacy(item: dict) -> tuple[str, str]:
     return command, _pending_migration_field(item, command)
 
 
+def _normalize_loaded_command(raw: str) -> str:
+    """読込時に旧記法を現記法へ直し、解釈できる行は正規表記へ揃える。"""
+    command = upgrade_legacy_notation(raw)
+    result = validate_nav_line(command)
+    if result.ok and result.normalized:
+        return result.normalized
+    return command
+
+
 def _apply_flows_v3(settings: SettingFile, flows: list[dict]) -> None:
     settings.commands = []
     settings.flow_labels = []
@@ -320,8 +334,9 @@ def _apply_flows_v3(settings: SettingFile, flows: list[dict]) -> None:
     for item in flows:
         if not isinstance(item, dict):
             continue
-        # 旧記法は同じ意味の現在の記法へ書き換える（[Data:[Now],A2] → [Now:00]）。
-        command = upgrade_legacy_notation(
+        # 旧記法は同じ意味の現在の記法へ書き換える
+        # （[Data:[Now],A2] → [Now:00]、[Repeat] → [Loop]）。
+        command = _normalize_loaded_command(
             str(item.get("command") or item.get("nav_command", "")),
         )
         settings.flow_labels.append(str(item.get("label", "")))
@@ -343,7 +358,7 @@ def _apply_flows_legacy(settings: SettingFile, flows: list[dict]) -> None:
         if not isinstance(item, dict):
             continue
         command, pending = _flow_command_from_legacy(item)
-        command = upgrade_legacy_notation(command)
+        command = _normalize_loaded_command(command)
         settings.flow_labels.append(str(item.get("label", "")))
         settings.commands.append(command)
         settings.migration_fields.append(pending)
@@ -443,11 +458,13 @@ def _settings_from_data(data: dict) -> SettingFile:
     recent = data.get("recent_nav_tokens", [])
     if isinstance(recent, list):
         # 以前の版がカンマで切って保存した断片（"[Table:1" 等）は捨てる（R-10）。
-        settings.recent_nav_tokens = [
-            text
-            for text in (str(item) for item in recent)
-            if _is_single_command(text)
-        ][:_MAX_RECENT]
+        # 旧 [Repeat] / [EndRepeat] は現記法へ揃える。
+        migrated: list[str] = []
+        for item in recent:
+            text = _normalize_loaded_command(str(item))
+            if _is_single_command(text):
+                migrated.append(text)
+        settings.recent_nav_tokens = migrated[:_MAX_RECENT]
     if not _looks_like_trigger(settings.trigger_command):
         settings.trigger_command = DEFAULT_HOTKEY
     return settings

@@ -1,0 +1,226 @@
+"""[Loop] / [LoopRows] / [EndLoop] と旧 [Repeat] 互換のテスト。"""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from src.domain.flow_control import ON_MATCH_NEXT_ROW, FlowControl
+from src.domain.nav_parse import (
+    format_nav_line,
+    parse_nav_line,
+    validate_nav_line,
+)
+from src.domain.scope import build_flow_steps, find_invalid_command
+from src.infra import setting_store
+from src.infra.setting_schema import CONFIG_VERSION, _settings_from_data
+from tests.test_current_row_policy import run_scenario
+
+
+class TestLoopParseAndLegacy(unittest.TestCase):
+    """解析・表示・旧記法変換。"""
+
+    def test_parse_loop_and_looprows(self) -> None:
+        tokens = parse_nav_line(
+            "[Loop:2],[Tab],[LoopRows],[Enter],[EndLoop],[EndLoop]",
+        )
+        self.assertEqual(
+            format_nav_line(tokens),
+            "[Loop:2],[Tab],[LoopRows],[Enter],[EndLoop],[EndLoop]",
+        )
+
+    def test_legacy_repeat_parses_as_loop(self) -> None:
+        tokens = parse_nav_line("[Repeat:3],[Tab],[EndRepeat]")
+        self.assertEqual(format_nav_line(tokens), "[Loop:3],[Tab],[EndLoop]")
+
+    def test_normalize_rewrites_repeat_without_touching_strings(self) -> None:
+        result = validate_nav_line(
+            "[Repeat:2],[Tab],[/EndRepeat],[Repeat:1],[EndRepeat]",
+        )
+        self.assertTrue(result.ok)
+        self.assertEqual(
+            result.normalized,
+            "[Loop:2],[Tab],[EndLoop],[Loop:1],[EndLoop]",
+        )
+        # 文字列リテラル内の [Repeat] はコマンドではないので残る
+        quoted = validate_nav_line('["[Repeat:2]"]')
+        self.assertTrue(quoted.ok)
+        self.assertEqual(quoted.normalized, '["[Repeat:2]"]')
+
+
+class TestLoopScope(unittest.TestCase):
+    """シナリオ全体のループ対応。"""
+
+    def test_cross_flow_looprows_is_valid(self) -> None:
+        commands = ["[LoopRows]", "[Table:1],[Enter]", "[EndLoop]", '["done"]']
+        self.assertIsNone(find_invalid_command(commands))
+        steps = build_flow_steps(commands)
+        self.assertEqual(len(steps), 4)
+
+    def test_cross_flow_requires_marker_flows(self) -> None:
+        # 開始を他トークンと同居させたままフローまたぎで閉じるのは不可
+        # （行内未閉じ、またはシナリオ検査の「単独フロー」制約）。
+        found = find_invalid_command(
+            ["[LoopRows],[Table:1]", "[Enter]", "[EndLoop]"],
+        )
+        self.assertIsNotNone(found)
+        assert found is not None
+        message = found[1].error_message or ""
+        self.assertTrue(
+            "EndLoop" in message or "単独" in message,
+            msg=message,
+        )
+        found2 = find_invalid_command(
+            ["[LoopRows]", "[Enter]", "[Tab],[EndLoop]"],
+        )
+        self.assertIsNotNone(found2)
+
+    def test_unclosed_looprows_is_invalid(self) -> None:
+        found = find_invalid_command(["[LoopRows]", "[Tab]"])
+        self.assertIsNotNone(found)
+
+
+class TestLoopRowsExecution(unittest.TestCase):
+    """行ループの実行。"""
+
+    def test_same_flow_looprows_then_continue(self) -> None:
+        log, end, row = run_scenario(
+            ["[LoopRows],[Table:1],[EndLoop],[Enter]"],
+            rows=3,
+        )
+        sends = [item for item in log if item.startswith("send:")]
+        self.assertEqual(sends, ["send:r1", "send:r2", "send:r3"])
+        self.assertIn("enter", log)
+        self.assertEqual(end, ("complete", None))
+        self.assertEqual(row, 3)
+
+    def test_cross_flow_looprows_then_next_flow(self) -> None:
+        log, end, row = run_scenario(
+            [
+                "[LoopRows]",
+                "[Table:1]",
+                "[EndLoop]",
+                "[Space]",
+            ],
+            rows=2,
+        )
+        sends = [item for item in log if item.startswith("send:")]
+        self.assertEqual(sends, ["send:r1", "send:r2"])
+        self.assertIn("space", log)
+        self.assertEqual(end, ("complete", None))
+        self.assertEqual(row, 2)
+
+    def test_legacy_repeat_still_runs(self) -> None:
+        log, end, _row = run_scenario(
+            ["[Repeat:2],[Tab],[EndRepeat],[Enter]"],
+            rows=1,
+        )
+        self.assertEqual(log, ["tab", "tab", "enter"])
+        self.assertEqual(end, ("complete", None))
+
+    def test_loop_count_alias(self) -> None:
+        log, end, _row = run_scenario(
+            ["[Loop:2],[Tab],[EndLoop],[Enter]"],
+            rows=1,
+        )
+        self.assertEqual(log, ["tab", "tab", "enter"])
+        self.assertEqual(end, ("complete", None))
+
+    def test_next_row_inside_looprows_advances(self) -> None:
+        # 条件は本体フロー（周回ごとに再評価される）へ付ける。
+        controls = [
+            FlowControl(),
+            FlowControl(
+                enabled=True,
+                source="data_column",
+                operator="equals",
+                value="r2",
+                on_match=ON_MATCH_NEXT_ROW,
+                data_column=1,
+            ),
+            FlowControl(),
+            FlowControl(),
+        ]
+        log, end, row = run_scenario(
+            [
+                "[LoopRows]",
+                "[Table:1]",
+                "[EndLoop]",
+                "[Enter]",
+            ],
+            controls,
+            rows=3,
+        )
+        sends = [item for item in log if item.startswith("send:")]
+        # r2 は条件で飛ばされ、r1 と r3 を送り、その後 Enter
+        self.assertEqual(sends, ["send:r1", "send:r3"])
+        self.assertIn("enter", log)
+        self.assertEqual(end, ("complete", None))
+        self.assertEqual(row, 3)
+
+    def test_next_row_inside_same_flow_looprows(self) -> None:
+        control = FlowControl(
+            enabled=True,
+            source="data_column",
+            operator="equals",
+            value="r2",
+            on_match=ON_MATCH_NEXT_ROW,
+            data_column=1,
+        )
+        log, end, row = run_scenario(
+            ["[LoopRows],[Table:1],[EndLoop],[Enter]"],
+            [control],
+            rows=3,
+        )
+        sends = [item for item in log if item.startswith("send:")]
+        self.assertEqual(sends, ["send:r1", "send:r3"])
+        self.assertIn("enter", log)
+        self.assertEqual(end, ("complete", None))
+        self.assertEqual(row, 3)
+
+
+class TestScenarioLoadMigratesRepeat(unittest.TestCase):
+    """旧シナリオ読込で Repeat → Loop へ変換する。"""
+
+    def test_settings_from_data_rewrites_commands(self) -> None:
+        settings = _settings_from_data(
+            {
+                "version": CONFIG_VERSION,
+                "flows": [
+                    {
+                        "command": (
+                            "[Repeat:2],[Tab],[EndRepeat]"
+                        ),
+                    },
+                ],
+            },
+        )
+        self.assertEqual(
+            settings.commands,
+            ["[Loop:2],[Tab],[EndLoop]"],
+        )
+
+    def test_import_scenario_text_migrates(self) -> None:
+        setting_store.reset_cache()
+        payload = {
+            "version": 3,
+            "scenario_name": "old",
+            "flows": [
+                {"command": "[Repeat:1],[Enter],[EndRepeat]"},
+            ],
+        }
+        text = json.dumps(payload, ensure_ascii=False)
+        settings, error = setting_store.validate_scenario_text(text)
+        self.assertIsNone(error)
+        assert settings is not None
+        self.assertEqual(
+            settings.commands,
+            ["[Loop:1],[Enter],[EndLoop]"],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

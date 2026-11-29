@@ -27,6 +27,9 @@ from src.domain.nav_parse.constants import (
     LEGACY_HOLD_SEP,
     MAX_COMMAND_REPEAT,
     NOW_PREFIX,
+    LOOP_COUNT_PREFIX,
+    LOOP_END_TOKEN,
+    LOOP_ROWS_TOKEN,
     REPEAT_END_TOKEN,
     REPEAT_START_PREFIX,
     SEND_MODES,
@@ -485,14 +488,36 @@ def is_stop_token(token: str) -> bool:
     return token == STOP_TOKEN
 
 
+def is_loop_count_token(token: str) -> bool:
+    """回数ループ開始トークンか（[Loop:N] / 旧 [Repeat:N]）。"""
+    return token.startswith(LOOP_COUNT_PREFIX) or token.startswith(
+        REPEAT_START_PREFIX,
+    )
+
+
+def is_loop_rows_token(token: str) -> bool:
+    """データ行ループ開始トークンか（[LoopRows]）。"""
+    return token == LOOP_ROWS_TOKEN
+
+
+def is_loop_start_token(token: str) -> bool:
+    """ループ開始（回数または行）か。"""
+    return is_loop_count_token(token) or is_loop_rows_token(token)
+
+
+def is_loop_end_token(token: str) -> bool:
+    """ループ終了トークンか（[EndLoop] / 旧 [EndRepeat]）。"""
+    return token in (LOOP_END_TOKEN, REPEAT_END_TOKEN)
+
+
 def is_repeat_start_token(token: str) -> bool:
-    """繰り返し開始トークンか。"""
-    return token.startswith(REPEAT_START_PREFIX)
+    """回数ループ開始トークンか（互換エイリアス）。"""
+    return is_loop_count_token(token)
 
 
 def is_repeat_end_token(token: str) -> bool:
-    """繰り返し終了トークンか。"""
-    return token == REPEAT_END_TOKEN
+    """ループ終了トークンか（互換エイリアス）。"""
+    return is_loop_end_token(token)
 
 
 def skip_token_flow(token: str) -> int:
@@ -500,14 +525,24 @@ def skip_token_flow(token: str) -> int:
     return int(token[len(SKIP_PREFIX) :])
 
 
-def repeat_token_count(token: str) -> int:
-    """repeat:N から繰り返し回数を返す。0 は本体を実行しない。"""
-    count = int(token[len(REPEAT_START_PREFIX) :])
+def loop_token_count(token: str) -> int:
+    """loop:N / repeat:N から繰り返し回数を返す。0 は本体を実行しない。"""
+    if token.startswith(LOOP_COUNT_PREFIX):
+        count = int(token[len(LOOP_COUNT_PREFIX) :])
+    elif token.startswith(REPEAT_START_PREFIX):
+        count = int(token[len(REPEAT_START_PREFIX) :])
+    else:
+        raise ValueError(f"invalid loop token: {token}")
     if count < 0 or count > MAX_COMMAND_REPEAT:
         raise ValueError(
             f"繰り返し回数は 0 から {MAX_COMMAND_REPEAT} にしてください。",
         )
     return count
+
+
+def repeat_token_count(token: str) -> int:
+    """loop:N / repeat:N から繰り返し回数を返す（互換エイリアス）。"""
+    return loop_token_count(token)
 
 
 def _build_image_token(
