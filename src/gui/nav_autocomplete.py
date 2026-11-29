@@ -57,6 +57,9 @@ class SuggestionPopup:
         self._owner = owner
         self._on_accept = on_accept
         self.items: list[NavCommandSuggestion] = []
+        self._placing = False
+        self._last_geometry = ""
+        self._last_topmost: bool | None = None
         self.window = tk.Toplevel(owner)
         self.window.withdraw()
         self.window.overrideredirect(True)
@@ -125,32 +128,62 @@ class SuggestionPopup:
         self._place(anchor)
 
     def _place(self, anchor: tk.Misc) -> None:
-        widest = max((self._font.measure(self.listbox.get(i)) for i in range(len(self.items))), default=0)
-        width = max(anchor.winfo_width(), self.MIN_WIDTH, min(widest + 32, self.MAX_WIDTH))
-        self.tip.configure(wraplength=width - 12)
-        self.window.update_idletasks()
-        height = self.window.winfo_reqheight()
-        x, y = place_below_or_above(
-            anchor_x=anchor.winfo_rootx(),
-            anchor_top=anchor.winfo_rooty(),
-            anchor_bottom=anchor.winfo_rooty() + anchor.winfo_height(),
-            width=width,
-            height=height,
-            screen_width=anchor.winfo_screenwidth(),
-            screen_height=anchor.winfo_screenheight(),
-        )
-        self.window.geometry(f"{width}x{height}+{x}+{y}")
-        # 最前面固定のメイン画面の後ろに隠れないよう、親の最前面設定に合わせる。
+        # 最前面ウィンドウでは geometry / topmost / lift のたびに Configure が
+        # 飛び、追従バインドと組み合わさると update が戻らなくなる。
+        if self._placing:
+            return
+        self._placing = True
         try:
-            topmost = bool(anchor.winfo_toplevel().attributes("-topmost"))
-            self.window.attributes("-topmost", topmost)
-        except tk.TclError:
-            pass
-        self.window.deiconify()
-        self.window.lift()
+            widest = max(
+                (self._font.measure(self.listbox.get(i)) for i in range(len(self.items))),
+                default=0,
+            )
+            width = max(
+                anchor.winfo_width(),
+                self.MIN_WIDTH,
+                min(widest + 32, self.MAX_WIDTH),
+            )
+            try:
+                current_wrap = int(str(self.tip.cget("wraplength") or "0"))
+            except ValueError:
+                current_wrap = 0
+            if current_wrap != width - 12:
+                self.tip.configure(wraplength=width - 12)
+            self.window.update_idletasks()
+            height = self.window.winfo_reqheight()
+            x, y = place_below_or_above(
+                anchor_x=anchor.winfo_rootx(),
+                anchor_top=anchor.winfo_rooty(),
+                anchor_bottom=anchor.winfo_rooty() + anchor.winfo_height(),
+                width=width,
+                height=height,
+                screen_width=anchor.winfo_screenwidth(),
+                screen_height=anchor.winfo_screenheight(),
+            )
+            geometry = f"{width}x{height}+{x}+{y}"
+            if geometry != self._last_geometry:
+                self.window.geometry(geometry)
+                self._last_geometry = geometry
+            # 最前面固定のメイン画面の後ろに隠れないよう、親の最前面設定に合わせる。
+            try:
+                topmost = bool(anchor.winfo_toplevel().attributes("-topmost"))
+            except tk.TclError:
+                topmost = False
+            if topmost != self._last_topmost:
+                try:
+                    self.window.attributes("-topmost", topmost)
+                except tk.TclError:
+                    pass
+                self._last_topmost = topmost
+            was_visible = self.visible()
+            if not was_visible:
+                self.window.deiconify()
+                self.window.lift()
+        finally:
+            self._placing = False
 
     def reposition(self, anchor: tk.Misc) -> None:
-        if self.visible():
+        if self.visible() and not self._placing:
             self._place(anchor)
 
     def select(self, index: int) -> None:
@@ -203,6 +236,7 @@ class NavCommandAutocomplete(ttk.Frame):
         self._parent = parent
         self._on_commit = on_commit
         self._status_job: str | None = None
+        self._follow_job: str | None = None
         self._active_palette: tk.Toplevel | None = None
 
         row = ttk.Frame(self)
@@ -256,7 +290,8 @@ class NavCommandAutocomplete(ttk.Frame):
         self._follow_tag = f"NavAutocompleteFollow{id(self)}"
         toplevel = self.winfo_toplevel()
         toplevel.bindtags((self._follow_tag, *toplevel.bindtags()))
-        self.bind_class(self._follow_tag, "<Configure>", lambda _e: self._popup.reposition(self))
+        # Configure のたびに同期で置き直すと、最前面時にイベントが連鎖して固まる。
+        self.bind_class(self._follow_tag, "<Configure>", self._schedule_follow)
         self._schedule_status()
 
     # --- 外から使う操作（grid_editor） ---
@@ -286,11 +321,14 @@ class NavCommandAutocomplete(ttk.Frame):
             self._refresh_popup()
 
     def destroy(self) -> None:
-        if self._status_job is not None:
-            try:
-                self.after_cancel(self._status_job)
-            except tk.TclError:
-                pass
+        for job in (self._status_job, self._follow_job):
+            if job is not None:
+                try:
+                    self.after_cancel(job)
+                except tk.TclError:
+                    pass
+        self._status_job = None
+        self._follow_job = None
         try:
             toplevel = self.winfo_toplevel()
             toplevel.bindtags(tuple(tag for tag in toplevel.bindtags() if tag != self._follow_tag))
@@ -298,6 +336,17 @@ class NavCommandAutocomplete(ttk.Frame):
             pass
         self._popup.destroy()
         super().destroy()
+
+    def _schedule_follow(self, _event: tk.Event | None = None) -> None:
+        """親窓の移動・リサイズに候補を追従させる（アイドルへまとめる）。"""
+        if self._follow_job is not None:
+            return
+        self._follow_job = self.after_idle(self._follow_popup)
+
+    def _follow_popup(self) -> None:
+        self._follow_job = None
+        if self.winfo_exists():
+            self._popup.reposition(self)
 
     # --- パレット ---
 

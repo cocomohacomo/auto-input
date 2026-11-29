@@ -88,6 +88,65 @@ def key_token(key: str, modifiers: list[str]) -> str:
     return _format_token(chord_token(modifiers, [key]))
 
 
+_KEYSYM_ALIASES: dict[str, str] = {
+    "escape": "esc",
+    "return": "enter",
+    "kp_enter": "enter",
+    "backspace": "backspace",
+    "delete": "delete",
+    "insert": "insert",
+    "prior": "pageup",
+    "next": "pagedown",
+    "space": "space",
+    "tab": "tab",
+    "print": "prtsc",
+    "sys_req": "prtsc",
+    "left": "left",
+    "right": "right",
+    "up": "up",
+    "down": "down",
+    "home": "home",
+    "end": "end",
+    "shift_l": "shift",
+    "shift_r": "shift",
+    "control_l": "ctrl",
+    "control_r": "ctrl",
+    "alt_l": "alt",
+    "alt_r": "alt",
+    "meta_l": "win",
+    "meta_r": "win",
+    "win_l": "win",
+    "win_r": "win",
+    "super_l": "win",
+    "super_r": "win",
+}
+
+
+def palette_key_from_keysym(keysym: str) -> str | None:
+    """Tk の keysym をパレットのキー名へ変換する。対象外は None。"""
+    raw = (keysym or "").strip()
+    if not raw:
+        return None
+    folded = raw.casefold()
+    if folded in _KEYSYM_ALIASES:
+        return _KEYSYM_ALIASES[folded]
+    if re.fullmatch(r"f\d{1,2}", folded):
+        return folded
+    if re.fullmatch(r"[0-9]", folded):
+        return folded
+    if re.fullmatch(r"[a-z]", folded):
+        return folded
+    return None
+
+
+def _option_int(value: object, default: int = 0) -> int:
+    """Tk の cget 値（Tcl_Obj 含む）を int にする。"""
+    try:
+        return int(str(value))
+    except (TypeError, ValueError):
+        return default
+
+
 class FlowFrame(ttk.Frame):
     """子の部品を、実際の幅で左から並べて折り返す枠。"""
 
@@ -111,7 +170,8 @@ class FlowFrame(ttk.Frame):
         positions, height = flow_positions(sizes, width, gap=self._gap)
         for child, (x, y) in zip(children, positions):
             child.place(x=x, y=y)
-        if int(self.cget("height") or 0) != height:
+        # ttk の cget('height') は Tcl_Obj のことがあり、int() が例外になる。
+        if _option_int(self.cget("height")) != height:
             self.configure(height=height)
             self.event_generate("<<FlowResized>>", when="tail")
 
@@ -151,8 +211,10 @@ class MiniNavPalette(tk.Toplevel):
         )
         self._refresh_current()
 
-        self.bind("<Escape>", lambda _e: self.destroy())
+        self.bind("<Escape>", self._on_escape)
+        self.bind("<KeyPress>", self._on_key_press)
         self.bind("<<FlowResized>>", lambda _e: self.after_idle(self._grow_to_fit))
+        self._notebook.bind("<<NotebookTabChanged>>", self._on_tab_changed)
         self._place_near(anchor or parent)
         self.grab_set()
         self._search.focus_set()
@@ -284,27 +346,67 @@ class MiniNavPalette(tk.Toplevel):
 
     def _build_key_tab(self) -> None:
         tab = ttk.Frame(self._notebook, padding=6)
+        self._key_tab = tab
         self._notebook.add(tab, text="キー")
-        mod_row = ttk.Frame(tab)
+        # 中身が高くなっても見切れないようスクロール可能にする。
+        canvas = tk.Canvas(tab, highlightthickness=0, borderwidth=0)
+        scroll = ttk.Scrollbar(tab, orient=tk.VERTICAL, command=canvas.yview)
+        body = ttk.Frame(canvas)
+        body_window = canvas.create_window((0, 0), window=body, anchor=tk.NW)
+
+        def sync_scroll(_event: tk.Event | None = None) -> None:
+            canvas.configure(scrollregion=canvas.bbox("all"))
+
+        def sync_width(event: tk.Event) -> None:
+            canvas.itemconfigure(body_window, width=event.width)
+
+        body.bind("<Configure>", sync_scroll)
+        canvas.bind("<Configure>", sync_width)
+        canvas.configure(yscrollcommand=scroll.set)
+        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scroll.pack(side=tk.RIGHT, fill=tk.Y)
+
+        def bind_wheel(_event: tk.Event) -> None:
+            canvas.bind_all("<MouseWheel>", on_wheel)
+
+        def unbind_wheel(_event: tk.Event) -> None:
+            canvas.unbind_all("<MouseWheel>")
+
+        def on_wheel(event: tk.Event) -> None:
+            canvas.yview_scroll(int(-event.delta / 120), "units")
+
+        canvas.bind("<Enter>", bind_wheel)
+        canvas.bind("<Leave>", unbind_wheel)
+        self.bind("<Destroy>", lambda _e: canvas.unbind_all("<MouseWheel>"), add="+")
+
+        mod_row = ttk.Frame(body)
         mod_row.pack(fill=tk.X, pady=(0, 6))
         ttk.Label(mod_row, text="修飾キー").pack(side=tk.LEFT, padx=(0, 6))
-        self._modifier_vars = {name: tk.BooleanVar(self, value=False) for name, _ in MODIFIERS}
+        self._modifier_vars = {
+            name: tk.BooleanVar(self, value=False) for name, _ in MODIFIERS
+        }
         for name, label in MODIFIERS:
-            ttk.Checkbutton(mod_row, text=label, variable=self._modifier_vars[name]).pack(
-                side=tk.LEFT,
-                padx=4,
-            )
+            ttk.Checkbutton(
+                mod_row,
+                text=label,
+                variable=self._modifier_vars[name],
+            ).pack(side=tk.LEFT, padx=4)
         ttk.Label(
-            tab,
-            text="修飾キーを選んでからキーを押すと組み合わせ（例: Ctrl + C）を挿入します。",
+            body,
+            text=(
+                "修飾キーを選んでからキーを押すと組み合わせ"
+                "（例: Ctrl + C）を挿入します。"
+            ),
             foreground=COLOR_MUTED,
         ).pack(anchor=tk.W, pady=(0, 4))
         style = ttk.Style(self)
         style.configure("PaletteKey.TButton", padding=(6, 2))
+        self._key_flows: list[FlowFrame] = []
         for title, keys in _palette_key_rows().groups():
-            ttk.Label(tab, text=title, foreground=COLOR_MUTED).pack(anchor=tk.W)
-            flow = FlowFrame(tab)
+            ttk.Label(body, text=title, foreground=COLOR_MUTED).pack(anchor=tk.W)
+            flow = FlowFrame(body)
             flow.pack(fill=tk.X, pady=(0, 6))
+            self._key_flows.append(flow)
             for key in keys:
                 ttk.Button(
                     flow,
@@ -314,9 +416,56 @@ class MiniNavPalette(tk.Toplevel):
                     takefocus=False,
                     command=lambda k=key: self._insert_key(k),
                 )
+        self.after_idle(self._relayout_key_flows)
+
+    def _relayout_key_flows(self) -> None:
+        """キータブ表示後にボタン行の高さを確定する。"""
+        for flow in getattr(self, "_key_flows", []):
+            if flow.winfo_exists():
+                flow.relayout()
+        self.after_idle(self._grow_to_fit)
+
+    def _on_tab_changed(self, _event: tk.Event | None = None) -> None:
+        if self._is_key_tab_selected():
+            self.after_idle(self._relayout_key_flows)
+            self.focus_set()
+
+    def _is_key_tab_selected(self) -> bool:
+        try:
+            return self._notebook.index(self._notebook.select()) == self._notebook.index(
+                self._key_tab
+            )
+        except tk.TclError:
+            return False
 
     def _selected_modifiers(self) -> list[str]:
         return [name for name, _ in MODIFIERS if self._modifier_vars[name].get()]
 
     def _insert_key(self, key: str) -> None:
         self._insert(key_token(key, self._selected_modifiers()))
+
+    def _on_escape(self, _event: tk.Event | None = None) -> str:
+        """Esc は修飾なしなら閉じる。修飾ありのキータブでは […+Esc] を入れる。"""
+        if self._is_key_tab_selected() and self._selected_modifiers():
+            self._insert_key("esc")
+            return "break"
+        self.destroy()
+        return "break"
+
+    def _on_key_press(self, event: tk.Event) -> str | None:
+        """キータブで実キー入力を受け、ボタンと同じトークンを挿入する。"""
+        if not self._is_key_tab_selected():
+            return None
+        focus = self.focus_get()
+        if focus is not None and str(focus.winfo_class()) in {"TEntry", "Entry"}:
+            return None
+        key = palette_key_from_keysym(str(event.keysym))
+        if key is None:
+            return None
+        # 修飾キー自体の押下はチェックボックス側で扱う（単体挿入はボタンから）。
+        if key in {name for name, _ in MODIFIERS} and not self._selected_modifiers():
+            return None
+        if key not in _palette_supported_keys():
+            return None
+        self._insert_key(key)
+        return "break"

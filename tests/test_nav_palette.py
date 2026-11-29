@@ -3,10 +3,12 @@
 import unittest
 
 from src.gui.nav_palette import (
+    _option_int,
     _palette_key_label,
     _palette_key_rows,
     _palette_supported_keys,
     key_token,
+    palette_key_from_keysym,
 )
 from src.gui.popup_geometry import flow_positions, place_below_or_above
 
@@ -64,6 +66,18 @@ class TestNavPaletteHelpers(unittest.TestCase):
         self.assertEqual(key_token("c", ["ctrl"]), "[Ctrl+C]")
         self.assertEqual(key_token("1", []), "[Key:1]")
         self.assertEqual(key_token("tab", []), "[Tab]")
+
+    def test_palette_key_from_keysym(self) -> None:
+        self.assertEqual(palette_key_from_keysym("c"), "c")
+        self.assertEqual(palette_key_from_keysym("F5"), "f5")
+        self.assertEqual(palette_key_from_keysym("Escape"), "esc")
+        self.assertEqual(palette_key_from_keysym("Prior"), "pageup")
+        self.assertIsNone(palette_key_from_keysym("Caps_Lock"))
+
+    def test_option_int_accepts_tcl_like_values(self) -> None:
+        self.assertEqual(_option_int("40"), 40)
+        self.assertEqual(_option_int(0), 0)
+        self.assertEqual(_option_int(""), 0)
 
 
 class TestPopupGeometry(unittest.TestCase):

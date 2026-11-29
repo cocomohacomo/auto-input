@@ -96,6 +96,21 @@ class TestAutocomplete(_GuiCase):
         self.assertLessEqual(font.measure(fitted), 200)
         self.assertEqual(fit_one_line("短い", font, 200), "短い")
 
+    def test_topmost_popup_does_not_freeze_event_loop(self) -> None:
+        """最前面ONで候補を出すと Configure 連鎖で固まる回帰を防ぐ。"""
+        import time
+
+        self.root.attributes("-topmost", True)
+        self.type_text("[")
+        self.assertTrue(self.editor._popup.visible())
+        t0 = time.perf_counter()
+        updates = 0
+        while time.perf_counter() - t0 < 0.4:
+            self.root.update()
+            updates += 1
+        self.assertGreater(updates, 10)
+        self.assertTrue(self.editor._popup.visible())
+
 
 class TestPalette(_GuiCase):
     def open_palette(self):
@@ -134,27 +149,50 @@ class TestPalette(_GuiCase):
     def test_key_buttons_do_not_overlap_or_overflow(self) -> None:
         palette = self.open_palette()
         palette._notebook.select(1)
-        for _ in range(4):
+        for _ in range(8):
             self.pump()
-        from src.gui.nav_palette import FlowFrame
-
-        flows = [w for w in palette.winfo_children()[0].winfo_children()[1].winfo_children() if isinstance(w, FlowFrame)]
+        flows = palette._key_flows
         self.assertEqual(len(flows), 4)
         for flow in flows:
+            self.assertGreater(
+                flow.winfo_height(),
+                1,
+                "FlowFrame の高さが 0 のまま（キーが見切れます）",
+            )
             width = flow.winfo_width()
             boxes = [
-                (b.winfo_x(), b.winfo_y(), b.winfo_x() + b.winfo_width(), b.winfo_y() + b.winfo_height())
+                (
+                    b.winfo_x(),
+                    b.winfo_y(),
+                    b.winfo_x() + b.winfo_width(),
+                    b.winfo_y() + b.winfo_height(),
+                )
                 for b in flow.winfo_children()
             ]
-            for left, top, right, bottom in boxes:
+            for _left, _top, right, bottom in boxes:
                 self.assertLessEqual(right, width)
                 self.assertLessEqual(bottom, flow.winfo_height())
             for i, a in enumerate(boxes):
                 for b in boxes[i + 1 :]:
-                    overlap = a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+                    overlap = (
+                        a[0] < b[2]
+                        and b[0] < a[2]
+                        and a[1] < b[3]
+                        and b[1] < a[3]
+                    )
                     self.assertFalse(overlap)
-        # 窓が中身より低く、下の段が切れていないこと。
-        self.assertGreaterEqual(palette.winfo_height(), palette.winfo_reqheight())
+        palette.destroy()
+
+    def test_key_tab_keyboard_inserts_chord(self) -> None:
+        palette = self.open_palette()
+        palette._notebook.select(1)
+        self.pump()
+        palette._modifier_vars["ctrl"].set(True)
+        palette.focus_force()
+        self.pump()
+        palette.event_generate("<KeyPress-c>", when="now")
+        self.pump()
+        self.assertEqual(self.editor.get(), "[Ctrl+C]")
         palette.destroy()
 
     def test_escape_closes(self) -> None:
