@@ -286,12 +286,17 @@ class DataPanel(ttk.Frame):
     def _browse(self) -> None:
         if self._is_blocked():
             return
+        from src.gui.window_utils import shrink_open_file_dialog
+
         dialog_kwargs: dict = {
             "title": "データファイルを選択",
             "filetypes": list(DATA_FILE_TYPES),
+            "parent": self.winfo_toplevel(),
         }
         if self._data_folder and Path(self._data_folder).is_dir():
             dialog_kwargs["initialdir"] = self._data_folder
+        # OS 既定のファイル選択が過大になりがちなので、表示後に縮小する。
+        shrink_open_file_dialog(title=str(dialog_kwargs["title"]))
         path = filedialog.askopenfilename(**dialog_kwargs)
         if not path:
             return

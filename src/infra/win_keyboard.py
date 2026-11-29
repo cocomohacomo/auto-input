@@ -606,6 +606,15 @@ def press_token(token: str) -> None:
         raise KeyboardError(f"キーが解決できません: {token}")
     extended = token.lower() in EXTENDED_KEYS
     _send_vk(vk, extended=extended)
+    # [Win] → 検索語 → Enter で起動したアプリが前面に来ないことがある。
+    if lowered in {"enter", "return"}:
+        from src.infra.win_key import (
+            activate_launched_app_after_start_search,
+            win_search_session_armed,
+        )
+
+        if win_search_session_armed():
+            activate_launched_app_after_start_search()
 
 
 def _resolve_key_vk(key: str) -> int | None:

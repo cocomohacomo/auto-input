@@ -13,6 +13,11 @@ from src.infra.win_window_snap import (
 class TestPressWinKey(unittest.TestCase):
     """[Win] 単押し。"""
 
+    def tearDown(self) -> None:
+        from src.infra.win_key import clear_win_search_session
+
+        clear_win_search_session()
+
     @patch("src.infra.win_key._is_start_menu_open", return_value=True)
     @patch("src.infra.win_key._focus_desktop_for_win_key", return_value=1)
     @patch("src.infra.win_key._try_shell_start_menu", return_value=False)
@@ -218,6 +223,48 @@ class TestSnapTargetHwnd(unittest.TestCase):
     ) -> None:
         set_snap_target_hwnd(12345)
         self.assertFalse(apply_win_arrow_actions(["up"]))
+
+
+class TestWinSearchLaunchActivate(unittest.TestCase):
+    """[Win]→検索→Enter 後の起動アプリ前面化。"""
+
+    def tearDown(self) -> None:
+        from src.infra.win_key import clear_win_search_session
+
+        clear_win_search_session()
+
+    def test_activate_skipped_when_not_armed(self) -> None:
+        from src.infra.win_key import activate_launched_app_after_start_search
+
+        self.assertFalse(activate_launched_app_after_start_search(timeout_sec=0.1))
+
+    @patch("src.infra.win_keyboard._grant_foreground_permission")
+    @patch("src.infra.win_window.activate")
+    @patch("src.infra.win_window.is_own_process_window", return_value=False)
+    @patch("src.infra.win_key._is_shell_noise_window", return_value=False)
+    @patch("src.infra.win_key._is_start_menu_open", return_value=False)
+    @patch("src.infra.win_key.user32.GetForegroundWindow", return_value=99)
+    def test_activate_launched_foreground(
+        self,
+        _fg: MagicMock,
+        _start: MagicMock,
+        _noise: MagicMock,
+        _own: MagicMock,
+        activate: MagicMock,
+        _grant_kb: MagicMock,
+    ) -> None:
+        from src.infra.win_key import (
+            activate_launched_app_after_start_search,
+            arm_win_search_session,
+            win_search_session_armed,
+        )
+
+        arm_win_search_session()
+        self.assertTrue(win_search_session_armed())
+        self.assertTrue(activate_launched_app_after_start_search(timeout_sec=0.5))
+        activate.assert_called_once_with(99)
+        self.assertFalse(win_search_session_armed())
+
 
 if __name__ == "__main__":
     unittest.main()

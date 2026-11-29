@@ -82,7 +82,19 @@ class TestAutocomplete(_GuiCase):
 
         self.assertNotEqual(status_line("[Ta")[1], COLOR_ERROR)
         self.assertEqual(status_line("[Tab],[Zzz]")[1], COLOR_ERROR)
-        self.assertIn("[Ctrl+C]", status_line("^c")[0])
+        self.assertIn("Ctrl+C", status_line("^c")[0])
+
+    def test_status_prefers_selected_tip_while_editing(self) -> None:
+        from src.gui.nav_autocomplete import status_line
+
+        message, _color = status_line(
+            "^c",
+            selected_tip="Ctrl+C を送信",
+        )
+        self.assertEqual(message, "Ctrl+C を送信")
+        # 再編集中も文脈 Tip を正規化より優先する。
+        tip, _ = status_line("[CurrentSheet]")
+        self.assertIn("貼り付け", tip)
 
     def test_fit_one_line(self) -> None:
         import tkinter.font as tkfont
@@ -110,6 +122,21 @@ class TestAutocomplete(_GuiCase):
             updates += 1
         self.assertGreater(updates, 10)
         self.assertTrue(self.editor._popup.visible())
+
+    def test_bracket_popup_stays_above_topmost_parent(self) -> None:
+        """[ 入力の候補が、最前面の親窓の裏に回ったままにならない。"""
+        self.root.attributes("-topmost", True)
+        self.type_text("[")
+        popup = self.editor._popup
+        self.assertTrue(popup.visible())
+        self.assertGreater(popup.window.winfo_height(), 20)
+        # 親を前面にしても、再表示経路では lift され候補が再び手前に来る。
+        self.root.lift()
+        self.pump()
+        popup.show(popup.items, self.editor)
+        self.pump()
+        self.assertTrue(popup.visible())
+        self.assertEqual(bool(popup.window.attributes("-topmost")), True)
 
 
 class TestPalette(_GuiCase):

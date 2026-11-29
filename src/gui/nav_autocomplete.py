@@ -125,9 +125,10 @@ class SuggestionPopup:
         else:
             self._scrollbar.pack_forget()
         self.select(0)
-        self._place(anchor)
+        # 入力中の再表示では前面に出す。Configure 追従では lift しない（固まり防止）。
+        self._place(anchor, raise_window=True)
 
-    def _place(self, anchor: tk.Misc) -> None:
+    def _place(self, anchor: tk.Misc, *, raise_window: bool = False) -> None:
         # 最前面ウィンドウでは geometry / topmost / lift のたびに Configure が
         # 飛び、追従バインドと組み合わさると update が戻らなくなる。
         if self._placing:
@@ -135,7 +136,10 @@ class SuggestionPopup:
         self._placing = True
         try:
             widest = max(
-                (self._font.measure(self.listbox.get(i)) for i in range(len(self.items))),
+                (
+                    self._font.measure(self.listbox.get(i))
+                    for i in range(len(self.items))
+                ),
                 default=0,
             )
             width = max(
@@ -150,7 +154,7 @@ class SuggestionPopup:
             if current_wrap != width - 12:
                 self.tip.configure(wraplength=width - 12)
             self.window.update_idletasks()
-            height = self.window.winfo_reqheight()
+            height = max(1, int(self.window.winfo_reqheight()))
             x, y = place_below_or_above(
                 anchor_x=anchor.winfo_rootx(),
                 anchor_top=anchor.winfo_rooty(),
@@ -175,16 +179,19 @@ class SuggestionPopup:
                 except tk.TclError:
                     pass
                 self._last_topmost = topmost
-            was_visible = self.visible()
-            if not was_visible:
+            if not self.visible():
                 self.window.deiconify()
+                raise_window = True
+            # overrideredirect の候補は、入力フォーカスが親にあると裏に回る。
+            # show 経路でのみ lift し、Configure 追従では呼ばない。
+            if raise_window:
                 self.window.lift()
         finally:
             self._placing = False
 
     def reposition(self, anchor: tk.Misc) -> None:
         if self.visible() and not self._placing:
-            self._place(anchor)
+            self._place(anchor, raise_window=False)
 
     def select(self, index: int) -> None:
         if not self.items:
@@ -198,6 +205,27 @@ class SuggestionPopup:
         item = self.items[index]
         example = f"　入力例: {item.caret}" if item.caret else ""
         self.tip.configure(text=f"{item.tip}{example}　（Enter / Tab で確定）")
+        # Tip が折り返すと固定高さでは下端が切れるので、表示中だけ高さを追従する。
+        if self.visible() and not self._placing:
+            self._fit_tip_height()
+
+    def _fit_tip_height(self) -> None:
+        """現在の幅のまま、Tip 折り返し分だけ窓高さを合わせる。"""
+        try:
+            width = max(self.MIN_WIDTH, int(self.window.winfo_width()))
+        except tk.TclError:
+            return
+        self.window.update_idletasks()
+        height = max(1, int(self.window.winfo_reqheight()))
+        try:
+            x = int(self.window.winfo_x())
+            y = int(self.window.winfo_y())
+        except tk.TclError:
+            return
+        geometry = f"{width}x{height}+{x}+{y}"
+        if geometry != self._last_geometry:
+            self.window.geometry(geometry)
+            self._last_geometry = geometry
 
     def move(self, delta: int) -> None:
         current = self.selected()
@@ -208,6 +236,8 @@ class SuggestionPopup:
             self.window.withdraw()
         except tk.TclError:
             pass
+        # 次回 show で geometry / lift を必ずやり直す。
+        self._last_geometry = ""
 
     def destroy(self) -> None:
         try:
@@ -429,6 +459,7 @@ class NavCommandAutocomplete(ttk.Frame):
     def _on_down(self, _event: tk.Event) -> str:
         if self._popup.visible():
             self._popup.move(1)
+            self._schedule_status()
         else:
             self._refresh_popup()
         return "break"
@@ -436,12 +467,14 @@ class NavCommandAutocomplete(ttk.Frame):
     def _on_up(self, _event: tk.Event) -> str | None:
         if self._popup.visible():
             self._popup.move(-1)
+            self._schedule_status()
             return "break"
         return None
 
     def _page(self, direction: int) -> str | None:
         if self._popup.visible():
             self._popup.move(direction * SuggestionPopup.MAX_ROWS)
+            self._schedule_status()
             return "break"
         return None
 
@@ -510,9 +543,27 @@ class NavCommandAutocomplete(ttk.Frame):
         self._status_job = None
         if not self._status.winfo_exists():
             return
-        message, color = status_line(self.get(), self._cursor())
+        message, color = status_line(
+            self.get(),
+            self._cursor(),
+            selected_tip=self._selected_suggestion_tip(),
+        )
         width = self._status.winfo_width() - 12
-        self._status.configure(text=fit_one_line(message, self._status_font, width), fg=color)
+        self._status.configure(
+            text=fit_one_line(message, self._status_font, width),
+            fg=color,
+        )
+
+    def _selected_suggestion_tip(self) -> str | None:
+        """候補が開いていれば、選択中コマンドの説明を返す。"""
+        if not self._popup.visible():
+            return None
+        index = self._popup.selected()
+        if index is None or not (0 <= index < len(self._popup.items)):
+            return None
+        item = self._popup.items[index]
+        example = f"　入力例: {item.caret}" if item.caret else ""
+        return f"{item.tip}{example}"
 
 
 def fit_one_line(text: str, font: tkfont.Font, width: int) -> str:
@@ -530,15 +581,35 @@ def fit_one_line(text: str, font: tkfont.Font, width: int) -> str:
     return text[:low] + "…"
 
 
-def status_line(text: str, cursor: int | None = None) -> tuple[str, str]:
-    """入力欄の下に出す 1 行（文言, 色）。エラー → 正規化した表記 → ヒントの順。"""
+def status_line(
+    text: str,
+    cursor: int | None = None,
+    *,
+    selected_tip: str | None = None,
+) -> tuple[str, str]:
+    """入力欄の下に出す 1 行（文言, 色）。
+
+    優先順: エラー（書きかけ以外） → 選択中候補の Tip → 文脈 Tip → 正規化。
+    初めての入力・再編集中も Tip を優先して見せる。
+    """
     typing = _is_auto_open_fragment(_input_fragment(text, cursor))
     if text.strip():
         result = validate_nav_line(text)
         # 書きかけの [… は誤りではないので、エラーではなくヒントを出す。
         if not result.ok and not typing:
             return f"エラー: {result.error_message}", COLOR_ERROR
-        if result.normalized and result.normalized != text.strip():
-            return f"正規化: {result.normalized}", COLOR_PREVIEW
+    if selected_tip:
+        return selected_tip, COLOR_MUTED
     hint = context_tip_for(text, cursor)
+    if text.strip():
+        result = validate_nav_line(text)
+        if (
+            result.ok
+            and result.normalized
+            and result.normalized != text.strip()
+            and not typing
+            and hint.startswith("Tip: 省略記法")
+        ):
+            # 一般 Tip しか無いときだけ正規化を出す（再編集中の文脈 Tip を隠さない）。
+            return f"正規化: {result.normalized}", COLOR_PREVIEW
     return hint, COLOR_MUTED

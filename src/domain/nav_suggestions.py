@@ -318,14 +318,12 @@ def _is_incomplete_bracket(fragment: str) -> bool:
 def replace_fragment(text: str, cursor: int, token: str) -> tuple[str, int]:
     """候補を確定する。(新しい文字列, 新しいカーソル位置) を返す。
 
-    入力途中の [… は候補で置き換え、書き終わったコマンドの上なら、その後ろに足す。
+    カーソル位置のコマンド断片を常に候補で置き換える（補完）。
+    書き終わったコマンドの後ろへ足すのはパレットの insert_token 側。
     """
     start, end = fragment_span(text, cursor)
-    fragment = text[start:end].strip()
-    if not fragment or _is_incomplete_bracket(fragment):
-        new_text = text[:start] + token + text[end:]
-        return new_text, start + len(token)
-    return _insert_after(text, end, token)
+    new_text = text[:start] + token + text[end:]
+    return new_text, start + len(token)
 
 
 def insert_token(text: str, cursor: int, token: str) -> tuple[str, int]:

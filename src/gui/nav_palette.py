@@ -203,12 +203,12 @@ class MiniNavPalette(tk.Toplevel):
         footer = ttk.Frame(self, padding=(8, 0, 8, 8))
         footer.pack(fill=tk.X)
         ttk.Button(footer, text="閉じる", command=self.destroy).pack(side=tk.RIGHT)
-        self._current_label = ttk.Label(footer, foreground=COLOR_MUTED)
+        # Tip（現在コマンド）は折り返しで高さが増えても切れないよう、
+        # wraplength 変更後に窓高さを追従させる。
+        self._current_label = ttk.Label(footer, foreground=COLOR_MUTED, justify=tk.LEFT)
         self._current_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        footer.bind(
-            "<Configure>",
-            lambda e: self._current_label.configure(wraplength=max(120, e.width - 90)),
-        )
+        self._footer = footer
+        footer.bind("<Configure>", self._on_footer_configure)
         self._refresh_current()
 
         self.bind("<Escape>", self._on_escape)
@@ -255,9 +255,20 @@ class MiniNavPalette(tk.Toplevel):
         self._on_insert(token)
         self._refresh_current()
 
+    def _on_footer_configure(self, event: tk.Event) -> None:
+        wrap = max(120, int(event.width) - 90)
+        try:
+            current = int(str(self._current_label.cget("wraplength") or "0"))
+        except ValueError:
+            current = 0
+        if current != wrap:
+            self._current_label.configure(wraplength=wrap)
+            self.after_idle(self._grow_to_fit)
+
     def _refresh_current(self) -> None:
         current = self._get_current()
         self._current_label.configure(text=f"現在: {current or '（空）'}")
+        self.after_idle(self._grow_to_fit)
 
     # --- コマンドタブ ---
 

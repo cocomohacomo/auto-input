@@ -35,8 +35,11 @@ class TestNavSuggestions(unittest.TestCase):
     def test_apply_to_empty(self) -> None:
         self.assertEqual(apply_suggestion("", "[Tab]"), "[Tab]")
 
-    def test_apply_append(self) -> None:
-        self.assertEqual(apply_suggestion("[Tab]", "[Space]"), "[Tab],[Space]")
+    def test_apply_replaces_complete_fragment(self) -> None:
+        """候補確定は常にカーソル位置の断片を置き換える（連結しない）。"""
+        self.assertEqual(apply_suggestion("[Tab]", "[Space]"), "[Space]")
+        self.assertEqual(apply_suggestion("^c", "[Ctrl+C]"), "[Ctrl+C]")
+        self.assertEqual(apply_suggestion("t", "[Tab]"), "[Tab]")
 
     def test_filter_caret_fragment(self) -> None:
         items = filter_suggestions("tts^c")
@@ -137,12 +140,12 @@ class TestCursorAwareEditing(unittest.TestCase):
         self.assertEqual(new, "[Tab],[Enter],[Space]")
         self.assertEqual(new[:cursor], "[Tab],[Enter]")
 
-    def test_replace_on_complete_command_appends_after_it(self) -> None:
+    def test_replace_on_complete_command_replaces_fragment(self) -> None:
         from src.domain.nav_suggestions import replace_fragment
 
         new, cursor = replace_fragment("[Tab],[Space]", 3, "[Enter]")
-        self.assertEqual(new, "[Tab],[Enter],[Space]")
-        self.assertEqual(cursor, len("[Tab],[Enter]"))
+        self.assertEqual(new, "[Enter],[Space]")
+        self.assertEqual(cursor, len("[Enter]"))
 
     def test_insert_token_at_cursor(self) -> None:
         from src.domain.nav_suggestions import insert_token

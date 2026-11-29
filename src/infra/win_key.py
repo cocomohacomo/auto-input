@@ -47,6 +47,12 @@ PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 WIN_KEY_FOCUS_DELAY_SEC = 0.15
 WIN_KEY_VERIFY_TIMEOUT_SEC = 0.8
 WIN_KEY_VERIFY_POLL_SEC = 0.04
+# スタート検索 → Enter 後に起動アプリを前面化する待ち。
+START_LAUNCH_ACTIVATE_TIMEOUT_SEC = 5.0
+START_LAUNCH_ACTIVATE_POLL_SEC = 0.05
+
+# [Win] のあと検索語 → Enter でアプリを起動する一連の操作中か。
+_win_search_armed = False
 
 ULONG_PTR = (
     ctypes.c_ulonglong
@@ -360,6 +366,83 @@ def _restore_focus_after_failed_win(hwnd: int | None) -> None:
         debug_log("win_key.restore_failed", hwnd=int(hwnd))
 
 
+def arm_win_search_session() -> None:
+    """このあとの検索語 → Enter で起動した窓を前面化する印を付ける。"""
+    global _win_search_armed
+    _win_search_armed = True
+
+
+def clear_win_search_session() -> None:
+    """スタート検索セッションを終了する。"""
+    global _win_search_armed
+    _win_search_armed = False
+
+
+def win_search_session_armed() -> bool:
+    """スタート検索からの起動待ち中か。"""
+    return bool(_win_search_armed)
+
+
+def _is_shell_noise_window(hwnd: int) -> bool:
+    """デスクトップ・タスクバー・検索 UI など、起動アプリではない窓か。"""
+    if not hwnd:
+        return True
+    class_name = _window_class_name(hwnd)
+    if class_name in DESKTOP_WINDOW_CLASSES:
+        return True
+    if class_name in UNIQUE_START_WINDOW_CLASSES:
+        return True
+    if class_name in START_MENU_WINDOW_CLASSES:
+        return window_process_name(hwnd) in START_HOST_PROCESSES
+    return False
+
+
+def activate_launched_app_after_start_search(
+    *,
+    timeout_sec: float = START_LAUNCH_ACTIVATE_TIMEOUT_SEC,
+) -> bool:
+    """スタート検索で Enter したあと、起動したアプリを前面にする。
+
+    Windows は検索結果の起動直後にフォーカスを返さないことがある。
+    スタート／検索が閉じ、通常のアプリ窓が前面（または新出）になったら activate する。
+    """
+    if not _win_search_armed:
+        return False
+    clear_win_search_session()
+    from src.infra import win_window
+    from src.infra.win_keyboard import _grant_foreground_permission
+
+    _grant_foreground_permission()
+    deadline = time.monotonic() + max(0.2, timeout_sec)
+    # まず検索 UI が閉じるのを待つ。
+    while time.monotonic() < deadline and _is_start_menu_open():
+        time.sleep(START_LAUNCH_ACTIVATE_POLL_SEC)
+
+    last_hwnd = 0
+    while time.monotonic() < deadline:
+        hwnd = int(user32.GetForegroundWindow() or 0)
+        if (
+            hwnd
+            and hwnd != last_hwnd
+            and not win_window.is_own_process_window(hwnd)
+            and not _is_shell_noise_window(hwnd)
+        ):
+            try:
+                win_window.activate(hwnd)
+                debug_log("win_key.launch_activate", hwnd=hwnd)
+                return True
+            except win_window.WindowError as exc:
+                debug_log(
+                    "win_key.launch_activate_failed",
+                    hwnd=hwnd,
+                    error=str(exc),
+                )
+                last_hwnd = hwnd
+        time.sleep(START_LAUNCH_ACTIVATE_POLL_SEC)
+    debug_log("win_key.launch_activate_timeout")
+    return False
+
+
 def press_win_key() -> None:
     """Win キー単押し（スタートメニュー）。
 
@@ -392,6 +475,7 @@ def press_win_key() -> None:
         for name, fn in attempts:
             if _attempt_win_key(name, fn):
                 opened = True
+                arm_win_search_session()
                 debug_log("win_key.success", method=name, verified=True)
                 return
             errors.append(name)
@@ -403,4 +487,5 @@ def press_win_key() -> None:
         )
     finally:
         if not opened:
+            clear_win_search_session()
             _restore_focus_after_failed_win(previous)
