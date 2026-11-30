@@ -17,7 +17,7 @@ venv/
 # PyInstaller
 build/
 
-# Runtime / diagnostics (keep dist/*.exe and sidecar docs)
+# Runtime / diagnostics (dist/ holds the build output and sidecar docs)
 logs/
 *.log
 dist/*.log
