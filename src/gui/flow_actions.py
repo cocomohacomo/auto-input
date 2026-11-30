@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from tkinter import messagebox
 
+from src.domain.loop_control import is_loop_marker_command
 from src.gui.grid_editor import DataGridEditor
 from src.controller.status_view import ACTION_EDIT_COMMAND, ACTION_FAILED_ROW, ACTION_FIX_INVALID, ACTION_LOAD_DATA
 
@@ -96,8 +97,6 @@ class FlowActionsMixin:
         row_index = max(0, min(self.grid_editor.focus_row_index, len(commands) - 1))
         control = self.controller.get_flow_control(row_index).normalized()
         command = commands[row_index]
-        from src.domain.loop_control import is_loop_marker_command
-
         marker = is_loop_marker_command(command)
         busy = self.controller.state.is_inputting
         self.flow_panel.set_enabled(not busy)

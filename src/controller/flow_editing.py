@@ -10,6 +10,7 @@ from src.controller.app_state import MIN_FLOWS
 from src.controller import nav_lists
 from src.domain.image_template import ImageTemplate, MAX_IMAGE_TEMPLATES, validate_template_id
 from src.domain.flow_control import FlowControl, format_flow_control_summary
+from src.domain.loop_control import is_loop_marker_command
 from src.domain.nav_parse import normalize_nav_line, validate_nav_line
 from src.domain.scope import header_name_to_data_id, is_blank_command
 from src.messages import NAV_PARSE_WARNING
@@ -255,8 +256,6 @@ class FlowEditingMixin:
             fill="",
         )
         # マーカー行へ変えたら条件分岐をその場で無効化する（C1 と揃える）
-        from src.domain.loop_control import is_loop_marker_command
-
         command = (
             self.state.commands[row_index]
             if 0 <= row_index < len(self.state.commands)
