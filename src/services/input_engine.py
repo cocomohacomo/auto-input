@@ -44,6 +44,7 @@ from src.domain.loop_control import (
     keep_loops_containing,
     loop_rows_forbidden_row_token_error,
     marker_kind,
+    tokens_contain_loop_rows,
 )
 from src.domain.nav_parse import (
     current_row_token_action,
@@ -1379,6 +1380,8 @@ class InputEngine:
             first_flow = True
             scenario_loops: list[LoopFrame] = []
             jumped = False
+            # Skip で捨てた EndLoop 位置。本体内着地後に枠なし EndLoop を踏んでも進める。
+            abandoned_ends: set[int] = set()
             while pc < len(steps):
                 if self._stop.is_set():
                     self._notify_stopped(INPUT_ABORTED)
@@ -1407,6 +1410,7 @@ class InputEngine:
                         raise ValueError(
                             "[Loop] / [LoopRows] に対応する [EndLoop] がありません",
                         )
+                    abandoned_ends.discard(end_pc)
                     if marker == "count":
                         count = loop_token_count(step.tokens[0])
                         if count == 0:
@@ -1423,13 +1427,15 @@ class InputEngine:
                     continue
                 if marker == "end":
                     if not scenario_loops:
-                        if jumped:
-                            # ジャンプでループの外から本体に入った（ループは捨てる決まり）。
-                            # 開始の無い [EndLoop] は通り過ぎる。送った後で止めない。
-                            self._notice(
-                                f"フロー{step.order}: 対応するループが動いていないため [EndLoop] を通過しました"
-                                "（ジャンプでループに途中から入った）",
-                            )
+                        # ジャンプでループの外から本体に入った／枠を捨てたあとの孤立 EndLoop。
+                        if jumped or pc in abandoned_ends:
+                            if jumped:
+                                self._notice(
+                                    f"フロー{step.order}: 対応するループが動いていないため"
+                                    " [EndLoop] を通過しました"
+                                    "（ジャンプでループに途中から入った）",
+                                )
+                            abandoned_ends.discard(pc)
                             pc += 1
                             continue
                         raise ValueError(
@@ -1455,8 +1461,12 @@ class InputEngine:
                 # 同じフローの中に [LoopRows] があるときは、行ごとの条件なので
                 # 各周の始め（トークン側）だけで評価する。ここでも評価すると、
                 # 1 行目が「この行を飛ばす」に当たったとき残りの行を処理せずに終わる。
-                if any(is_loop_rows_token(token) for token in step.tokens):
-                    token_action, skip_index, message = "continue", None, None
+                if tokens_contain_loop_rows(step.tokens):
+                    token_action, skip_index, message = (
+                        "continue",
+                        None,
+                        None,
+                    )
                 else:
                     token_action, skip_index, message = (
                         self._check_data_column_control(
@@ -1524,7 +1534,10 @@ class InputEngine:
                     # 同じループの本体の中（[EndLoop] を含む）へのジャンプは、ループを保つ
                     # （行ループの中の「この行はフロー3 を飛ばす」で、残りの行が処理されなくなるのを防ぐ）。
                     kept = keep_loops_containing(scenario_loops, skip_index)
-                    abandoned_ends = {frame.end for frame in scenario_loops[len(kept) :]}
+                    abandoned_ends |= {
+                        frame.end
+                        for frame in scenario_loops[len(kept) :]
+                    }
                     del scenario_loops[len(kept) :]
                     pc = skip_index
                     while (
@@ -1533,6 +1546,7 @@ class InputEngine:
                         and self._scenario_marker_kind(steps[pc].tokens)
                         == "end"
                     ):
+                        abandoned_ends.discard(pc)
                         pc += 1
                     continue
                 pc += 1

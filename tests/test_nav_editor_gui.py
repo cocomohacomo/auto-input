@@ -322,6 +322,26 @@ class TestFlowControlPanel(unittest.TestCase):
         self.panel.load(2, FlowControl(), flow_count=3)
         self.assertEqual((self.changes[-1][0], self.changes[-1][1].value), (0, "abc"))
 
+    def test_marker_command_locks_radios_and_enabled(self) -> None:
+        from src.domain.flow_control import FlowControl
+
+        self.panel.load(
+            0,
+            FlowControl(enabled=True),
+            flow_count=3,
+            command="[LoopRows]",
+        )
+        self.root.update()
+        self.assertTrue(self.panel.marker_locked)
+        self.assertFalse(self.panel.enabled_var.get())
+        self.assertTrue(self.panel.abort_radio.instate(["disabled"]))
+        self.assertTrue(self.panel.skip_radio.instate(["disabled"]))
+        self.assertTrue(self.panel.next_row_radio.instate(["disabled"]))
+        before = len(self.changes)
+        self.panel.enabled_var.set(True)
+        self.panel._apply()
+        self.assertEqual(len(self.changes), before)
+
 
 class TestV27Gui(unittest.TestCase):
     """メニュー・設定画面・フロー制御欄の v2.7 追加分。"""

@@ -113,6 +113,8 @@ class SettingFile:
     restore_clipboard: bool = False
     error_screenshot: bool = True
     recent_scenarios: list[str] = field(default_factory=list)
+    # 読込時のみ（永続化しない）。マーカー条件無効化などのお知らせ。
+    load_notices: list[str] = field(default_factory=list)
 
 
 # save_settings の options で個別に渡せる、v2.7 で足した項目。
@@ -272,27 +274,47 @@ def resolve_data_file_for_scenario(
     data_file: object,
     scenario_dir: str | Path | None,
 ) -> str:
-    """シナリオ JSON の親フォルダを基準に data_file を解決する。"""
+    """シナリオ JSON の親フォルダを基準に data_file を解決する。
+
+    相対パスは常にシナリオフォルダ優先（CWD の同名ファイルより先）。
+    """
     text = str(data_file or "").strip()
     if not text:
         return ""
+    try:
+        path = Path(text).expanduser()
+    except OSError:
+        return text
     if scenario_dir is not None:
         try:
             base = Path(scenario_dir)
-            candidate = (base / text).expanduser()
+            if path.is_absolute():
+                return normalize_data_file_path(text)
+            candidate = (base / path).expanduser()
             if candidate.exists():
                 return str(candidate.resolve())
-            # 相対のまま書かれている場合でも、基準付きパスを優先候補にする
-            if not Path(text).is_absolute():
-                return str(candidate)
+            return str(candidate)
         except OSError:
             pass
     return normalize_data_file_path(text)
 
 
 def _parse_data_file(value: object) -> str:
-    """JSON 読込用にデータファイルパスを正規化する。"""
-    return normalize_data_file_path(value)
+    """JSON 読込用にデータファイルパスを取り出す。
+
+    相対パスはここでは CWD へ解決しない（シナリオ読込時に
+    resolve_data_file_for_scenario で親フォルダ基準にする）。
+    """
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    try:
+        path = Path(text).expanduser()
+        if path.is_absolute():
+            return normalize_data_file_path(text)
+    except OSError:
+        return text
+    return text
 
 
 def _parse_bool(value: object, *, default: bool = False) -> bool:
@@ -492,7 +514,10 @@ def _settings_from_data(data: dict) -> SettingFile:
     # C1: ループマーカーフローの条件分岐は無効化する
     from src.domain.loop_control import strip_marker_flow_controls
 
-    strip_marker_flow_controls(settings.commands, settings.flow_controls)
+    settings.load_notices = strip_marker_flow_controls(
+        settings.commands,
+        settings.flow_controls,
+    )
     return settings
 
 

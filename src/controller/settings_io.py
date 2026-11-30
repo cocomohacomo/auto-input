@@ -65,6 +65,9 @@ class SettingsMixin:
         warning = setting_store.consume_load_warning()
         if warning:
             notices.append(warning)
+        for notice in getattr(settings, "load_notices", []) or []:
+            if notice and notice not in notices:
+                notices.append(notice)
         invalid_orders = invalid_command_orders(self.state.commands)
         if invalid_orders:
             notices.append(invalid_commands_loaded_message(invalid_orders))

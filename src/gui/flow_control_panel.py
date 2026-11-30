@@ -123,20 +123,22 @@ class FlowControlPanel(ttk.LabelFrame):
         action.grid(row=3, column=0, columnspan=5, sticky=tk.W, pady=(2, 0))
         ttk.Label(action, text="成り立ったら").pack(side=tk.LEFT, padx=(0, 6))
         self.action_var = tk.StringVar(self, value=ON_MATCH_ABORT)
-        ttk.Radiobutton(
+        self.abort_radio = ttk.Radiobutton(
             action,
             text="終了",
             variable=self.action_var,
             value=ON_MATCH_ABORT,
             command=self._apply,
-        ).pack(side=tk.LEFT)
-        ttk.Radiobutton(
+        )
+        self.abort_radio.pack(side=tk.LEFT)
+        self.skip_radio = ttk.Radiobutton(
             action,
             text="フローへ:",
             variable=self.action_var,
             value=ON_MATCH_SKIP_TO,
             command=self._apply,
-        ).pack(side=tk.LEFT, padx=(8, 0))
+        )
+        self.skip_radio.pack(side=tk.LEFT, padx=(8, 0))
         self.target_var = tk.StringVar(self, value="1")
         self.target_spin = ttk.Spinbox(
             action,
@@ -149,13 +151,14 @@ class FlowControlPanel(ttk.LabelFrame):
         self.target_spin.pack(side=tk.LEFT, padx=(4, 0))
         self.target_spin.bind("<FocusOut>", lambda _e: self._apply())
         self.target_spin.bind("<Return>", lambda _e: self._apply())
-        ttk.Radiobutton(
+        self.next_row_radio = ttk.Radiobutton(
             action,
             text="この行を飛ばす",
             variable=self.action_var,
             value=ON_MATCH_NEXT_ROW,
             command=self._apply,
-        ).pack(side=tk.LEFT, padx=(8, 0))
+        )
+        self.next_row_radio.pack(side=tk.LEFT, padx=(8, 0))
 
         self.hint = ttk.Label(detail, foreground=COLOR_MUTED, justify=tk.LEFT)
         self.hint.grid(row=4, column=0, columnspan=5, sticky=tk.W, pady=(2, 0))
@@ -166,6 +169,11 @@ class FlowControlPanel(ttk.LabelFrame):
     @property
     def row_index(self) -> int | None:
         return self._row_index
+
+    @property
+    def marker_locked(self) -> bool:
+        """ループマーカー行で条件分岐がロックされているか。"""
+        return self._marker_locked
 
     def load(
         self,
@@ -224,7 +232,16 @@ class FlowControlPanel(ttk.LabelFrame):
         """実行中は編集できないようにする。マーカー行は常に無効。"""
         allow = enabled and not self._marker_locked
         state = ["!disabled"] if allow else ["disabled"]
-        for widget in (self.enabled_check, self.value_entry, self.case_check, self.target_spin, self.column_spin):
+        for widget in (
+            self.enabled_check,
+            self.value_entry,
+            self.case_check,
+            self.target_spin,
+            self.column_spin,
+            self.abort_radio,
+            self.skip_radio,
+            self.next_row_radio,
+        ):
             widget.state(state)
         for box in (self.source_box, self.operator_box):
             box.configure(state="readonly" if allow else "disabled")
@@ -312,6 +329,6 @@ class FlowControlPanel(ttk.LabelFrame):
         self._apply()
 
     def _apply(self) -> None:
-        if self._loading or self._row_index is None:
+        if self._loading or self._row_index is None or self._marker_locked:
             return
         self._on_change(self._row_index, self.current_control())
