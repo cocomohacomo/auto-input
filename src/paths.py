@@ -16,6 +16,14 @@ def app_dir() -> Path:
     return Path(__file__).resolve().parents[1]
 
 
+def resource_path(relative: str) -> Path:
+    """同梱した資源（アイコンなど）のパス。exe では展開先（_MEIPASS）、開発時はリポジトリ直下。"""
+    base = getattr(sys, "_MEIPASS", None)
+    if base:
+        return Path(base) / relative
+    return Path(__file__).resolve().parents[1] / relative
+
+
 def config_path() -> Path:
     """config.json のフルパス。"""
     return app_dir() / "config.json"

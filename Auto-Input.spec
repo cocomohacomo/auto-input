@@ -8,8 +8,13 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=[],
+    # アイコンは exe に埋め込み、実行時にウィンドウのアイコンにも使う（src/gui/app_icon.py）。
     # 同梱ドキュメントは onefile に埋め込まず、build_exe.py が dist へコピーする。
+    datas=[
+        ('assets/app.ico', 'assets'),
+        ('assets/app.png', 'assets'),
+        ('assets/app_32.png', 'assets'),
+    ],
     hiddenimports=[
         'openpyxl',
         'PIL',
@@ -87,6 +92,8 @@ exe = EXE(
     upx_exclude=[],
     runtime_tmpdir=None,
     console=False,
+    # exe ファイルのアイコン（エクスプローラー・タスクバー）。tools/make_icon.py で作る。
+    icon='assets/app.ico',
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
