@@ -186,6 +186,15 @@ class _TokenGap:
 
 
 DEFAULT_WAIT_WINDOW_MS = 10_000
+
+
+def _clear_start_search_session() -> None:
+    try:
+        from src.infra.win_key import clear_win_search_session
+
+        clear_win_search_session()
+    except Exception as exc:  # noqa: BLE001 - 後始末の失敗で実行を止めない
+        debug_log("engine.clear_start_search_failed", error=repr(exc))
 DRY_RUN_SUMMARY_LINES = 12
 
 
@@ -232,6 +241,7 @@ class InputEngine:
         self._user_key_baseline = 0
         # 一時停止（A1）・ステップ実行（C2）。セットされている間は次の操作の前で待つ。
         self._pause = threading.Event()
+        self._resume_release_vks: list[int] = []
         self._dry_run = False
         self._dry_log: list[str] = []
         # [Save:名前] で保存した値（1 回の実行の間だけ）。
@@ -314,9 +324,13 @@ class InputEngine:
     def is_paused(self) -> bool:
         return self._pause.is_set() and self.is_running
 
-    def toggle_pause(self) -> bool:
-        """一時停止 ⇔ 再開。一時停止になったら True。"""
+    def toggle_pause(self, *, release_vks: list[int] | None = None) -> bool:
+        """一時停止 ⇔ 再開。一時停止になったら True。
+
+        release_vks: 再開に使ったキー（一時停止キー）。再開前にこれらが離されるのを待つ。
+        """
         if self._pause.is_set():
+            self._resume_release_vks = list(release_vks or [])
             self._pause.clear()
             return False
         if not self.is_running:
@@ -325,12 +339,33 @@ class InputEngine:
         return True
 
     def _wait_if_paused(self) -> None:
-        """一時停止中は、再開か停止まで待つ（その間も FAILSAFE と停止要求は見る）。"""
+        """一時停止中は、再開か停止まで待つ（その間も FAILSAFE と停止要求は見る）。
+
+        実行スレッドでだけ待つ（画像検索の別スレッドで待つと検索がタイムアウトする）。
+        再開するときは、再開キーが離されるのを待ち、人の操作の検知の基準を今に合わせ、
+        入力先を前面へ戻す（メニューから再開すると Auto-Input が前面になっているため）。
+        """
+        if not self._pause.is_set() or threading.current_thread() is not self._thread:
+            return
         while self._pause.is_set():
             if self._stop.is_set():
                 raise ImageMatchInterrupted()
             win_keyboard.check_failsafe()
             time.sleep(0.05)
+        if self._stop.is_set():
+            raise ImageMatchInterrupted()
+        if self._dry_run:
+            return
+        win_keyboard.wait_for_physical_release(self._resume_release_vks or None)
+        from src.infra.physical_keys import user_key_down_count
+
+        self._user_key_baseline = user_key_down_count()
+        hwnd = self._current_hwnd
+        if hwnd and not win_window.is_foreground(hwnd):
+            try:
+                win_window.activate(hwnd)
+            except WindowError as exc:
+                _log_fault("engine.resume_activate", exc, level="warning")
 
     def join(self, timeout: float | None = None) -> None:
         """ワーカーの終了を待つ。呼び出し元がワーカーなら待たない。"""
@@ -975,7 +1010,9 @@ class InputEngine:
         if action == "row_edge":
             rows_at = self._innermost_rows_frame(frames)
             if rows_at is None:
-                return "end", skip_index, message, None
+                # このフローの中に行ループが無い。フローをまたぐ行ループを抜けるか、
+                # ループの外なら終了かは呼び出し元（_run）が決める。
+                return action, skip_index, message, None
             end_idx = frames[rows_at].end
             del frames[rows_at:]
             return "continue", None, None, end_idx + 1
@@ -1312,6 +1349,7 @@ class InputEngine:
         self._dry_log = []
         self._variables = {}
         self._pause.clear()
+        _clear_start_search_session()
         try:
             from src.infra.win_window_snap import set_snap_target_hwnd
 
@@ -1526,6 +1564,8 @@ class InputEngine:
         finally:
             self._pause.clear()
             self._dry_run = False
+            # [Win] → 検索 → Enter の起動待ちの印を、次の実行へ持ち越さない。
+            _clear_start_search_session()
             if saved_clipboard is not None:
                 try:
                     win_clipboard.set_text(saved_clipboard)
