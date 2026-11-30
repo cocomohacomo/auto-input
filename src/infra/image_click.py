@@ -14,7 +14,7 @@ from src.domain.nav_parse import image_token_parts, image_token_skip_on_miss
 from src.infra import win_keyboard
 from src.infra.debug_log import debug_log
 from src.infra.dpi_context import physical_screen
-from src.infra.image_codec import decode_png
+from src.infra.image_codec import ImageDataError, decode_png
 from src.infra.image_match.result import (
     ImageMatchError,
     ImageMatchTimeout,
@@ -97,7 +97,10 @@ def _resolve_image_token(
         confidence = item.default_confidence
     if timeout_ms is None:
         timeout_ms = default_timeout_ms
-    template_image = decode_png(item.data)
+    try:
+        template_image = decode_png(item.data)
+    except ImageDataError as exc:
+        raise ImageMatchError(f"画像 ID {template_id} のデータを読めません: {exc}") from exc
     return item, template_image, confidence, timeout_ms, click, offset_x, offset_y
 
 
