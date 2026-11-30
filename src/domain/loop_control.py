@@ -187,16 +187,16 @@ def start_inside_loop_error(
 ) -> str | None:
     """実行開始フローがループ本体の途中なら理由文。
 
-    開始がループ開始マーカー自身なら可。本体・EndLoop 上は不可（B1）。
-    start_flow_index は 0 始まりのコマンド添字。
+    最外のループ開始マーカー自身なら可。入れ子の内側開始・本体・
+    EndLoop 上は不可（B1）。start_flow_index は 0 始まりのコマンド添字。
     """
     from src.domain.scope import calc_execution_flow_count, is_blank_command
 
-    limit = (
-        calc_execution_flow_count(commands)
-        if exec_count is None
-        else min(exec_count, len(commands))
-    )
+    natural = calc_execution_flow_count(commands)
+    if exec_count is None:
+        limit = natural
+    else:
+        limit = min(exec_count, natural, len(commands))
     if start_flow_index <= 0 or start_flow_index >= limit:
         return None
     # フローまたぎマーカーの入れ子深度（開始マーカー通過後〜EndLoop 前）
@@ -209,6 +209,13 @@ def start_inside_loop_error(
         kind = marker_kind(tokens)
         if index == start_flow_index:
             if kind in ("rows", "count"):
+                # 外側ループの内側にある開始マーカーから始めると、
+                # 外側の EndLoop が枠なしで落ちるため拒否する。
+                if depth > 0:
+                    return (
+                        f"フロー{start_flow_index + 1} は入れ子ループの途中です。"
+                        "一番外側のループ開始フローから実行してください"
+                    )
                 return None
             if depth > 0:
                 return (
@@ -227,6 +234,11 @@ def start_inside_loop_error(
             # 非マーカーフロー内の同一フロー Loop は start_flow 単位では検知しない
             pass
     return None
+
+
+def tokens_contain_loop_rows(tokens: list[str]) -> bool:
+    """同一フロー内に [LoopRows] があるか。"""
+    return any(is_loop_rows_token(token) for token in tokens)
 
 
 def strip_marker_flow_controls(

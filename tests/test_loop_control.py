@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from src.domain.flow_control import ON_MATCH_NEXT_ROW, FlowControl
 from src.domain.nav_parse import (
@@ -179,6 +181,27 @@ class TestLoopRowsExecution(unittest.TestCase):
         self.assertEqual(end, ("complete", None))
         self.assertEqual(row, 3)
 
+    def test_next_row_skips_first_row_same_flow_looprows(self) -> None:
+        """先頭行飛ばしでも LoopRows 枠作成後に評価され、後続行を処理する。"""
+        control = FlowControl(
+            enabled=True,
+            source="data_column",
+            operator="equals",
+            value="r1",
+            on_match=ON_MATCH_NEXT_ROW,
+            data_column=1,
+        )
+        log, end, row = run_scenario(
+            ["[LoopRows],[Table:1],[EndLoop],[Enter]"],
+            [control],
+            rows=3,
+        )
+        sends = [item for item in log if item.startswith("send:")]
+        self.assertEqual(sends, ["send:r2", "send:r3"])
+        self.assertIn("enter", log)
+        self.assertEqual(end, ("complete", None))
+        self.assertEqual(row, 3)
+
 
 class TestScenarioLoadMigratesRepeat(unittest.TestCase):
     """旧シナリオ読込で Repeat → Loop へ変換する。"""
@@ -271,6 +294,38 @@ class TestLoopPolicyPackage(unittest.TestCase):
         self.assertEqual(log, ["enter"])
         self.assertEqual(end, ("complete", None))
 
+    def test_skip_into_loop_body_keeps_remaining_loops(self) -> None:
+        """同じループ本体内への Skip は枠を保ち、残り回数を消化する。"""
+        log, end, _row = run_scenario(
+            [
+                "[Loop:2]",
+                "[Skip:3]",
+                "[Tab]",
+                "[EndLoop]",
+                "[Enter]",
+            ],
+            rows=1,
+            max_skip=2,
+        )
+        self.assertEqual(log, ["tab", "tab", "enter"])
+        self.assertEqual(end, ("complete", None))
+
+    def test_skip_from_outside_into_body_passes_endloop(self) -> None:
+        """ループ外から本体へ Skip したあと、孤立 EndLoop を通過して続行する。"""
+        log, end, _row = run_scenario(
+            [
+                "[Skip:3]",
+                "[Loop:2]",
+                "[Tab]",
+                "[EndLoop]",
+                "[Enter]",
+            ],
+            rows=1,
+            max_skip=2,
+        )
+        self.assertEqual(log, ["tab", "enter"])
+        self.assertEqual(end, ("complete", None))
+
     def test_start_inside_loop_is_blocked(self) -> None:
         from src.domain.loop_control import start_inside_loop_error
 
@@ -279,6 +334,19 @@ class TestLoopPolicyPackage(unittest.TestCase):
         self.assertIsNotNone(start_inside_loop_error(commands, 1))
         self.assertIsNotNone(start_inside_loop_error(commands, 2))
 
+    def test_nested_inner_loop_start_is_blocked(self) -> None:
+        from src.domain.loop_control import start_inside_loop_error
+
+        commands = [
+            "[Loop:2]",
+            "[Loop:1]",
+            "[Tab]",
+            "[EndLoop]",
+            "[EndLoop]",
+        ]
+        self.assertIsNone(start_inside_loop_error(commands, 0))
+        self.assertIsNotNone(start_inside_loop_error(commands, 1))
+
     def test_blank_cuts_loop_structure_validation(self) -> None:
         found = find_invalid_command(
             ["[LoopRows]", "[Tab]", "", "[EndLoop]"],
@@ -286,6 +354,70 @@ class TestLoopPolicyPackage(unittest.TestCase):
         self.assertIsNotNone(found)
         assert found is not None
         self.assertIn("EndLoop", found[1].error_message or "")
+
+    def test_exec_count_does_not_cross_blank(self) -> None:
+        """exec_count 指定でも空白以降は構造検査しない。"""
+        commands = ["[LoopRows]", "[Tab]", "[EndLoop]", "", "[EndLoop]"]
+        self.assertIsNone(find_invalid_command(commands, exec_count=5))
+        self.assertIsNone(find_invalid_command(commands))
+
+    def test_resolve_data_file_prefers_scenario_dir(self) -> None:
+        from src.infra.setting_schema import (
+            _parse_data_file,
+            normalize_data_file_path,
+            resolve_data_file_for_scenario,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scenario_dir = root / "scenario"
+            scenario_dir.mkdir()
+            scenario_csv = scenario_dir / "data.csv"
+            scenario_csv.write_text("a\n1\n", encoding="utf-8")
+            cwd_csv = root / "data.csv"
+            cwd_csv.write_text("b\n2\n", encoding="utf-8")
+            # 相対はパース時に CWD へ解決しない
+            self.assertEqual(_parse_data_file("data.csv"), "data.csv")
+            # CWD 同名が存在してもシナリオ親を優先
+            resolved = resolve_data_file_for_scenario(
+                "data.csv",
+                scenario_dir,
+            )
+            self.assertEqual(
+                Path(resolved).resolve(),
+                scenario_csv.resolve(),
+            )
+            # 絶対パスは従来どおり正規化
+            abs_resolved = normalize_data_file_path(str(cwd_csv))
+            self.assertEqual(
+                Path(abs_resolved).resolve(),
+                cwd_csv.resolve(),
+            )
+
+    def test_marker_strip_notices_are_collected(self) -> None:
+        settings = _settings_from_data(
+            {
+                "version": CONFIG_VERSION,
+                "flows": [
+                    {
+                        "command": "[LoopRows]",
+                        "flow_control": {
+                            "enabled": True,
+                            "source": "clipboard",
+                            "operator": "equals",
+                            "value": "x",
+                            "on_match": "abort",
+                        },
+                    },
+                    {"command": "[Tab]"},
+                    {"command": "[EndLoop]"},
+                ],
+            },
+        )
+        self.assertFalse(settings.flow_controls[0].enabled)
+        self.assertTrue(
+            any("マーカー" in notice for notice in settings.load_notices),
+        )
 
 
 if __name__ == "__main__":

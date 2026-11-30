@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from tkinter import messagebox
 
+from src.domain.loop_control import is_loop_marker_command
 from src.gui.grid_editor import DataGridEditor
 from src.controller.status_view import ACTION_EDIT_COMMAND, ACTION_FAILED_ROW, ACTION_FIX_INVALID, ACTION_LOAD_DATA
 
@@ -95,17 +96,23 @@ class FlowActionsMixin:
             return
         row_index = max(0, min(self.grid_editor.focus_row_index, len(commands) - 1))
         control = self.controller.get_flow_control(row_index).normalized()
+        command = commands[row_index]
+        marker = is_loop_marker_command(command)
         busy = self.controller.state.is_inputting
         self.flow_panel.set_enabled(not busy)
-        if self.flow_panel.row_index == row_index and self.flow_panel.current_control() == control:
+        same_row = self.flow_panel.row_index == row_index
+        same_control = self.flow_panel.current_control() == control
+        same_marker = self.flow_panel.marker_locked == marker
+        if same_row and same_control and same_marker:
             # 同じ内容なら作り直さない（比較値を打っている途中のカーソルを動かさない）。
+            # コマンドをマーカー⇔通常に変えたときはロック状態が変わるので再読込する。
             self.flow_panel.set_target_count(len(commands))
             return
         self.flow_panel.load(
             row_index,
             self.controller.get_flow_control(row_index),
             flow_count=len(commands),
-            command=commands[row_index],
+            command=command,
         )
 
     def _on_status_action(self, action: str) -> None:
