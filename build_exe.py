@@ -24,6 +24,8 @@ ROOT = Path(__file__).resolve().parent
 DIST = ROOT / "dist"
 SPEC = ROOT / "Auto-Input.spec"
 SIDECARS = ("readme.txt", "SPEC.md", "user_guide_commands.txt")
+ICON = ROOT / "assets" / "app.ico"
+ICON_SCRIPT = ROOT / "tools" / "make_icon.py"
 BUILD_VENV = ROOT / ".venv-build"
 BUILD_REQUIREMENTS = ROOT / "requirements-build.txt"
 
@@ -90,6 +92,13 @@ def build(python: Path | str) -> int:
     if not SPEC.is_file():
         print(f"spec がありません: {SPEC}", file=sys.stderr)
         return 1
+    if not ICON.is_file():
+        # アイコンが無いと spec の icon / datas でビルドが失敗するので、先に作る。
+        print(f"アイコンを作ります: {ICON}")
+        made = subprocess.run([str(python), str(ICON_SCRIPT)], cwd=ROOT, check=False)
+        if made.returncode != 0 or not ICON.is_file():
+            print("アイコンを作れませんでした（tools/make_icon.py）", file=sys.stderr)
+            return made.returncode or 1
     unwanted = installed_unwanted(python)
     if unwanted:
         print(

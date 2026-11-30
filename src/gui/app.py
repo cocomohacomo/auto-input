@@ -9,6 +9,7 @@ from tkinter import messagebox, ttk
 
 from src.app_controller import AppController
 from src.gui.app_dialogs import AppDialogsMixin
+from src.gui.app_icon import apply_app_icon, set_app_user_model_id
 from src.gui.app_menu import AppMenuMixin
 from src.gui.data_panel import DataPanel
 from src.gui.flow_actions import FlowActionsMixin
@@ -55,6 +56,7 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
             lambda ms, fn: self.root.after(ms, fn),
         )
         self.root.title(f"Auto-Input v{APP_VERSION}")
+        self._icon_images = apply_app_icon(self.root)
         # ツールバー・データパネルの操作が窓の外へはみ出さない大きさ。
         self.root.minsize(*self.MIN_WINDOW_SIZE)
         self.controller = AppController(on_change=self._refresh_ui)
@@ -446,6 +448,7 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
 
 def run_app() -> None:
     """GUI を起動する。"""
+    set_app_user_model_id()
     root = tk.Tk()
     AutoInputApp(root)
     root.mainloop()
