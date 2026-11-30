@@ -55,7 +55,6 @@ class TestDataToken(unittest.TestCase):
     def test_parse_cell_data_token(self) -> None:
         from src.domain.nav_parse import (
             data_cell_parts,
-            data_token_mode,
             is_data_cell_token,
             is_data_column_token,
             normalize_nav_line,
