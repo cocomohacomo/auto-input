@@ -329,3 +329,74 @@ class TestLoopReviewFixes(unittest.TestCase):
         engine._dry_run = False
         engine._notify_current_row(4)
         self.assertEqual(moved, [4])
+
+
+class TestLoopValidityRules(unittest.TestCase):
+    """条件分岐とループの組み合わせの決まり。"""
+
+    def _ctx(self, rows, **kwargs):
+        from src.domain.models import ExcelData, ExecutionContext
+
+        return ExecutionContext(image_templates={}, excel=ExcelData(headers=["a", "b"], rows=rows), **kwargs)
+
+    def test_jump_inside_loop_body_keeps_row_loop(self) -> None:
+        from src.domain.flow_control import SOURCE_DATA_COLUMN, ON_MATCH_SKIP_TO
+        from tests.test_v27_features import _run_engine
+
+        jump = FlowControl(enabled=True, source=SOURCE_DATA_COLUMN, operator="empty", data_column=2, on_match=ON_MATCH_SKIP_TO, target_flow=4)
+        context = self._ctx([["r1", ""], ["r2", "x"], ["r3", "x"]])
+        outcome, keys, text, _ = _run_engine(
+            ["[LoopRows]", "[Table:1]", "[Enter]", "[Tab]", "[EndLoop]", "[Esc]"], context, controls={2: jump}
+        )
+        self.assertEqual(text, ["r1", "r2", "r3"])
+        self.assertEqual(keys, ["tab", "enter", "tab", "enter", "tab", "esc"])
+        self.assertIn("complete", outcome)
+
+    def test_forward_jumps_do_not_count_toward_skip_limit(self) -> None:
+        from src.domain.flow_control import SOURCE_DATA_COLUMN, ON_MATCH_SKIP_TO
+        from tests.test_v27_features import _run_engine
+
+        jump = FlowControl(enabled=True, source=SOURCE_DATA_COLUMN, operator="empty", data_column=2, on_match=ON_MATCH_SKIP_TO, target_flow=4)
+        context = self._ctx([[f"r{i}", ""] for i in range(15)])
+        outcome, _keys, text, _ = _run_engine(["[LoopRows]", "[Table:1]", "[Enter]", "[Tab]", "[EndLoop]"], context, controls={2: jump})
+        self.assertEqual(len(text), 15)
+        self.assertIn("complete", outcome)
+
+    def test_backward_jumps_still_limited(self) -> None:
+        from src.domain.models import ExecutionContext
+        from tests.test_v27_features import _run_engine
+
+        outcome, keys, *_ = _run_engine(["[Tab]", "[Skip:1]"], ExecutionContext(image_templates={}))
+        self.assertIn("上限", str(outcome.get("error")))
+        self.assertEqual(keys.count("tab"), 11)
+
+    def test_jump_out_of_loop_abandons_it(self) -> None:
+        from src.domain.models import ExecutionContext
+        from tests.test_v27_features import _run_engine
+
+        outcome, keys, *_ = _run_engine(["[Loop:3]", "[Tab],[Skip:4]", "[EndLoop]", "[Enter]"], ExecutionContext(image_templates={}))
+        self.assertEqual(keys, ["tab", "enter"])
+        self.assertIn("complete", outcome)
+
+    def test_loop_count_wrapping_loop_rows_is_invalid(self) -> None:
+        for lines in (
+            ["[Loop:2],[LoopRows],[Table:1],[EndLoop],[EndLoop]"],
+            ["[Loop:2]", "[LoopRows]", "[Table:1]", "[EndLoop]", "[EndLoop]"],
+        ):
+            found = find_invalid_command(lines)
+            self.assertIsNotNone(found)
+            self.assertIn("二重", found[1].error_message)
+        self.assertIsNone(find_invalid_command(["[LoopRows],[Loop:2],[Table:1],[EndLoop],[EndLoop]"]))
+
+    def test_marker_flows_get_no_flow_interval(self) -> None:
+        from unittest.mock import patch
+
+        from src.services import input_engine
+        from tests.test_v27_features import _run_engine
+
+        waits: list[int] = []
+        context = self._ctx([["r1", "x"], ["r2", "x"]], flow_interval_ms=500)
+        with patch.object(input_engine.InputEngine, "_sleep_ms", lambda _self, ms: waits.append(ms)):
+            _run_engine(["[LoopRows]", "[Table:1]", "[EndLoop]", "[Enter]"], context)
+        # 作業フローの間は r1→r2 と r2→[Enter] の 2 回だけ
+        self.assertEqual(waits.count(500), 2)

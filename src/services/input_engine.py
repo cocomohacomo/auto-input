@@ -41,6 +41,7 @@ from src.domain.scope import resolve_data_value
 from src.domain.loop_control import (
     LoopFrame,
     find_token_loop_end,
+    keep_loops_containing,
     loop_rows_forbidden_row_token_error,
     marker_kind,
 )
@@ -1339,15 +1340,18 @@ class InputEngine:
             skip_count = 0
             first_flow = True
             scenario_loops: list[LoopFrame] = []
+            jumped = False
             while pc < len(steps):
                 if self._stop.is_set():
                     self._notify_stopped(INPUT_ABORTED)
                     return
-                if not first_flow:
-                    # フローとフローの間（ジャンプ後も含む）。トークン間の待機とは別設定。
-                    self._sleep_ms(flow_interval_ms)
-                first_flow = False
                 step = steps[pc]
+                if self._scenario_marker_kind(step.tokens) is None:
+                    if not first_flow:
+                        # 作業するフローとフローの間（ジャンプ後も含む）。トークン間の待機とは別設定。
+                        # ループの印だけのフロー（[LoopRows] / [Loop:N] / [EndLoop]）には入れない。
+                        self._sleep_ms(flow_interval_ms)
+                    first_flow = False
                 if self._on_progress is not None:
                     try:
                         self._on_progress(step.order)
@@ -1381,11 +1385,12 @@ class InputEngine:
                     continue
                 if marker == "end":
                     if not scenario_loops:
-                        if skip_count > 0:
+                        if jumped:
                             # ジャンプでループの外から本体に入った（ループは捨てる決まり）。
                             # 開始の無い [EndLoop] は通り過ぎる。送った後で止めない。
                             self._notice(
-                                f"フロー{step.order}: ジャンプでループの外から入ったため [EndLoop] を通過しました",
+                                f"フロー{step.order}: 対応するループが動いていないため [EndLoop] を通過しました"
+                                "（ジャンプでループに途中から入った）",
                             )
                             pc += 1
                             continue
@@ -1464,7 +1469,11 @@ class InputEngine:
                         pc = frame.end + 1
                     continue
                 if token_action == "skip" and skip_index is not None:
-                    skip_count += 1
+                    jumped = True
+                    # 上限で防ぎたいのは無限ループ。前方へのジャンプだけでは繰り返しにならないので、
+                    # 後方（同じフローを含む前のフロー）へのジャンプだけを数える。
+                    if skip_index <= pc:
+                        skip_count += 1
                     if (
                         max_skip_count is not None
                         and skip_count > max_skip_count
@@ -1473,10 +1482,12 @@ class InputEngine:
                         return
                     if message:
                         self._notice(message)
-                    # C-52: ジャンプしたら残り回数は引き継がない。
-                    # 捨てたループの EndLoop 上に着いたら、その次へ進む。
-                    abandoned_ends = {frame.end for frame in scenario_loops}
-                    scenario_loops.clear()
+                    # C-52: ループの外へのジャンプは、そのループを捨てる（残り回数は引き継がない）。
+                    # 同じループの本体の中（[EndLoop] を含む）へのジャンプは、ループを保つ
+                    # （行ループの中の「この行はフロー3 を飛ばす」で、残りの行が処理されなくなるのを防ぐ）。
+                    kept = keep_loops_containing(scenario_loops, skip_index)
+                    abandoned_ends = {frame.end for frame in scenario_loops[len(kept) :]}
+                    del scenario_loops[len(kept) :]
                     pc = skip_index
                     while (
                         pc < len(steps)

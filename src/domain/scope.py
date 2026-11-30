@@ -274,8 +274,22 @@ def find_invalid_command(
             error_index=0,
             error_message=message,
         )
-    from src.domain.loop_control import cross_flow_loop_rows_body_row_op_error
+    from src.domain.loop_control import (
+        count_loop_wraps_rows_error,
+        cross_flow_loop_rows_body_row_op_error,
+    )
 
+    wraps = count_loop_wraps_rows_error(
+        [[] if is_blank_command(commands[i]) else parse_nav_line(commands[i]) for i in range(limit)],
+    )
+    if wraps is not None:
+        order, message = wraps
+        return order, NavValidationResult(
+            ok=False,
+            normalized="",
+            error_index=0,
+            error_message=message,
+        )
     row_op = cross_flow_loop_rows_body_row_op_error(commands, limit)
     if row_op is not None:
         order, message = row_op

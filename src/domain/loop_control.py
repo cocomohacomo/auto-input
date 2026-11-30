@@ -37,6 +37,43 @@ class LoopFrame:
         return self.kind == "rows"
 
 
+def keep_loops_containing(frames: list[LoopFrame], target: int) -> list[LoopFrame]:
+    """ジャンプ先 target を本体（[EndLoop] を含む）に含む、外側から続く枠だけを返す。
+
+    外側から順に見て、含まない枠が出たらそこから内側は捨てる（入れ子の内側だけ残すことはしない）。
+    """
+    kept: list[LoopFrame] = []
+    for frame in frames:
+        if frame.body_start <= target <= frame.end:
+            kept.append(frame)
+        else:
+            break
+    return kept
+
+
+def count_loop_wraps_rows_error(tokens_by_flow: list[list[str]]) -> tuple[int, str] | None:
+    """[Loop:N] の中に [LoopRows] があれば (フロー番号, 理由)。
+
+    2 周目以降の [LoopRows] は最後の行から始まり、最後の行を何度も入力してしまう。
+    """
+    stack: list[str] = []
+    for index, tokens in enumerate(tokens_by_flow):
+        for token in tokens:
+            if is_loop_count_token(token):
+                stack.append("count")
+            elif is_loop_rows_token(token):
+                if "count" in stack:
+                    return index + 1, (
+                        "[Loop:N] の中に [LoopRows] は置けません"
+                        "（2 周目以降は最後の行から始まり、最後の行を二重に入力します）。"
+                        "行ごとに N 回なら [LoopRows] の中に [Loop:N] を置いてください"
+                    )
+                stack.append("rows")
+            elif is_loop_end_token(token) and stack:
+                stack.pop()
+    return None
+
+
 def marker_kind(tokens: list[str]) -> str | None:
     """単独フローのループマーカー。rows / count / end / None。"""
     if len(tokens) != 1:
