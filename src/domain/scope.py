@@ -250,14 +250,12 @@ def find_invalid_command(
     exec_count を渡すと、その範囲（実行対象）だけを調べる。
     省略時は空白行までの実行対象に合わせる。
     """
+    # 空白行で切る実行範囲を超えて構造検査しない（exec_count 指定時も同様）
+    natural = calc_execution_flow_count(commands)
     if exec_count is None:
-        limit = calc_execution_flow_count(commands)
-        if limit == 0 and any(not is_blank_command(line) for line in commands):
-            # 先頭が空白だけのときは従来どおり後半も見る必要は薄いが、
-            # 実行対象 0 なら構造検査も 0
-            limit = 0
+        limit = natural
     else:
-        limit = min(exec_count, len(commands))
+        limit = min(exec_count, natural, len(commands))
     for index in range(limit):
         line = commands[index]
         if is_blank_command(line):

@@ -254,6 +254,20 @@ class FlowEditingMixin:
             self._normalized_or_raw(text) if text else "",
             fill="",
         )
+        # マーカー行へ変えたら条件分岐をその場で無効化する（C1 と揃える）
+        from src.domain.loop_control import is_loop_marker_command
+
+        command = (
+            self.state.commands[row_index]
+            if 0 <= row_index < len(self.state.commands)
+            else ""
+        )
+        if is_loop_marker_command(command):
+            nav_lists.ensure_flow_controls(
+                self.state.flow_controls,
+                row_index + 1,
+            )
+            self.state.flow_controls[row_index].enabled = False
         self._recalc_scope()
         self._autosave()
         self.notify_change()
