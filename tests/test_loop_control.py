@@ -3,10 +3,7 @@
 from __future__ import annotations
 
 import json
-import tempfile
 import unittest
-from pathlib import Path
-from unittest.mock import patch
 
 from src.domain.flow_control import ON_MATCH_NEXT_ROW, FlowControl
 from src.domain.nav_parse import (
@@ -16,6 +13,7 @@ from src.domain.nav_parse import (
 )
 from src.domain.scope import build_flow_steps, find_invalid_command
 from src.infra import setting_store
+from src.services.input_engine import InputEngine
 from src.infra.setting_schema import CONFIG_VERSION, _settings_from_data
 from tests.test_current_row_policy import run_scenario
 
@@ -292,3 +290,42 @@ class TestLoopPolicyPackage(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestLoopReviewFixes(unittest.TestCase):
+    """レビューで見つけた不具合の再発防止。"""
+
+    def _ctx(self, rows, **kwargs):
+        from src.domain.models import ExcelData, ExecutionContext
+
+        return ExecutionContext(image_templates={}, excel=ExcelData(headers=["a", "b"], rows=rows), **kwargs)
+
+    def test_inline_loop_rows_skip_first_row_processes_the_rest(self) -> None:
+        from src.domain.flow_control import ON_MATCH_NEXT_ROW, SOURCE_DATA_COLUMN, FlowControl
+        from tests.test_v27_features import _run_engine
+
+        control = FlowControl(enabled=True, source=SOURCE_DATA_COLUMN, operator="empty", data_column=2, on_match=ON_MATCH_NEXT_ROW)
+        context = self._ctx([["r1", ""], ["r2", "x"], ["r3", "y"]])
+        outcome, _tokens, text, _mocks = _run_engine(["[LoopRows],[Table:1],[EndLoop]"], context, controls={0: control})
+        self.assertEqual(text, ["r2", "r3"])
+        self.assertIn("complete", outcome)
+
+    def test_jump_into_cross_flow_loop_body_does_not_fail_after_sending(self) -> None:
+        from src.domain.models import ExecutionContext
+        from tests.test_v27_features import _run_engine
+
+        outcome, tokens, *_ = _run_engine(
+            ["[Loop:2]", "[Tab]", "[EndLoop]", "[Enter]", "[Skip:2]"],
+            ExecutionContext(image_templates={}, ),
+        )
+        self.assertNotIn("[EndLoop] に対応する", str(outcome.get("error")))
+        self.assertTrue(any("[EndLoop] を通過" in notice for notice in outcome.get("notices", [])))
+
+    def test_dry_run_does_not_move_ui_current_row(self) -> None:
+        moved: list[int] = []
+        engine = InputEngine(on_current_row=moved.append)
+        engine._dry_run = True
+        engine._notify_current_row(3)
+        engine._dry_run = False
+        engine._notify_current_row(4)
+        self.assertEqual(moved, [4])

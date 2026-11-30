@@ -847,8 +847,12 @@ class InputEngine:
             win_clipboard.clear()
 
     def _notify_current_row(self, row_index: int) -> None:
-        """カレント行変更を UI へ伝える。"""
-        if self._on_current_row is None:
+        """カレント行変更を UI へ伝える。
+
+        送らずに試すときは伝えない（試行のためにエンジンの中だけで行を進め、
+        画面のカレント行は動かさない）。
+        """
+        if self._on_current_row is None or self._dry_run:
             return
         try:
             self._on_current_row(row_index)
@@ -1377,6 +1381,14 @@ class InputEngine:
                     continue
                 if marker == "end":
                     if not scenario_loops:
+                        if skip_count > 0:
+                            # ジャンプでループの外から本体に入った（ループは捨てる決まり）。
+                            # 開始の無い [EndLoop] は通り過ぎる。送った後で止めない。
+                            self._notice(
+                                f"フロー{step.order}: ジャンプでループの外から入ったため [EndLoop] を通過しました",
+                            )
+                            pc += 1
+                            continue
                         raise ValueError(
                             "[EndLoop] に対応する [Loop] / [LoopRows] がありません",
                         )
@@ -1397,14 +1409,20 @@ class InputEngine:
                     continue
                 # D1: フロー先頭でデータ列条件を評価。LoopRows 周回時は
                 # トークンブロック側でも再評価する。
-                token_action, skip_index, message = (
-                    self._check_data_column_control(
-                        step,
-                        exec_context,
-                        steps,
-                        pc,
+                # 同じフローの中に [LoopRows] があるときは、行ごとの条件なので
+                # 各周の始め（トークン側）だけで評価する。ここでも評価すると、
+                # 1 行目が「この行を飛ばす」に当たったとき残りの行を処理せずに終わる。
+                if any(is_loop_rows_token(token) for token in step.tokens):
+                    token_action, skip_index, message = "continue", None, None
+                else:
+                    token_action, skip_index, message = (
+                        self._check_data_column_control(
+                            step,
+                            exec_context,
+                            steps,
+                            pc,
+                        )
                     )
-                )
                 if token_action == "continue":
                     token_action, skip_index, message = self._execute_flow_tokens(
                         step,

@@ -12,7 +12,6 @@ from src.domain.nav_parse import (
     is_loop_end_token,
     is_loop_rows_token,
     is_loop_start_token,
-    loop_token_count,
     parse_nav_line,
 )
 
