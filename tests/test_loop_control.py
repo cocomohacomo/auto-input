@@ -221,6 +221,74 @@ class TestScenarioLoadMigratesRepeat(unittest.TestCase):
             ["[Loop:1],[Enter],[EndLoop]"],
         )
 
+    def test_marker_flow_control_is_disabled_on_load(self) -> None:
+        settings = _settings_from_data(
+            {
+                "version": CONFIG_VERSION,
+                "flows": [
+                    {
+                        "command": "[LoopRows]",
+                        "flow_control": {
+                            "enabled": True,
+                            "source": "clipboard",
+                            "operator": "equals",
+                            "value": "x",
+                            "on_match": "abort",
+                        },
+                    },
+                    {"command": "[Tab]"},
+                    {"command": "[EndLoop]"},
+                ],
+            },
+        )
+        self.assertFalse(settings.flow_controls[0].enabled)
+
+
+class TestLoopPolicyPackage(unittest.TestCase):
+    """推奨パッケージ（A1/B1/Skip破棄/空白境界）の検証。"""
+
+    def test_looprows_forbids_current_row_set(self) -> None:
+        bad = validate_nav_line(
+            "[LoopRows],[Table:1],[CurrentRowSet:1],[EndLoop]",
+        )
+        self.assertFalse(bad.ok)
+        self.assertIn("CurrentRowSet", bad.error_message or "")
+        ok = validate_nav_line(
+            "[LoopRows],[Table:1],[CurrentRowDown:1],[EndLoop]",
+        )
+        self.assertTrue(ok.ok)
+
+    def test_cross_flow_skip_abandons_remaining_loops(self) -> None:
+        log, end, _row = run_scenario(
+            [
+                "[Loop:3]",
+                "[Skip:4]",
+                "[Tab]",
+                "[EndLoop]",
+                "[Enter]",
+            ],
+            rows=1,
+            max_skip=2,
+        )
+        self.assertEqual(log, ["enter"])
+        self.assertEqual(end, ("complete", None))
+
+    def test_start_inside_loop_is_blocked(self) -> None:
+        from src.domain.loop_control import start_inside_loop_error
+
+        commands = ["[LoopRows]", "[Tab]", "[EndLoop]"]
+        self.assertIsNone(start_inside_loop_error(commands, 0))
+        self.assertIsNotNone(start_inside_loop_error(commands, 1))
+        self.assertIsNotNone(start_inside_loop_error(commands, 2))
+
+    def test_blank_cuts_loop_structure_validation(self) -> None:
+        found = find_invalid_command(
+            ["[LoopRows]", "[Tab]", "", "[EndLoop]"],
+        )
+        self.assertIsNotNone(found)
+        assert found is not None
+        self.assertIn("EndLoop", found[1].error_message or "")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -361,6 +361,16 @@ def validate_nav_line(line: str) -> NavValidationResult:
                 error_index=0,
                 error_message=balance,
             )
+        from src.domain.loop_control import loop_rows_body_row_op_error
+
+        row_op = loop_rows_body_row_op_error(tokens)
+        if row_op:
+            return NavValidationResult(
+                ok=False,
+                normalized="",
+                error_index=0,
+                error_message=row_op,
+            )
         return NavValidationResult(ok=True, normalized=format_nav_line(tokens))
     if "[" in text:
         error_index, error_message = _locate_bracket_error(text)

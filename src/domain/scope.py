@@ -248,8 +248,16 @@ def find_invalid_command(
     """解釈できない最初の行を (フロー番号, 検証結果) で返す。無ければ None。
 
     exec_count を渡すと、その範囲（実行対象）だけを調べる。
+    省略時は空白行までの実行対象に合わせる。
     """
-    limit = len(commands) if exec_count is None else min(exec_count, len(commands))
+    if exec_count is None:
+        limit = calc_execution_flow_count(commands)
+        if limit == 0 and any(not is_blank_command(line) for line in commands):
+            # 先頭が空白だけのときは従来どおり後半も見る必要は薄いが、
+            # 実行対象 0 なら構造検査も 0
+            limit = 0
+    else:
+        limit = min(exec_count, len(commands))
     for index in range(limit):
         line = commands[index]
         if is_blank_command(line):
@@ -266,18 +274,33 @@ def find_invalid_command(
             error_index=0,
             error_message=message,
         )
+    from src.domain.loop_control import cross_flow_loop_rows_body_row_op_error
+
+    row_op = cross_flow_loop_rows_body_row_op_error(commands, limit)
+    if row_op is not None:
+        order, message = row_op
+        return order, NavValidationResult(
+            ok=False,
+            normalized="",
+            error_index=0,
+            error_message=message,
+        )
     return None
 
 
 def invalid_command_orders(commands: list[str]) -> list[int]:
     """解釈できない行のフロー番号をすべて返す。"""
     orders: list[int] = []
+    # 行単位＋実行対象の構造エラー
+    found = find_invalid_command(commands)
+    if found is not None:
+        orders.append(found[0])
     for index, line in enumerate(commands):
         if is_blank_command(line):
             continue
-        if not validate_nav_line(line).ok:
+        if not validate_nav_line(line).ok and (index + 1) not in orders:
             orders.append(index + 1)
-    return orders
+    return sorted(orders)
 
 
 def build_flow_steps(

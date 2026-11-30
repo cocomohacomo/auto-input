@@ -63,6 +63,7 @@ class FlowControlPanel(ttk.LabelFrame):
         self._row_index: int | None = None
         self._loading = False
         self._value_job: str | None = None
+        self._marker_locked = False
         self.columnconfigure(3, weight=1)
 
         self.enabled_var = tk.BooleanVar(self, value=False)
@@ -166,14 +167,38 @@ class FlowControlPanel(ttk.LabelFrame):
     def row_index(self) -> int | None:
         return self._row_index
 
-    def load(self, row_index: int, control: FlowControl, *, flow_count: int) -> None:
+    def load(
+        self,
+        row_index: int,
+        control: FlowControl,
+        *,
+        flow_count: int,
+        command: str = "",
+    ) -> None:
         """フローを選んだとき・表を作り直したときに、表示を合わせる。"""
         self._flush_value()
         self._loading = True
         try:
             self._row_index = row_index
-            self.configure(text=f"フロー{row_index + 1} の条件分岐（if）")
+            from src.domain.loop_control import is_loop_marker_command
+
+            marker = is_loop_marker_command(command)
+            title = f"フロー{row_index + 1} の条件分岐（if）"
+            if marker:
+                title += " — ループマーカーでは使えません"
+            self.configure(text=title)
             item = control.normalized()
+            if marker:
+                item = FlowControl(
+                    enabled=False,
+                    source=item.source,
+                    operator=item.operator,
+                    value=item.value,
+                    on_match=item.on_match,
+                    target_flow=item.target_flow,
+                    case_insensitive=item.case_insensitive,
+                    data_column=item.data_column,
+                )
             self.enabled_var.set(item.enabled)
             self.source_var.set(source_display_label(item.source))
             self._set_operator_choices(item.source, operator_display_label(item.operator))
@@ -184,6 +209,10 @@ class FlowControlPanel(ttk.LabelFrame):
             self.target_var.set(str(max(1, min(item.target_flow or 1, max(1, flow_count)))))
             self.column_var.set(str(item.data_column))
             self._sync_visibility()
+            # マーカー行は条件分岐を編集させない（実行中以外でも）
+            self._marker_locked = marker
+            if marker:
+                self.set_enabled(False)
         finally:
             self._loading = False
 
@@ -192,12 +221,13 @@ class FlowControlPanel(ttk.LabelFrame):
         self.target_spin.configure(to=max(1, flow_count))
 
     def set_enabled(self, enabled: bool) -> None:
-        """実行中は編集できないようにする。"""
-        state = ["!disabled"] if enabled else ["disabled"]
+        """実行中は編集できないようにする。マーカー行は常に無効。"""
+        allow = enabled and not self._marker_locked
+        state = ["!disabled"] if allow else ["disabled"]
         for widget in (self.enabled_check, self.value_entry, self.case_check, self.target_spin, self.column_spin):
             widget.state(state)
         for box in (self.source_box, self.operator_box):
-            box.configure(state="readonly" if enabled else "disabled")
+            box.configure(state="readonly" if allow else "disabled")
 
     def focus_editor(self) -> None:
         """表のフロー制御列で F2 / ダブルクリックしたとき。"""

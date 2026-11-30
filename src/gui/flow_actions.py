@@ -105,6 +105,7 @@ class FlowActionsMixin:
             row_index,
             self.controller.get_flow_control(row_index),
             flow_count=len(commands),
+            command=commands[row_index],
         )
 
     def _on_status_action(self, action: str) -> None:

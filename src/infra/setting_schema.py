@@ -268,6 +268,28 @@ def normalize_data_file_path(value: object) -> str:
         return text
 
 
+def resolve_data_file_for_scenario(
+    data_file: object,
+    scenario_dir: str | Path | None,
+) -> str:
+    """シナリオ JSON の親フォルダを基準に data_file を解決する。"""
+    text = str(data_file or "").strip()
+    if not text:
+        return ""
+    if scenario_dir is not None:
+        try:
+            base = Path(scenario_dir)
+            candidate = (base / text).expanduser()
+            if candidate.exists():
+                return str(candidate.resolve())
+            # 相対のまま書かれている場合でも、基準付きパスを優先候補にする
+            if not Path(text).is_absolute():
+                return str(candidate)
+        except OSError:
+            pass
+    return normalize_data_file_path(text)
+
+
 def _parse_data_file(value: object) -> str:
     """JSON 読込用にデータファイルパスを正規化する。"""
     return normalize_data_file_path(value)
@@ -467,6 +489,10 @@ def _settings_from_data(data: dict) -> SettingFile:
         settings.recent_nav_tokens = migrated[:_MAX_RECENT]
     if not _looks_like_trigger(settings.trigger_command):
         settings.trigger_command = DEFAULT_HOTKEY
+    # C1: ループマーカーフローの条件分岐は無効化する
+    from src.domain.loop_control import strip_marker_flow_controls
+
+    strip_marker_flow_controls(settings.commands, settings.flow_controls)
     return settings
 
 

@@ -475,6 +475,15 @@ class RunControlMixin:
         if invalid is not None:
             order, result = invalid
             return invalid_command_message(order, result)
+        from src.domain.loop_control import start_inside_loop_error
+
+        loop_start = start_inside_loop_error(
+            self.state.commands,
+            self.state.start_flow_index,
+            exec_count=self.state.execution_flow_count,
+        )
+        if loop_start:
+            return loop_start
         needs_column = flow_requires_column_data(commands)
         needs_cell = flow_requires_cell_data(commands)
         excel = self.state.excel

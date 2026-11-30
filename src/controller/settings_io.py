@@ -150,13 +150,28 @@ class SettingsMixin:
         self.notify_change()
         return None
 
-    def import_scenario_text(self, text: str) -> str | None:
+    def import_scenario_text(
+        self,
+        text: str,
+        *,
+        source_path: str | None = None,
+    ) -> str | None:
         """検証後に config.json を上書きし、画面状態へ反映する。"""
         if self.state.is_inputting:
             return "実行中はシナリオを読み込めません。"
         settings, error = setting_store.validate_scenario_text(text)
         if error or settings is None:
             return error or "シナリオファイルの形式ではありません。"
+        if source_path and settings.data_file.strip():
+            from pathlib import Path
+
+            from src.infra.setting_schema import resolve_data_file_for_scenario
+
+            settings.data_file = resolve_data_file_for_scenario(
+                settings.data_file,
+                Path(source_path).parent,
+            )
+            settings.data_folder = str(Path(settings.data_file).parent) if settings.data_file else settings.data_folder
         # 最近使ったシナリオの一覧と停止・一時停止キーはアプリの持ち物なので、読み込んだファイルの値で消さない。
         settings.recent_scenarios = list(self.state.recent_scenarios)
         try:

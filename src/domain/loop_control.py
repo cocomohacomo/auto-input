@@ -1,0 +1,215 @@
+"""Loop / LoopRows / EndLoop の枠・検証（純粋関数）。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+from src.domain.nav_parse import (
+    current_row_token_action,
+    is_current_row_token,
+    is_loop_count_token,
+    is_loop_end_token,
+    is_loop_rows_token,
+    is_loop_start_token,
+    loop_token_count,
+    parse_nav_line,
+)
+
+LoopKind = Literal["count", "rows"]
+
+
+@dataclass
+class LoopFrame:
+    """回数ループ／行ループの 1 段。
+
+    body_start / end は、同一フロー内ならトークン添字、
+    フローまたぎなら実行 PC（フロー添字）。
+    """
+
+    kind: LoopKind
+    body_start: int
+    end: int
+    remaining: int = 0
+
+    @property
+    def is_rows(self) -> bool:
+        """行ループか。"""
+        return self.kind == "rows"
+
+
+def marker_kind(tokens: list[str]) -> str | None:
+    """単独フローのループマーカー。rows / count / end / None。"""
+    if len(tokens) != 1:
+        return None
+    token = tokens[0]
+    if is_loop_rows_token(token):
+        return "rows"
+    if is_loop_count_token(token):
+        return "count"
+    if is_loop_end_token(token):
+        return "end"
+    return None
+
+
+def is_loop_marker_command(command: str) -> bool:
+    """コマンド行がループ開始／終了の単独マーカーか。"""
+    text = command.strip()
+    if not text:
+        return False
+    return marker_kind(parse_nav_line(text)) is not None
+
+
+def find_token_loop_end(tokens: list[str], start: int) -> int | None:
+    """tokens[start] の開始に対応する EndLoop 添字。"""
+    depth = 1
+    index = start + 1
+    while index < len(tokens):
+        if is_loop_start_token(tokens[index]):
+            depth += 1
+        elif is_loop_end_token(tokens[index]):
+            depth -= 1
+            if depth == 0:
+                return index
+        index += 1
+    return None
+
+
+def loop_rows_forbidden_row_token_error(token: str) -> str | None:
+    """LoopRows 本体内で禁止する行操作なら理由文。"""
+    if not is_current_row_token(token):
+        return None
+    action = current_row_token_action(token)
+    if action in ("up", "set"):
+        return (
+            "[LoopRows] の中では [CurrentRowUp] / [CurrentRowSet] は使えません"
+            "（行送りはループが行います。[CurrentRowDown] のみ可）"
+        )
+    return None
+
+
+def loop_rows_body_row_op_error(tokens: list[str]) -> str | None:
+    """LoopRows 本体内（入れ子含む）の禁止行操作があれば理由文。"""
+    stack: list[str] = []
+    for token in tokens:
+        if is_loop_rows_token(token):
+            stack.append("rows")
+            continue
+        if is_loop_count_token(token):
+            stack.append("count")
+            continue
+        if is_loop_end_token(token):
+            if stack:
+                stack.pop()
+            continue
+        if "rows" in stack:
+            detail = loop_rows_forbidden_row_token_error(token)
+            if detail:
+                return detail
+    return None
+
+
+def cross_flow_loop_rows_body_row_op_error(
+    commands: list[str],
+    limit: int,
+) -> tuple[int, str] | None:
+    """フローまたぎ LoopRows の本体に禁止行操作があれば (フロー番号, 理由)。"""
+    from src.domain.scope import is_blank_command
+
+    stack: list[str] = []
+    for index in range(limit):
+        line = commands[index]
+        if is_blank_command(line):
+            continue
+        tokens = parse_nav_line(line)
+        kind = marker_kind(tokens)
+        if kind == "rows":
+            stack.append("rows")
+            continue
+        if kind == "count":
+            stack.append("count")
+            continue
+        if kind == "end":
+            if stack:
+                stack.pop()
+            continue
+        if "rows" not in stack:
+            continue
+        # 本体フローには LoopRows 印が無いので、禁止トークンを直接見る
+        for token in tokens:
+            forbidden = loop_rows_forbidden_row_token_error(token)
+            if forbidden:
+                return index + 1, forbidden
+    return None
+
+
+def start_inside_loop_error(
+    commands: list[str],
+    start_flow_index: int,
+    *,
+    exec_count: int | None = None,
+) -> str | None:
+    """実行開始フローがループ本体の途中なら理由文。
+
+    開始がループ開始マーカー自身なら可。本体・EndLoop 上は不可（B1）。
+    start_flow_index は 0 始まりのコマンド添字。
+    """
+    from src.domain.scope import calc_execution_flow_count, is_blank_command
+
+    limit = (
+        calc_execution_flow_count(commands)
+        if exec_count is None
+        else min(exec_count, len(commands))
+    )
+    if start_flow_index <= 0 or start_flow_index >= limit:
+        return None
+    # フローまたぎマーカーの入れ子深度（開始マーカー通過後〜EndLoop 前）
+    depth = 0
+    for index in range(limit):
+        line = commands[index]
+        if is_blank_command(line):
+            continue
+        tokens = parse_nav_line(line)
+        kind = marker_kind(tokens)
+        if index == start_flow_index:
+            if kind in ("rows", "count"):
+                return None
+            if depth > 0:
+                return (
+                    f"フロー{start_flow_index + 1} はループの途中です。"
+                    "ループの開始フローから実行してください"
+                )
+            # 同一フロー内ループの途中トークンは、開始フロー＝そのフローなので
+            # 「フローから実行」ではフロー先頭から走る。ここではまたぎのみ対象。
+            return None
+        if kind in ("rows", "count"):
+            depth += 1
+        elif kind == "end":
+            if depth > 0:
+                depth -= 1
+        else:
+            # 非マーカーフロー内の同一フロー Loop は start_flow 単位では検知しない
+            pass
+    return None
+
+
+def strip_marker_flow_controls(
+    commands: list[str],
+    controls: list,
+) -> list[str]:
+    """マーカーフローの条件分岐を無効化したときのお知らせ文一覧。"""
+    notices: list[str] = []
+    for index, command in enumerate(commands):
+        if index >= len(controls):
+            break
+        if not is_loop_marker_command(command):
+            continue
+        control = controls[index]
+        enabled = bool(getattr(control, "enabled", False))
+        if not enabled:
+            continue
+        control.enabled = False
+        notices.append(
+            f"フロー{index + 1}: ループマーカーには条件分岐を付けられないため無効にしました",
+        )
+    return notices
