@@ -112,16 +112,21 @@ class DataPanel(ttk.Frame):
         # 1 段に並べると、窓が狭いとき行の移動ボタンが右端の外へ押し出されて見えなくなる。
         header = ttk.Frame(self)
         header.grid(row=0, column=0, sticky=tk.EW, pady=(0, 4))
-        file_row = ttk.Frame(header)
+        # ファイル操作と表示の切り替えを 2 つのまとまりにし、狭いときは次の段へ折り返す。
+        from src.gui.nav_palette import FlowFrame
+
+        file_row = FlowFrame(header, gap=10)
         file_row.pack(fill=tk.X)
-        self.file_btn = ttk.Button(file_row, text="ファイル選択", command=self._browse)
+        file_group = ttk.Frame(file_row)
+        self.file_btn = ttk.Button(file_group, text="ファイル選択", command=self._browse)
         self.file_btn.pack(side=tk.LEFT)
-        self.clear_btn = ttk.Button(file_row, text="クリア", command=self._clear)
+        self.clear_btn = ttk.Button(file_group, text="クリア", command=self._clear)
         self.clear_btn.pack(side=tk.LEFT, padx=(4, 0))
-        ttk.Separator(file_row, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=8)
+        view_group = ttk.Frame(file_row)
+        ttk.Label(view_group, text="表示", foreground="#5f6b7a").pack(side=tk.LEFT, padx=(0, 4))
         for text, value in (("テーブル", DATA_VIEW_TABLE), ("シート", DATA_VIEW_SHEET)):
             ttk.Radiobutton(
-                file_row,
+                view_group,
                 text=text,
                 value=value,
                 variable=self.view_var,

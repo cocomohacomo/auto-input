@@ -357,19 +357,71 @@ class TestV27Gui(unittest.TestCase):
 
     def test_menu_follows_state(self) -> None:
         app = self.app
-        app.batch_var.set(True)
-        app._run_menu.invoke(0)
-        self.assertFalse(app.controller.state.batch_mode)  # invoke でトグルされ、状態に合わせる
+        menus = app._menus
+        self.assertEqual(
+            [app._menubar.entrycget(i, "label") for i in range(1, 6)],
+            ["ファイル", "編集", "実行", "ツール", "ヘルプ"],
+        )
         app.controller.set_run_options(batch_mode=True, dry_run=True)
         self.pump()
         self.assertTrue(app.batch_var.get())
         self.assertTrue(app.dry_run_var.get())
-        self.assertEqual(str(app._record_menu.entrycget(1, "state")), "disabled")
+        run = menus["run"].menu
+        self.assertEqual(str(run.entrycget(menus["run"].index["stop"], "state")), "disabled")
+        self.assertIn("Ctrl+Alt+F12", run.entrycget(menus["run"].index["stop"], "label"))
         app.controller.state.is_inputting = True
         app._sync_menu()
-        self.assertEqual(str(app._run_menu.entrycget(0, "state")), "disabled")
-        self.assertEqual(str(app._run_menu.entrycget(8, "state")), "normal")
+        app._sync_toolbar()
+        self.assertEqual(str(run.entrycget(menus["run"].index["batch"], "state")), "disabled")
+        self.assertEqual(str(run.entrycget(menus["run"].index["pause"], "state")), "normal")
+        self.assertEqual(str(app.pause_btn.cget("state")), "normal")
+        self.assertEqual(str(app.settings_btn.cget("state")), "disabled")
         app.controller.state.is_inputting = False
+        app._sync_toolbar()
+        self.assertEqual(str(app.pause_btn.cget("state")), "disabled")
+
+    def test_settings_and_tools_reachable_from_menu(self) -> None:
+        menus = self.app._menus
+        self.assertIn("settings", menus["tools"].index)
+        self.assertIn("images", menus["edit"].index)
+        self.assertIn("record", menus["edit"].index)
+
+    def test_toolbar_groups_in_workflow_order(self) -> None:
+        app = self.app
+        groups = app.toolbar.winfo_children()
+        titles = [group.winfo_children()[0].cget("text") for group in groups]
+        self.assertEqual(titles, ["作る", "実行", "環境"])
+        self.assertIs(app.record_btn.master, groups[0])
+        self.assertIs(app.batch_check.master, groups[1])
+        self.assertIs(app.settings_btn.master, groups[2])
+
+    def test_record_toggle_label_and_menu(self) -> None:
+        app = self.app
+        app.controller.state.is_recording = True
+        app._sync_toolbar()
+        app._sync_menu()
+        self.assertEqual(app.record_btn.cget("text"), "■ 記録終了")
+        self.assertEqual(app._menus["edit"].menu.entrycget(app._menus["edit"].index["record"], "label"), "記録を終える")
+        self.assertEqual(str(app.stop_btn.cget("state")), "normal")
+        self.assertEqual(str(app.add_flow_btn.cget("state")), "disabled")
+        app.controller.state.is_recording = False
+        app._sync_toolbar()
+        self.assertEqual(app.record_btn.cget("text"), "● 記録")
+
+    def test_toolbar_wraps_without_overflow_at_min_width(self) -> None:
+        from src.gui.app import AutoInputApp
+
+        self.root.geometry("%dx%d" % AutoInputApp.MIN_WINDOW_SIZE)
+        for _ in range(4):
+            self.pump()
+        bar = self.app.toolbar
+        for group in bar.winfo_children():
+            self.assertLessEqual(group.winfo_x() + group.winfo_width(), bar.winfo_width())
+        panel = self.app.data_panel
+        radios = [w for g in panel.file_btn.master.master.winfo_children() for w in g.winfo_children()]
+        for widget in radios:
+            right = widget.winfo_rootx() - self.root.winfo_rootx() + widget.winfo_width()
+            self.assertLessEqual(right, self.root.winfo_width())
 
     def test_recent_menu(self) -> None:
         app = self.app
