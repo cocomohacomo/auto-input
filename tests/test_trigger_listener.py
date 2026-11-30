@@ -3,7 +3,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
-from src.domain.trigger_parse import HotkeySpec, parse_hotkey
+from src.domain.trigger_parse import parse_hotkey
 from src.infra.hotkey_listener import HotkeyListener
 
 

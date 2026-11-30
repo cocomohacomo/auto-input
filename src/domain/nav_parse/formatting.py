@@ -41,14 +41,15 @@ from src.domain.nav_parse.tokens import (
     is_delay_token,
     is_image_token,
     is_now_token,
-    is_repeat_end_token,
-    is_repeat_start_token,
+    is_loop_count_token,
+    is_loop_end_token,
+    is_loop_rows_token,
     is_skip_token,
     is_stop_token,
     is_text_token,
     is_wait_image_token,
+    loop_token_count,
     now_token_format,
-    repeat_token_count,
     skip_token_flow,
     text_token_content,
 )
@@ -241,10 +242,12 @@ def _format_token(token: str) -> str:
         return "[Stop]"
     if is_skip_token(token):
         return f"[Skip:{skip_token_flow(token)}]"
-    if is_repeat_start_token(token):
-        return f"[Repeat:{repeat_token_count(token)}]"
-    if is_repeat_end_token(token):
-        return "[EndRepeat]"
+    if is_loop_rows_token(token):
+        return "[LoopRows]"
+    if is_loop_count_token(token):
+        return f"[Loop:{loop_token_count(token)}]"
+    if is_loop_end_token(token):
+        return "[EndLoop]"
     if is_chord_token(token):
         return _format_chord_token(token)
     base, repeat = _split_plain_key_token(token)

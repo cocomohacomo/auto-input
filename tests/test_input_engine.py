@@ -222,7 +222,11 @@ class TestInputEngine(unittest.TestCase):
         )
         engine._thread.join(timeout=2)
         err.assert_called_once()
-        self.assertIn("EndRepeat", err.call_args[0][0])
+        message = err.call_args[0][0]
+        self.assertTrue(
+            "EndLoop" in message or "EndRepeat" in message,
+            msg=message,
+        )
 
     @patch("src.services.input_engine.time.sleep")
     @patch("src.services.input_engine.win_keyboard.hotkey_ctrl_v")

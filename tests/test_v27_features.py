@@ -197,7 +197,7 @@ def _run_engine(tokens_by_flow, context=None, *, controls=None, until_paused=Fal
         InputStep(order=index + 1, tokens=parse_nav_line(line), flow_control=(controls or {}).get(index))
         for index, line in enumerate(tokens_by_flow)
     ]
-    import src.infra.win_actions  # noqa: F401 - 差し替える前に読み込む
+    import src.infra.win_actions  # noqa: F401  差し替える前に読み込む
 
     mocks = {
         "window": patch("src.services.input_engine.win_window"),

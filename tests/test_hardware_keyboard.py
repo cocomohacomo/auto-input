@@ -119,7 +119,7 @@ class TestSendChordHotkey(unittest.TestCase):
         self.assertTrue(win_ups[0].get("extended"))
 
 
-class TestSendChordHold(unittest.TestCase):
+class TestSendChordHoldExtendedFlags(unittest.TestCase):
     """修飾キー長押し＋複数アクション。"""
 
     @patch("src.infra.hardware_keyboard.time.sleep")

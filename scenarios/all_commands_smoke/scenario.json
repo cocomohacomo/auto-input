@@ -1,0 +1,465 @@
+{
+  "version": 3,
+  "data_folder": "scenarios/all_commands_smoke",
+  "data_file": "scenarios/all_commands_smoke/data.csv",
+  "trigger_command": "Ctrl+Shift+I",
+  "command_interval_ms": 60,
+  "flow_interval_ms": 40,
+  "max_skip_count": 20,
+  "clear_clipboard_per_flow": false,
+  "always_on_top": false,
+  "image_match_full_desktop": false,
+  "data_view_mode": "table",
+  "flow_column_widths": {},
+  "image_default_confidence": 0.9,
+  "image_templates": [],
+  "flows": [
+    {
+      "label": "1 起動",
+      "command": "[Run:\"notepad.exe\"]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "2 待機",
+      "command": "[800]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "3 前面",
+      "command": "[WaitWindow:\"メモ帳\",5000]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "4 IME",
+      "command": "[IME:off]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "5 見出し",
+      "command": "[\"# all-commands smoke\"],[Enter]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "6 Now",
+      "command": "[Now],[Enter]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "7 Now書式",
+      "command": "[Now:yyyyMMdd],[Enter]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "8 待機",
+      "command": "[200]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "9 基本キー",
+      "command": "[Tab],[Space],[\"key-ok\"],[Enter]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "10 矢印",
+      "command": "[Right],[Left],[\"arrow-ok\"],[Enter]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "11 回数Loop",
+      "command": "[Loop:2],[\"L\"],[EndLoop],[Enter]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "12 LoopRows開始",
+      "command": "[LoopRows]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "13 行入力",
+      "command": "[Table:1],[Tab],[Table:2],[Tab],[Table:3],[Enter]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "14 LoopRows終了",
+      "command": "[EndLoop]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "15 行セット",
+      "command": "[CurrentRowSet:1]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "16 再送",
+      "command": "[\"reset-row1:\"],[Table:1],[Enter]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "17 コピー元",
+      "command": "[\"CLIP\"],[Enter]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "18 コピー",
+      "command": "[Up],[Home],[Shift+End],[Ctrl+C]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "19 Save",
+      "command": "[Save:smoke1]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "20 Load",
+      "command": "[\"loaded:\"],[Load:smoke1],[Enter]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "21 Move",
+      "command": "[Move:50,50]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "22 Click",
+      "command": "[Click:50,50]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "23 Scroll",
+      "command": "[Scroll:-2]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "24 Skip前",
+      "command": "[\"will-skip-next\"],[Enter]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "25 Skip",
+      "command": "[Skip:27]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "26 スキップされる",
+      "command": "[\"SHOULD-NOT-APPEAR\"],[Enter]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "27 Skip後",
+      "command": "[\"skip-ok\"],[Enter]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "28 全選択削除",
+      "command": "[Ctrl+A],[Delete]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "29 完了表示",
+      "command": "[\"all-commands smoke done\"],[Enter]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "30 閉じる",
+      "command": "[Alt+F4]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "31 保存しない",
+      "command": "[N]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    }
+  ],
+  "recent_nav_tokens": [],
+  "scenario_name": "all_commands_smoke",
+  "log_level": "info",
+  "on_empty_data": "skip",
+  "stop_on_user_input": false,
+  "notify_on_finish": false,
+  "hardware_key_step_delay_ms": 50,
+  "stop_hotkey": "Ctrl+Alt+F12",
+  "pause_hotkey": "Ctrl+Alt+F11",
+  "ime_off_on_start": false,
+  "restore_clipboard": false,
+  "error_screenshot": true,
+  "recent_scenarios": []
+}

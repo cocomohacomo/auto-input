@@ -53,23 +53,29 @@ class TestNavValidation(unittest.TestCase):
         huge = validate_nav_line("[Tab*1000]")
         self.assertFalse(huge.ok)
 
-    def test_repeat_nest_must_balance(self) -> None:
-        matched = validate_nav_line("[Repeat:2],[Tab],[EndRepeat]")
+    def test_loop_nest_must_balance(self) -> None:
+        matched = validate_nav_line("[Loop:2],[Tab],[EndLoop]")
         self.assertTrue(matched.ok)
+        legacy = validate_nav_line("[Repeat:2],[Tab],[EndRepeat]")
+        self.assertTrue(legacy.ok)
+        self.assertEqual(legacy.normalized, "[Loop:2],[Tab],[EndLoop]")
         nested = validate_nav_line(
-            "[Repeat:2],[Repeat:1],[Tab],[EndRepeat],[EndRepeat]",
+            "[Loop:2],[Loop:1],[Tab],[EndLoop],[EndLoop]",
         )
         self.assertTrue(nested.ok)
-        missing_end = validate_nav_line("[Repeat:2],[Tab]")
+        missing_end = validate_nav_line("[Loop:2],[Tab]")
         self.assertFalse(missing_end.ok)
-        self.assertIn("EndRepeat", missing_end.error_message or "")
-        stray = validate_nav_line("[EndRepeat]")
+        self.assertIn("EndLoop", missing_end.error_message or "")
+        # フローまたぎ用の単独マーカーは行内では閉じなくてよい
+        self.assertTrue(validate_nav_line("[LoopRows]").ok)
+        self.assertTrue(validate_nav_line("[EndLoop]").ok)
+        stray = validate_nav_line("[Tab],[EndLoop]")
         self.assertFalse(stray.ok)
-        self.assertIn("Repeat", stray.error_message or "")
-        zero = validate_nav_line("[Repeat:0],[Tab],[EndRepeat]")
+        self.assertIn("EndLoop", stray.error_message or "")
+        zero = validate_nav_line("[Loop:0],[Tab],[EndLoop]")
         self.assertTrue(zero.ok)
-        self.assertEqual(zero.normalized, "[Repeat:0],[Tab],[EndRepeat]")
-        over = validate_nav_line("[Repeat:1000],[Tab],[EndRepeat]")
+        self.assertEqual(zero.normalized, "[Loop:0],[Tab],[EndLoop]")
+        over = validate_nav_line("[Loop:1000],[Tab],[EndLoop]")
         self.assertFalse(over.ok)
 
 

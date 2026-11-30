@@ -286,16 +286,22 @@ def _control_suggestions() -> list[NavCommandSuggestion]:
             keywords="skip スキップ ジャンプ",
         ),
         NavCommandSuggestion(
-            token="[Repeat:3]",
-            tip="繰り返し開始（[EndRepeat] で閉じる）",
+            token="[Loop:3]",
+            tip="回数ループ開始（[EndLoop] で閉じる。旧 [Repeat] と同じ）",
             category="制御",
-            keywords="repeat 繰り返し ループ",
+            keywords="loop repeat 繰り返し ループ for",
         ),
         NavCommandSuggestion(
-            token="[EndRepeat]",
-            tip="繰り返しブロックの終了",
+            token="[LoopRows]",
+            tip="データ行ループ開始（最終行のあと [EndLoop] の次へ進む）",
             category="制御",
-            keywords="endrepeat 繰り返し",
+            keywords="looprows 行ループ foreach 繰り返し データ",
+        ),
+        NavCommandSuggestion(
+            token="[EndLoop]",
+            tip="ループブロックの終了（旧 [EndRepeat] も可）",
+            category="制御",
+            keywords="endloop endrepeat 繰り返し ループ",
         ),
     ]
 

@@ -402,16 +402,25 @@ def validate_scenario_text(text: str) -> tuple[SettingFile | None, str | None]:
     flows = data.get("flows", [])
     if not isinstance(flows, list):
         return None, "flows の形式が不正です。"
+    commands_for_structure: list[str] = []
     for index, flow in enumerate(flows, start=1):
         if not isinstance(flow, dict):
             return None, f"フロー {index} の形式が不正です。"
         command = str(flow.get("command", ""))
+        commands_for_structure.append(upgrade_legacy_notation(command))
         if not command.strip():
             continue
-        result = validate_nav_line(upgrade_legacy_notation(command))
+        result = validate_nav_line(commands_for_structure[-1])
         if not result.ok:
             detail = result.error_message or "形式が不正です。"
             return None, f"フロー {index}: {detail}"
+    from src.domain.scope import find_invalid_command
+
+    structure = find_invalid_command(commands_for_structure)
+    if structure is not None:
+        order, result = structure
+        detail = result.error_message or "形式が不正です。"
+        return None, f"フロー {order}: {detail}"
     templates = data.get("image_templates", [])
     if not isinstance(templates, list):
         return None, "image_templates の形式が不正です。"

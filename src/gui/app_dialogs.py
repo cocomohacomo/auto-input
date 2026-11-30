@@ -69,7 +69,7 @@ class AppDialogsMixin:
             if not Path(path).exists():
                 self.controller.forget_scenario(path)
             return None
-        error = self.controller.import_scenario_text(text)
+        error = self.controller.import_scenario_text(text, source_path=path)
         if error:
             messagebox.showerror(
                 "シナリオのインポート",

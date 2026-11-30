@@ -35,6 +35,24 @@ GA_ROOT = 2
 
 LRESULT = ctypes.c_ssize_t
 HOOKPROC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+PM_NOREMOVE = 0
+
+# ctypes.WinDLL は呼ぶたびに別の関数オブジェクトになるので、このモジュールでも型を宣言する。
+# 宣言しないと 64bit 版で lParam（ポインタ）が 32bit 整数に入らず CallNextHookEx が例外になる。
+user32.SetWindowsHookExW.argtypes = [ctypes.c_int, HOOKPROC, wintypes.HINSTANCE, wintypes.DWORD]
+user32.SetWindowsHookExW.restype = ctypes.c_void_p
+user32.CallNextHookEx.argtypes = [ctypes.c_void_p, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM]
+user32.CallNextHookEx.restype = LRESULT
+user32.UnhookWindowsHookEx.argtypes = [ctypes.c_void_p]
+user32.UnhookWindowsHookEx.restype = wintypes.BOOL
+user32.GetForegroundWindow.restype = wintypes.HWND
+user32.WindowFromPoint.argtypes = [wintypes.POINT]
+user32.WindowFromPoint.restype = wintypes.HWND
+user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+user32.GetAncestor.restype = wintypes.HWND
+user32.InternalGetWindowText.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+user32.PostThreadMessageW.argtypes = [wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+user32.PeekMessageW.argtypes = [ctypes.c_void_p, wintypes.HWND, wintypes.UINT, wintypes.UINT, wintypes.UINT]
 
 
 class KBDLLHOOKSTRUCT(ctypes.Structure):
@@ -138,7 +156,8 @@ class InputRecorder:
             delta = ctypes.c_short((info.mouseData >> 16) & 0xFFFF).value // 120
             self._add(RecordedEvent(time=time.monotonic(), kind="wheel", delta=delta))
             return
-        hwnd = int(user32.GetAncestor(user32.WindowFromPoint(info.pt), GA_ROOT) or 0)
+        point = wintypes.POINT(x, y)
+        hwnd = int(user32.GetAncestor(user32.WindowFromPoint(point), GA_ROOT) or 0)
         if not hwnd or win_window.is_own_process_window(hwnd):
             return
         left, top, _right, _bottom = win_window.get_window_rect(hwnd)
@@ -155,6 +174,9 @@ class InputRecorder:
 
     def _run(self) -> None:
         self._thread_id = int(kernel32.GetCurrentThreadId())
+        # stop() の WM_QUIT を必ず受け取れるよう、準備完了を知らせる前にメッセージキューを作る。
+        msg = wintypes.MSG()
+        user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, PM_NOREMOVE)
         key_proc = HOOKPROC(self._on_key)
         mouse_proc = HOOKPROC(self._on_mouse)
         self._procs = [key_proc, mouse_proc]
@@ -166,7 +188,6 @@ class InputRecorder:
             if not self._ok:
                 debug_log("recorder.hook_failed", error=ctypes.get_last_error())
                 return
-            msg = wintypes.MSG()
             while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
                 user32.TranslateMessage(ctypes.byref(msg))
                 user32.DispatchMessageW(ctypes.byref(msg))

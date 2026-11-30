@@ -72,6 +72,11 @@ CURRENT_ROW_DOWN_PREFIX = "currentrowdown:"
 CURRENT_ROW_SET_PREFIX = "currentrowset:"
 SKIP_PREFIX = "skip:"
 STOP_TOKEN = "stop"
+# 正規の内部トークン（表示は [Loop:N] / [EndLoop] / [LoopRows]）。
+LOOP_COUNT_PREFIX = "loop:"
+LOOP_END_TOKEN = "endloop"
+LOOP_ROWS_TOKEN = "looprows"
+# 旧内部トークン（読込互換。新規の解析結果には出さない）。
 REPEAT_START_PREFIX = "repeat:"
 REPEAT_END_TOKEN = "endrepeat"
 MAX_COMMAND_REPEAT = 999

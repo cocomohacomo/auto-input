@@ -160,7 +160,13 @@ class RunControlMixin:
         """一時停止キー（A1）: 実行中なら一時停止 ⇔ 再開（ステップ実行では次のフローへ）。"""
         if not self.state.is_inputting:
             return
-        paused = self._engine.toggle_pause()
+        release: list[int] = []
+        try:
+            spec = parse_hotkey_strict(self.state.pause_hotkey)
+            release = win_keyboard.physical_vks_for_trigger(spec.modifiers, spec.vk)
+        except HotkeyFormatError:
+            pass
+        paused = self._engine.toggle_pause(release_vks=release)
         self.state.is_paused = paused
         self.state.status_message = "一時停止中" if paused else "実行中..."
         self.notify_change()
@@ -276,6 +282,9 @@ class RunControlMixin:
         """連続実行: 次の行を同じ入力先で始める（B3）。"""
         if not self.state.batch_mode or self.state.is_inputting:
             return
+        # 完了の知らせは実行スレッドの後始末（修飾キーの解放・クリップボードの復元）より先に届く。
+        # 終わりきるのを待ってから次の行を始める（待たないと「実行中」で止まる）。
+        self._engine.join(timeout=5.0)
         error = self.start_input()
         if error:
             self.state.batch_mode = False
@@ -475,6 +484,15 @@ class RunControlMixin:
         if invalid is not None:
             order, result = invalid
             return invalid_command_message(order, result)
+        from src.domain.loop_control import start_inside_loop_error
+
+        loop_start = start_inside_loop_error(
+            self.state.commands,
+            self.state.start_flow_index,
+            exec_count=self.state.execution_flow_count,
+        )
+        if loop_start:
+            return loop_start
         needs_column = flow_requires_column_data(commands)
         needs_cell = flow_requires_cell_data(commands)
         excel = self.state.excel

@@ -38,6 +38,13 @@ from src.domain.nav_parse.actions import (
     ACTION_WINDOW,
 )
 from src.domain.scope import resolve_data_value
+from src.domain.loop_control import (
+    LoopFrame,
+    find_token_loop_end,
+    keep_loops_containing,
+    loop_rows_forbidden_row_token_error,
+    marker_kind,
+)
 from src.domain.nav_parse import (
     current_row_token_action,
     current_row_token_amount,
@@ -47,14 +54,16 @@ from src.domain.nav_parse import (
     is_data_token,
     is_delay_token,
     is_image_token,
-    is_repeat_end_token,
-    is_repeat_start_token,
+    is_loop_count_token,
+    is_loop_end_token,
+    is_loop_rows_token,
+    is_loop_start_token,
     is_skip_token,
     is_stop_token,
     is_wait_image_token,
     key_token_base,
     key_token_repeat,
-    repeat_token_count,
+    loop_token_count,
     skip_token_flow,
 )
 from src.infra import win_clipboard, win_keyboard, win_window
@@ -145,7 +154,7 @@ class _TokenGap:
     - [N] は次の操作までの間隔を N ms に置き換える（続けて書いた [N] は足し合わせる）
     - 先頭の操作の前には置かない（[N] で始まる行は N ms 待ってから始める）
     - 最後が [N] で終わる行は、その N ms を待ってからフローを終える
-    - [Repeat] / [EndRepeat] は操作ではないので、間隔に影響しない
+    - [Loop] / [EndLoop] / [LoopRows] は操作ではないので、間隔に影響しない
     """
 
     default_ms: int
@@ -177,6 +186,15 @@ class _TokenGap:
 
 
 DEFAULT_WAIT_WINDOW_MS = 10_000
+
+
+def _clear_start_search_session() -> None:
+    try:
+        from src.infra.win_key import clear_win_search_session
+
+        clear_win_search_session()
+    except Exception as exc:  # noqa: BLE001 - 後始末の失敗で実行を止めない
+        debug_log("engine.clear_start_search_failed", error=repr(exc))
 DRY_RUN_SUMMARY_LINES = 12
 
 
@@ -223,6 +241,7 @@ class InputEngine:
         self._user_key_baseline = 0
         # 一時停止（A1）・ステップ実行（C2）。セットされている間は次の操作の前で待つ。
         self._pause = threading.Event()
+        self._resume_release_vks: list[int] = []
         self._dry_run = False
         self._dry_log: list[str] = []
         # [Save:名前] で保存した値（1 回の実行の間だけ）。
@@ -305,9 +324,13 @@ class InputEngine:
     def is_paused(self) -> bool:
         return self._pause.is_set() and self.is_running
 
-    def toggle_pause(self) -> bool:
-        """一時停止 ⇔ 再開。一時停止になったら True。"""
+    def toggle_pause(self, *, release_vks: list[int] | None = None) -> bool:
+        """一時停止 ⇔ 再開。一時停止になったら True。
+
+        release_vks: 再開に使ったキー（一時停止キー）。再開前にこれらが離されるのを待つ。
+        """
         if self._pause.is_set():
+            self._resume_release_vks = list(release_vks or [])
             self._pause.clear()
             return False
         if not self.is_running:
@@ -316,12 +339,33 @@ class InputEngine:
         return True
 
     def _wait_if_paused(self) -> None:
-        """一時停止中は、再開か停止まで待つ（その間も FAILSAFE と停止要求は見る）。"""
+        """一時停止中は、再開か停止まで待つ（その間も FAILSAFE と停止要求は見る）。
+
+        実行スレッドでだけ待つ（画像検索の別スレッドで待つと検索がタイムアウトする）。
+        再開するときは、再開キーが離されるのを待ち、人の操作の検知の基準を今に合わせ、
+        入力先を前面へ戻す（メニューから再開すると Auto-Input が前面になっているため）。
+        """
+        if not self._pause.is_set() or threading.current_thread() is not self._thread:
+            return
         while self._pause.is_set():
             if self._stop.is_set():
                 raise ImageMatchInterrupted()
             win_keyboard.check_failsafe()
             time.sleep(0.05)
+        if self._stop.is_set():
+            raise ImageMatchInterrupted()
+        if self._dry_run:
+            return
+        win_keyboard.wait_for_physical_release(self._resume_release_vks or None)
+        from src.infra.physical_keys import user_key_down_count
+
+        self._user_key_baseline = user_key_down_count()
+        hwnd = self._current_hwnd
+        if hwnd and not win_window.is_foreground(hwnd):
+            try:
+                win_window.activate(hwnd)
+            except WindowError as exc:
+                _log_fault("engine.resume_activate", exc, level="warning")
 
     def join(self, timeout: float | None = None) -> None:
         """ワーカーの終了を待つ。呼び出し元がワーカーなら待たない。"""
@@ -838,6 +882,33 @@ class InputEngine:
         if context.clear_clipboard_per_flow:
             win_clipboard.clear()
 
+    def _notify_current_row(self, row_index: int) -> None:
+        """カレント行変更を UI へ伝える。
+
+        送らずに試すときは伝えない（試行のためにエンジンの中だけで行を進め、
+        画面のカレント行は動かさない）。
+        """
+        if self._on_current_row is None or self._dry_run:
+            return
+        try:
+            self._on_current_row(row_index)
+        except Exception as exc:
+            debug_log(
+                "engine.current_row_callback_failed",
+                error=repr(exc),
+            )
+
+    def _try_advance_row(self, context: ExecutionContext) -> bool:
+        """LoopRows 用に次の行へ進む。最終行の次は False。"""
+        if context.excel is None or not context.excel.rows:
+            return False
+        next_index = context.current_row_index + 1
+        if next_index >= len(context.excel.rows):
+            return False
+        context.current_row_index = next_index
+        self._notify_current_row(next_index)
+        return True
+
     def _apply_current_row_token(
         self,
         token: str,
@@ -871,29 +942,81 @@ class InputEngine:
         if next_index == current:
             return True
         context.current_row_index = next_index
-        if self._on_current_row is None:
-            return True
-        try:
-            self._on_current_row(next_index)
-        except Exception as exc:
-            debug_log(
-                "engine.current_row_callback_failed",
-                error=repr(exc),
-            )
+        self._notify_current_row(next_index)
         return True
 
+    def _find_loop_end(self, tokens: list[str], start: int) -> int | None:
+        """対応する [EndLoop] の位置を返す。"""
+        return find_token_loop_end(tokens, start)
+
     def _find_repeat_end(self, tokens: list[str], start: int) -> int | None:
-        depth = 1
-        index = start + 1
-        while index < len(tokens):
-            if is_repeat_start_token(tokens[index]):
-                depth += 1
-            elif is_repeat_end_token(tokens[index]):
-                depth -= 1
-                if depth == 0:
-                    return index
-            index += 1
+        """互換エイリアス。"""
+        return self._find_loop_end(tokens, start)
+
+    @staticmethod
+    def _innermost_rows_frame(frames: list[LoopFrame]) -> int | None:
+        """行ループ枠のインデックス。無ければ None。"""
+        for index in range(len(frames) - 1, -1, -1):
+            if frames[index].is_rows:
+                return index
         return None
+
+    def _handle_token_block_control(
+        self,
+        action: FlowAction,
+        skip_index: int | None,
+        message: str | None,
+        *,
+        frames: list[LoopFrame],
+        context: ExecutionContext,
+        steps: list[InputStep],
+        pc: int,
+    ) -> tuple[FlowAction, int | None, str | None, int | None]:
+        """トークンブロック内の next_row / 行端を LoopRows に合わせて処理する。
+
+        戻り値の第 4 要素は、continue に変換したときの次の index。
+        変換しなければ None で、呼び出し側は action をそのまま返す。
+        """
+        if action == "next_row":
+            rows_at = self._innermost_rows_frame(frames)
+            if rows_at is None:
+                return action, skip_index, message, None
+            del frames[rows_at + 1 :]
+            frame = frames[rows_at]
+            notice = message
+            while True:
+                if not self._try_advance_row(context):
+                    end_idx = frame.end
+                    frames.pop()
+                    return "continue", None, notice, end_idx + 1
+                nxt, nxt_skip, nxt_msg = self._check_data_column_control(
+                    steps[pc],
+                    context,
+                    steps,
+                    pc,
+                )
+                if nxt == "continue":
+                    return "continue", None, notice, frame.body_start
+                if nxt == "next_row":
+                    if nxt_msg:
+                        self._notice(nxt_msg)
+                    continue
+                if nxt == "row_edge":
+                    end_idx = frame.end
+                    frames.pop()
+                    return "continue", None, None, end_idx + 1
+                frames.pop()
+                return nxt, nxt_skip, nxt_msg, None
+        if action == "row_edge":
+            rows_at = self._innermost_rows_frame(frames)
+            if rows_at is None:
+                # このフローの中に行ループが無い。フローをまたぐ行ループを抜けるか、
+                # ループの外なら終了かは呼び出し元（_run）が決める。
+                return action, skip_index, message, None
+            end_idx = frames[rows_at].end
+            del frames[rows_at:]
+            return "continue", None, None, end_idx + 1
+        return action, skip_index, message, None
 
     def _execute_token_block(
         self,
@@ -911,22 +1034,54 @@ class InputEngine:
         """tokens[start:end] を順次実行する。
 
         待機は「操作と操作の間」に 1 か所で決める（_TokenGap）。
-        [Repeat] / [EndRepeat] は操作ではなく範囲の印なので、繰り返しの境目や
-        直後にも通常どおりの間隔が入る。
+        [Loop] / [EndLoop] / [LoopRows] は操作ではなく範囲の印なので、
+        繰り返しの境目や直後にも通常どおりの間隔が入る。
         """
         gap = _TokenGap(default_ms=max(0, default_interval_ms))
-        # 繰り返し中の段: [本体の先頭, EndRepeat の位置, 残り回数]
-        repeats: list[list[int]] = []
+        frames: list[LoopFrame] = []
         index = start
         while True:
-            if repeats and index == repeats[-1][1]:
-                frame = repeats[-1]
-                frame[2] -= 1
-                if frame[2] > 0:
-                    index = frame[0]
+            if frames and index == frames[-1].end:
+                frame = frames[-1]
+                if frame.is_rows:
+                    if self._try_advance_row(context):
+                        index = frame.body_start
+                        action, skip_index, message = (
+                            self._check_data_column_control(
+                                steps[pc],
+                                context,
+                                steps,
+                                pc,
+                            )
+                        )
+                        if action != "continue":
+                            action, skip_index, message, resume = (
+                                self._handle_token_block_control(
+                                    action,
+                                    skip_index,
+                                    message,
+                                    frames=frames,
+                                    context=context,
+                                    steps=steps,
+                                    pc=pc,
+                                )
+                            )
+                            if resume is not None:
+                                if message:
+                                    self._notice(message)
+                                index = resume
+                                continue
+                            return action, skip_index, message
+                    else:
+                        frames.pop()
+                        index = frame.end + 1
+                    continue
+                frame.remaining -= 1
+                if frame.remaining > 0:
+                    index = frame.body_start
                 else:
-                    repeats.pop()
-                    index = frame[1] + 1
+                    frames.pop()
+                    index = frame.end + 1
                 continue
             if index >= end:
                 break
@@ -935,21 +1090,64 @@ class InputEngine:
                 gap.add_delay(delay_token_ms(token))
                 index += 1
                 continue
-            if is_repeat_start_token(token):
-                count = repeat_token_count(token)
-                end_repeat = self._find_repeat_end(tokens, index)
-                if end_repeat is None or end_repeat >= end:
-                    raise ValueError("[Repeat] に対応する [EndRepeat] がありません")
+            if is_loop_rows_token(token):
+                end_loop = self._find_loop_end(tokens, index)
+                if end_loop is None or end_loop >= end:
+                    raise ValueError(
+                        "[LoopRows] に対応する [EndLoop] がありません",
+                    )
+                frames.append(
+                    LoopFrame("rows", index + 1, end_loop),
+                )
+                index += 1
+                action, skip_index, message = self._check_data_column_control(
+                    steps[pc],
+                    context,
+                    steps,
+                    pc,
+                )
+                if action != "continue":
+                    action, skip_index, message, resume = (
+                        self._handle_token_block_control(
+                            action,
+                            skip_index,
+                            message,
+                            frames=frames,
+                            context=context,
+                            steps=steps,
+                            pc=pc,
+                        )
+                    )
+                    if resume is not None:
+                        if message:
+                            self._notice(message)
+                        index = resume
+                        continue
+                    return action, skip_index, message
+                continue
+            if is_loop_count_token(token):
+                count = loop_token_count(token)
+                end_loop = self._find_loop_end(tokens, index)
+                if end_loop is None or end_loop >= end:
+                    raise ValueError(
+                        "[Loop] に対応する [EndLoop] がありません",
+                    )
                 if count == 0:
-                    index = end_repeat + 1
+                    index = end_loop + 1
                 else:
-                    repeats.append([index + 1, end_repeat, count])
+                    frames.append(
+                        LoopFrame("count", index + 1, end_loop, count),
+                    )
                     index += 1
                 continue
-            if is_repeat_end_token(token):
+            if is_loop_end_token(token):
                 raise ValueError(
-                    "[EndRepeat] に対応する [Repeat] がありません",
+                    "[EndLoop] に対応する [Loop] / [LoopRows] がありません",
                 )
+            if is_current_row_token(token) and self._innermost_rows_frame(frames) is not None:
+                forbidden = loop_rows_forbidden_row_token_error(token)
+                if forbidden:
+                    raise ValueError(forbidden)
             gap.before_action(self._sleep_ms)
             self._abort_check()
             if self._current_hwnd:
@@ -964,6 +1162,22 @@ class InputEngine:
                 control=control,
             )
             if action != "continue":
+                action, skip_index, message, resume = (
+                    self._handle_token_block_control(
+                        action,
+                        skip_index,
+                        message,
+                        frames=frames,
+                        context=context,
+                        steps=steps,
+                        pc=pc,
+                    )
+                )
+                if resume is not None:
+                    if message:
+                        self._notice(message)
+                    index = resume
+                    continue
                 return action, skip_index, message
             gap.after_action()
             index += 1
@@ -997,7 +1211,7 @@ class InputEngine:
             if self._apply_current_row_token(token, context):
                 return "continue", None, None
             return (
-                "end",
+                "row_edge",
                 None,
                 current_row_end_message(
                     steps[pc].order,
@@ -1096,6 +1310,30 @@ class InputEngine:
             control=step.flow_control,
         )
 
+    @staticmethod
+    def _scenario_marker_kind(tokens: list[str]) -> str | None:
+        """単独フローのループマーカー種別。rows / count / end / None。"""
+        return marker_kind(tokens)
+
+    def _find_scenario_loop_end(
+        self,
+        steps: list[InputStep],
+        start_pc: int,
+    ) -> int | None:
+        """フローまたぎループの対応 EndLoop フロー位置。"""
+        depth = 1
+        for pc in range(start_pc + 1, len(steps)):
+            for token in steps[pc].tokens:
+                if is_loop_start_token(token):
+                    depth += 1
+                elif is_loop_end_token(token):
+                    depth -= 1
+                    if depth == 0:
+                        if self._scenario_marker_kind(steps[pc].tokens) == "end":
+                            return pc
+                        return None
+        return None
+
     def _run(
         self,
         steps: list[InputStep],
@@ -1111,6 +1349,7 @@ class InputEngine:
         self._dry_log = []
         self._variables = {}
         self._pause.clear()
+        _clear_start_search_session()
         try:
             from src.infra.win_window_snap import set_snap_target_hwnd
 
@@ -1138,15 +1377,19 @@ class InputEngine:
             pc = max(0, min(int(exec_context.start_flow_index), len(steps)))
             skip_count = 0
             first_flow = True
+            scenario_loops: list[LoopFrame] = []
+            jumped = False
             while pc < len(steps):
                 if self._stop.is_set():
                     self._notify_stopped(INPUT_ABORTED)
                     return
-                if not first_flow:
-                    # フローとフローの間（ジャンプ後も含む）。トークン間の待機とは別設定。
-                    self._sleep_ms(flow_interval_ms)
-                first_flow = False
                 step = steps[pc]
+                if self._scenario_marker_kind(step.tokens) is None:
+                    if not first_flow:
+                        # 作業するフローとフローの間（ジャンプ後も含む）。トークン間の待機とは別設定。
+                        # ループの印だけのフロー（[LoopRows] / [Loop:N] / [EndLoop]）には入れない。
+                        self._sleep_ms(flow_interval_ms)
+                    first_flow = False
                 if self._on_progress is not None:
                     try:
                         self._on_progress(step.order)
@@ -1157,12 +1400,72 @@ class InputEngine:
                             level="warning",
                         )
                 self._wait_if_paused()
-                token_action, skip_index, message = self._check_data_column_control(
-                    step,
-                    exec_context,
-                    steps,
-                    pc,
-                )
+                marker = self._scenario_marker_kind(step.tokens)
+                if marker in ("rows", "count"):
+                    end_pc = self._find_scenario_loop_end(steps, pc)
+                    if end_pc is None:
+                        raise ValueError(
+                            "[Loop] / [LoopRows] に対応する [EndLoop] がありません",
+                        )
+                    if marker == "count":
+                        count = loop_token_count(step.tokens[0])
+                        if count == 0:
+                            pc = end_pc + 1
+                            continue
+                        scenario_loops.append(
+                            LoopFrame("count", pc + 1, end_pc, count),
+                        )
+                    else:
+                        scenario_loops.append(
+                            LoopFrame("rows", pc + 1, end_pc),
+                        )
+                    pc = pc + 1
+                    continue
+                if marker == "end":
+                    if not scenario_loops:
+                        if jumped:
+                            # ジャンプでループの外から本体に入った（ループは捨てる決まり）。
+                            # 開始の無い [EndLoop] は通り過ぎる。送った後で止めない。
+                            self._notice(
+                                f"フロー{step.order}: 対応するループが動いていないため [EndLoop] を通過しました"
+                                "（ジャンプでループに途中から入った）",
+                            )
+                            pc += 1
+                            continue
+                        raise ValueError(
+                            "[EndLoop] に対応する [Loop] / [LoopRows] がありません",
+                        )
+                    frame = scenario_loops[-1]
+                    if not frame.is_rows:
+                        frame.remaining -= 1
+                        if frame.remaining > 0:
+                            pc = frame.body_start
+                        else:
+                            scenario_loops.pop()
+                            pc = frame.end + 1
+                        continue
+                    if self._try_advance_row(exec_context):
+                        pc = frame.body_start
+                    else:
+                        scenario_loops.pop()
+                        pc = frame.end + 1
+                    continue
+                # D1: フロー先頭でデータ列条件を評価。LoopRows 周回時は
+                # トークンブロック側でも再評価する。
+                # 同じフローの中に [LoopRows] があるときは、行ごとの条件なので
+                # 各周の始め（トークン側）だけで評価する。ここでも評価すると、
+                # 1 行目が「この行を飛ばす」に当たったとき残りの行を処理せずに終わる。
+                if any(is_loop_rows_token(token) for token in step.tokens):
+                    token_action, skip_index, message = "continue", None, None
+                else:
+                    token_action, skip_index, message = (
+                        self._check_data_column_control(
+                            step,
+                            exec_context,
+                            steps,
+                            pc,
+                        )
+                    )
                 if token_action == "continue":
                     token_action, skip_index, message = self._execute_flow_tokens(
                         step,
@@ -1176,16 +1479,39 @@ class InputEngine:
                 if self._stop.is_set():
                     self._notify_stopped(INPUT_ABORTED)
                     return
+                if token_action == "row_edge":
+                    rows_at = self._innermost_rows_frame(scenario_loops)
+                    if rows_at is not None:
+                        end_pc = scenario_loops[rows_at].end
+                        del scenario_loops[rows_at:]
+                        pc = end_pc + 1
+                        continue
+                    self._notify_ended(message or "")
+                    return
                 if token_action == "end":
                     self._notify_ended(message or "")
                     return
                 if token_action == "next_row":
                     if message:
                         self._notice(message)
-                    self._notify_complete(None)
-                    return
+                    rows_at = self._innermost_rows_frame(scenario_loops)
+                    if rows_at is None:
+                        self._notify_complete(None)
+                        return
+                    del scenario_loops[rows_at + 1 :]
+                    frame = scenario_loops[rows_at]
+                    if self._try_advance_row(exec_context):
+                        pc = frame.body_start
+                    else:
+                        scenario_loops.pop()
+                        pc = frame.end + 1
+                    continue
                 if token_action == "skip" and skip_index is not None:
-                    skip_count += 1
+                    jumped = True
+                    # 上限で防ぎたいのは無限ループ。前方へのジャンプだけでは繰り返しにならないので、
+                    # 後方（同じフローを含む前のフロー）へのジャンプだけを数える。
+                    if skip_index <= pc:
+                        skip_count += 1
                     if (
                         max_skip_count is not None
                         and skip_count > max_skip_count
@@ -1194,7 +1520,20 @@ class InputEngine:
                         return
                     if message:
                         self._notice(message)
+                    # C-52: ループの外へのジャンプは、そのループを捨てる（残り回数は引き継がない）。
+                    # 同じループの本体の中（[EndLoop] を含む）へのジャンプは、ループを保つ
+                    # （行ループの中の「この行はフロー3 を飛ばす」で、残りの行が処理されなくなるのを防ぐ）。
+                    kept = keep_loops_containing(scenario_loops, skip_index)
+                    abandoned_ends = {frame.end for frame in scenario_loops[len(kept) :]}
+                    del scenario_loops[len(kept) :]
                     pc = skip_index
+                    while (
+                        pc < len(steps)
+                        and pc in abandoned_ends
+                        and self._scenario_marker_kind(steps[pc].tokens)
+                        == "end"
+                    ):
+                        pc += 1
                     continue
                 pc += 1
                 if exec_context.step_mode and pc < len(steps):
@@ -1225,6 +1564,8 @@ class InputEngine:
         finally:
             self._pause.clear()
             self._dry_run = False
+            # [Win] → 検索 → Enter の起動待ちの印を、次の実行へ持ち越さない。
+            _clear_start_search_session()
             if saved_clipboard is not None:
                 try:
                     win_clipboard.set_text(saved_clipboard)

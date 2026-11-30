@@ -31,6 +31,16 @@ DRAG_STEPS = 12
 
 EnumWindowsProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
+# ctypes.WinDLL は呼ぶたびに別の関数オブジェクトになるので、このモジュールでも型を宣言する。
+imm32.ImmGetDefaultIMEWnd.argtypes = [wintypes.HWND]
+imm32.ImmGetDefaultIMEWnd.restype = wintypes.HWND
+user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+user32.SendMessageW.restype = wintypes.LPARAM
+user32.EnumWindows.argtypes = [EnumWindowsProc, wintypes.LPARAM]
+user32.EnumWindows.restype = wintypes.BOOL
+user32.IsWindowVisible.argtypes = [wintypes.HWND]
+user32.IsWindowVisible.restype = wintypes.BOOL
+
 
 class ActionError(Exception):
     """操作コマンドを実行できない（利用者向けの説明つき）。"""
@@ -97,7 +107,7 @@ def scroll(notches: int) -> None:
 
 def set_ime_open(hwnd: int, opened: bool) -> bool:
     """入力先ウィンドウの日本語入力をオン/オフにする。できなければ False。"""
-    ime_window = imm32.ImmGetDefaultIMEWnd(wintypes.HWND(hwnd)) if hwnd else 0
+    ime_window = imm32.ImmGetDefaultIMEWnd(hwnd) if hwnd else None
     if not ime_window:
         debug_log("actions.ime.no_window", hwnd=hwnd)
         return False
@@ -165,7 +175,8 @@ def run_program(path: str, args: str = "") -> None:
     """アプリ・文書を起動する。起動を待たない。"""
     try:
         if args:
-            subprocess.Popen([path, *args.split()], close_fds=True)
+            # 引数は書いたとおりにコマンドラインへ渡す（空白や引用符を分割しない）。
+            subprocess.Popen(f'"{path}" {args}', close_fds=True)
         else:
             os.startfile(path)  # type: ignore[attr-defined]
     except (OSError, AttributeError, ValueError) as exc:

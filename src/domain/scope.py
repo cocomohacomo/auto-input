@@ -14,6 +14,10 @@ from src.domain.nav_parse import (
     is_current_sheet_token,
     is_data_cell_token,
     is_data_column_token,
+    is_loop_end_token,
+    is_loop_rows_token,
+    is_loop_start_token,
+    loop_token_count,
     parse_nav_line,
     split_send_mode,
     validate_nav_line,
@@ -96,10 +100,13 @@ def flow_requires_cell_data(commands: list[str]) -> bool:
 
 
 def flow_requires_current_row(commands: list[str]) -> bool:
-    """カレント行制御トークンを含むか。"""
+    """カレント行を動かす／行ループするコマンドを含むか。
+
+    [LoopRows] は行ポインタを進めるので、自動行送りを止め、データ必須にする。
+    """
     for line in commands:
         for token in parse_nav_line(line):
-            if is_current_row_token(token):
+            if is_current_row_token(token) or is_loop_rows_token(token):
                 return True
     return False
 
@@ -178,6 +185,62 @@ def calc_execution_flow_count(commands: list[str]) -> int:
     return count
 
 
+def _loop_structure_error(
+    commands: list[str],
+    limit: int,
+) -> tuple[int, str] | None:
+    """実行対象全体での Loop / EndLoop 対応と、フローまたぎ制約を検査する。"""
+    # (flow_order, token_index, token, sole_marker)
+    entries: list[tuple[int, int, str, bool]] = []
+    for index in range(limit):
+        line = commands[index]
+        if is_blank_command(line):
+            continue
+        tokens = parse_nav_line(line)
+        sole = len(tokens) == 1
+        for token_index, token in enumerate(tokens):
+            entries.append((index + 1, token_index, token, sole))
+
+    stack: list[tuple[int, int, str, bool]] = []
+    for flow_order, token_index, token, sole in entries:
+        if is_loop_start_token(token):
+            stack.append((flow_order, token_index, token, sole))
+            continue
+        if not is_loop_end_token(token):
+            continue
+        if not stack:
+            return (
+                flow_order,
+                "[EndLoop] に対応する [Loop] / [LoopRows] がありません",
+            )
+        start_flow, _start_ti, start_token, start_sole = stack.pop()
+        if start_flow != flow_order:
+            # フローまたぎは開始・終了とも単独フローのマーカーに限る。
+            if not start_sole or not sole:
+                kind = (
+                    "[LoopRows]"
+                    if is_loop_rows_token(start_token)
+                    else f"[Loop:{loop_token_count(start_token)}]"
+                )
+                return (
+                    start_flow,
+                    f"{kind} をフローまたぎで使うときは、"
+                    "開始と [EndLoop] をそれぞれ単独のフローにしてください",
+                )
+    if stack:
+        start_flow, _ti, start_token, _sole = stack[-1]
+        kind = (
+            "[LoopRows]"
+            if is_loop_rows_token(start_token)
+            else f"[Loop:{loop_token_count(start_token)}]"
+        )
+        return (
+            start_flow,
+            f"{kind} に対応する [EndLoop] がありません",
+        )
+    return None
+
+
 def find_invalid_command(
     commands: list[str],
     exec_count: int | None = None,
@@ -185,8 +248,16 @@ def find_invalid_command(
     """解釈できない最初の行を (フロー番号, 検証結果) で返す。無ければ None。
 
     exec_count を渡すと、その範囲（実行対象）だけを調べる。
+    省略時は空白行までの実行対象に合わせる。
     """
-    limit = len(commands) if exec_count is None else min(exec_count, len(commands))
+    if exec_count is None:
+        limit = calc_execution_flow_count(commands)
+        if limit == 0 and any(not is_blank_command(line) for line in commands):
+            # 先頭が空白だけのときは従来どおり後半も見る必要は薄いが、
+            # 実行対象 0 なら構造検査も 0
+            limit = 0
+    else:
+        limit = min(exec_count, len(commands))
     for index in range(limit):
         line = commands[index]
         if is_blank_command(line):
@@ -194,18 +265,56 @@ def find_invalid_command(
         result = validate_nav_line(line)
         if not result.ok:
             return index + 1, result
+    structure = _loop_structure_error(commands, limit)
+    if structure is not None:
+        order, message = structure
+        return order, NavValidationResult(
+            ok=False,
+            normalized="",
+            error_index=0,
+            error_message=message,
+        )
+    from src.domain.loop_control import (
+        count_loop_wraps_rows_error,
+        cross_flow_loop_rows_body_row_op_error,
+    )
+
+    wraps = count_loop_wraps_rows_error(
+        [[] if is_blank_command(commands[i]) else parse_nav_line(commands[i]) for i in range(limit)],
+    )
+    if wraps is not None:
+        order, message = wraps
+        return order, NavValidationResult(
+            ok=False,
+            normalized="",
+            error_index=0,
+            error_message=message,
+        )
+    row_op = cross_flow_loop_rows_body_row_op_error(commands, limit)
+    if row_op is not None:
+        order, message = row_op
+        return order, NavValidationResult(
+            ok=False,
+            normalized="",
+            error_index=0,
+            error_message=message,
+        )
     return None
 
 
 def invalid_command_orders(commands: list[str]) -> list[int]:
     """解釈できない行のフロー番号をすべて返す。"""
     orders: list[int] = []
+    # 行単位＋実行対象の構造エラー
+    found = find_invalid_command(commands)
+    if found is not None:
+        orders.append(found[0])
     for index, line in enumerate(commands):
         if is_blank_command(line):
             continue
-        if not validate_nav_line(line).ok:
+        if not validate_nav_line(line).ok and (index + 1) not in orders:
             orders.append(index + 1)
-    return orders
+    return sorted(orders)
 
 
 def build_flow_steps(

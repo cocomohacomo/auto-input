@@ -1,0 +1,227 @@
+{
+  "version": 3,
+  "data_folder": "scenarios/notepad_csv_input_delete",
+  "data_file": "scenarios/notepad_csv_input_delete/data.csv",
+  "trigger_command": "Ctrl+Shift+I",
+  "command_interval_ms": 80,
+  "flow_interval_ms": 50,
+  "max_skip_count": 10,
+  "clear_clipboard_per_flow": false,
+  "always_on_top": false,
+  "image_match_full_desktop": false,
+  "data_view_mode": "table",
+  "flow_column_widths": {},
+  "image_default_confidence": 0.9,
+  "image_templates": [],
+  "flows": [
+    {
+      "label": "起動",
+      "command": "[Run:\"notepad.exe\"]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "待機",
+      "command": "[800]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "前面",
+      "command": "[WaitWindow:\"メモ帳\",5000]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "IMEオフ",
+      "command": "[IME:off]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "行ループ開始",
+      "command": "[LoopRows]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "1行入力",
+      "command": "[Table:1],[Tab],[Table:2],[Tab],[Table:3],[Enter]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "行ループ終了",
+      "command": "[EndLoop]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "確認待ち",
+      "command": "[500]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "全選択して削除",
+      "command": "[Ctrl+A],[Delete]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "削除後確認",
+      "command": "[300]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "完了メモ",
+      "command": "[\"CSV入力→削除テスト完了\"],[Enter]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "閉じる準備",
+      "command": "[500]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "終了",
+      "command": "[Alt+F4]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    },
+    {
+      "label": "保存しない",
+      "command": "[N]",
+      "flow_control": {
+        "enabled": false,
+        "source": "clipboard",
+        "operator": "equals",
+        "value": "",
+        "on_match": "abort",
+        "target_flow": 0,
+        "case_insensitive": true,
+        "data_column": 1
+      }
+    }
+  ],
+  "recent_nav_tokens": [],
+  "scenario_name": "notepad_csv_input_delete",
+  "log_level": "info",
+  "on_empty_data": "skip",
+  "stop_on_user_input": false,
+  "notify_on_finish": false,
+  "hardware_key_step_delay_ms": 50,
+  "stop_hotkey": "Ctrl+Alt+F12",
+  "pause_hotkey": "Ctrl+Alt+F11",
+  "ime_off_on_start": false,
+  "restore_clipboard": false,
+  "error_screenshot": true,
+  "recent_scenarios": []
+}

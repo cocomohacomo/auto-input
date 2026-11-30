@@ -8,7 +8,6 @@ import tkinter.font as tkfont
 from tkinter import messagebox, ttk
 
 from src.app_controller import AppController
-from src.controller.app_state import MIN_FLOWS
 from src.gui.app_dialogs import AppDialogsMixin
 from src.gui.app_menu import AppMenuMixin
 from src.gui.data_panel import DataPanel
@@ -27,7 +26,7 @@ from src.gui.tree_highlight import (
     processing_row_index,
     scroll_highlight_into_view,
 )
-from src.gui.widgets import Tooltip, TreeCellTooltip
+from src.gui.widgets import TreeCellTooltip
 from src.infra.debug_log import debug_log
 from src.paths import APP_VERSION
 
@@ -192,50 +191,23 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
         self.controller.startup()
 
     def _build_ui(self) -> None:
-        main = ttk.Frame(self.root, padding=(8, 8, 8, 4))
+        main = ttk.Frame(self.root, padding=(8, 6, 8, 4))
         main.pack(fill=tk.BOTH, expand=True)
-        main.rowconfigure(0, weight=1)
+        main.rowconfigure(1, weight=1)
         main.columnconfigure(0, weight=1)
 
+        # 作る → 実行 → 環境 の順のツールバー。左右のペインにまたがる 1 本（app_menu.py）。
+        self.toolbar = self._build_toolbar(main)
+        self.toolbar.grid(row=0, column=0, sticky=tk.EW, pady=(0, 6))
+
         self.paned = ttk.Panedwindow(main, orient=tk.HORIZONTAL)
-        self.paned.grid(row=0, column=0, sticky=tk.NSEW)
+        self.paned.grid(row=1, column=0, sticky=tk.NSEW)
         self.paned.bind("<ButtonRelease-1>", self._on_sash_release, add="+")
 
         left_wrap = ttk.Frame(self.paned, padding=(0, 0, 4, 0))
         left_wrap.columnconfigure(0, weight=1)
         left_wrap.rowconfigure(1, weight=1)
         self.paned.add(left_wrap, weight=3)
-
-        # 「フロー」の操作と「アプリ」の操作を分けて並べる。
-        left_toolbar = ttk.Frame(left_wrap)
-        left_toolbar.grid(row=0, column=0, sticky=tk.W, pady=(0, 4))
-
-        def tool(text: str, command, tip: str, *, width: int | None = None) -> ttk.Button:
-            button = ttk.Button(left_toolbar, text=text, command=command, width=width)
-            button.pack(side=tk.LEFT, padx=(4, 0) if left_toolbar.winfo_children()[:-1] else 0)
-            Tooltip(button, tip)
-            return button
-
-        def separator() -> None:
-            ttk.Separator(left_toolbar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=(8, 4))
-
-        self.move_up_btn = tool("↑", self._move_flow_up, "フローを上へ（Alt+↑）", width=3)
-        self.move_down_btn = tool("↓", self._move_flow_down, "フローを下へ（Alt+↓）", width=3)
-        self.add_flow_btn = tool("フロー挿入", self._add_flow, "選択中のフローの下に空のフローを挿入（Ctrl+N）")
-        self.remove_flow_btn = tool("フロー削除", self._remove_flow, "選択中のフローを削除（Delete）")
-        separator()
-        self.image_template_btn = tool("画像登録", self._open_image_templates, "[Image:…] で使う画像を登録・管理")
-        self.settings_btn = tool("設定", self._open_settings, "開始ホットキー・待機時間・安全設定など")
-        self.topmost_var = tk.BooleanVar(value=self.controller.state.always_on_top)
-        self.topmost_btn = ttk.Checkbutton(
-            left_toolbar,
-            text="最前面固定",
-            variable=self.topmost_var,
-            command=self._toggle_always_on_top,
-        )
-        self.topmost_btn.pack(side=tk.LEFT, padx=(8, 0))
-        Tooltip(self.topmost_btn, "この画面をほかのウィンドウより手前に固定")
-        self.root.attributes("-topmost", self.controller.state.always_on_top)
 
         grid_frame = ttk.LabelFrame(left_wrap, text="フロー", padding=4)
         grid_frame.grid(row=1, column=0, sticky=tk.NSEW)
@@ -253,7 +225,7 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
         self.tree.heading("label", text="ラベル")
         self.tree.heading("command", text="コマンド")
         self.tree.heading("sent", text="評価値")
-        self.tree.heading("flow", text="フロー制御")
+        self.tree.heading("flow", text="条件分岐")
         for name, ratio, anchor in self._GRID_COL_RATIOS:
             self.tree.column(
                 name,
@@ -376,9 +348,6 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
         st = self.controller.state
         self._invalid_rows = self.controller.invalid_flow_errors()
         self.status_bar.show(self.controller.status_view())
-        if self.topmost_var.get() != st.always_on_top:
-            self.topmost_var.set(st.always_on_top)
-            self.root.attributes("-topmost", st.always_on_top)
 
         grid_rebuilt = False
         highlight = processing_row_index(
@@ -388,29 +357,10 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
         if not self.grid_editor.is_editing:
             grid_rebuilt = self._apply_grid_rows(highlight)
         self._sync_flow_panel()
+        self._sync_toolbar()
         self._sync_menu()
 
         busy = st.is_inputting
-        focus = self.grid_editor.focus_row_index
-        count = len(st.commands)
-        can_up = (not busy) and focus > 0
-        can_down = (not busy) and count > 0 and focus < count - 1
-        self.settings_btn.config(state=tk.DISABLED if busy else tk.NORMAL)
-        self.topmost_btn.config(state=tk.DISABLED if busy else tk.NORMAL)
-        self.move_up_btn.config(
-            state=tk.NORMAL if can_up else tk.DISABLED
-        )
-        self.move_down_btn.config(
-            state=tk.NORMAL if can_down else tk.DISABLED
-        )
-        self.add_flow_btn.config(state=tk.DISABLED if busy else tk.NORMAL)
-        can_remove = not busy and len(st.commands) > MIN_FLOWS
-        self.remove_flow_btn.config(
-            state=tk.NORMAL if can_remove else tk.DISABLED
-        )
-        self.image_template_btn.config(
-            state=tk.DISABLED if busy else tk.NORMAL
-        )
         self.data_panel.set_data_folder(st.data_folder)
         self.data_panel.refresh(busy=busy)
 
