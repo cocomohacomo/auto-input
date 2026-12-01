@@ -5,9 +5,8 @@ from __future__ import annotations
 import ctypes
 import threading
 from collections.abc import Callable
-from ctypes import wintypes
+from src.infra.win32_api import MONITORINFO, RECT, user32
 
-user32 = ctypes.WinDLL("user32", use_last_error=True)
 
 SW_RESTORE = 9
 SW_MINIMIZE = 6
@@ -18,54 +17,6 @@ GA_ROOT = 2
 MONITOR_DEFAULTTONEAREST = 2
 
 _snap_state = threading.local()
-
-user32.GetForegroundWindow.restype = wintypes.HWND
-user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
-user32.GetAncestor.restype = wintypes.HWND
-user32.IsWindow.argtypes = [wintypes.HWND]
-user32.IsWindow.restype = wintypes.BOOL
-user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
-user32.ShowWindow.restype = wintypes.BOOL
-user32.IsZoomed.argtypes = [wintypes.HWND]
-user32.IsZoomed.restype = wintypes.BOOL
-user32.IsIconic.argtypes = [wintypes.HWND]
-user32.IsIconic.restype = wintypes.BOOL
-user32.SetWindowPos.argtypes = [
-    wintypes.HWND,
-    wintypes.HWND,
-    ctypes.c_int,
-    ctypes.c_int,
-    ctypes.c_int,
-    ctypes.c_int,
-    wintypes.UINT,
-]
-user32.SetWindowPos.restype = wintypes.BOOL
-user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
-user32.MonitorFromWindow.restype = wintypes.HMODULE
-user32.GetMonitorInfoW.argtypes = [wintypes.HMODULE, ctypes.c_void_p]
-user32.GetMonitorInfoW.restype = wintypes.BOOL
-
-
-class RECT(ctypes.Structure):
-    _fields_ = [
-        ("left", ctypes.c_long),
-        ("top", ctypes.c_long),
-        ("right", ctypes.c_long),
-        ("bottom", ctypes.c_long),
-    ]
-
-
-user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(RECT)]
-user32.GetWindowRect.restype = wintypes.BOOL
-
-
-class MONITORINFO(ctypes.Structure):
-    _fields_ = [
-        ("cbSize", wintypes.DWORD),
-        ("rcMonitor", RECT),
-        ("rcWork", RECT),
-        ("dwFlags", wintypes.DWORD),
-    ]
 
 
 def set_snap_target_hwnd(hwnd: int | None) -> None:

@@ -7,14 +7,12 @@ import os
 import subprocess
 import time
 from collections.abc import Callable
-from ctypes import wintypes
 from pathlib import Path
 
 from src.infra import win_keyboard, win_window
 from src.infra.debug_log import debug_log
+from src.infra.win32_api import WNDENUMPROC as EnumWindowsProc, imm32, user32
 
-user32 = ctypes.WinDLL("user32", use_last_error=True)
-imm32 = ctypes.WinDLL("imm32", use_last_error=True)
 
 MOUSEEVENTF_MOVE = 0x0001
 MOUSEEVENTF_LEFTDOWN = 0x0002
@@ -29,17 +27,8 @@ IMC_SETOPENSTATUS = 0x0006
 POLL_SEC = 0.1
 DRAG_STEPS = 12
 
-EnumWindowsProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
 # ctypes.WinDLL は呼ぶたびに別の関数オブジェクトになるので、このモジュールでも型を宣言する。
-imm32.ImmGetDefaultIMEWnd.argtypes = [wintypes.HWND]
-imm32.ImmGetDefaultIMEWnd.restype = wintypes.HWND
-user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
-user32.SendMessageW.restype = wintypes.LPARAM
-user32.EnumWindows.argtypes = [EnumWindowsProc, wintypes.LPARAM]
-user32.EnumWindows.restype = wintypes.BOOL
-user32.IsWindowVisible.argtypes = [wintypes.HWND]
-user32.IsWindowVisible.restype = wintypes.BOOL
 
 
 class ActionError(Exception):

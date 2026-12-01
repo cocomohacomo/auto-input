@@ -1,6 +1,7 @@
 """win_keyboard のテスト。"""
 
 import ctypes
+import sys
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -11,6 +12,8 @@ from src.services import input_router
 class TestWinKeyboardStructure(unittest.TestCase):
     """SendInput 用 INPUT 構造体サイズ。"""
 
+    # 構造体の大きさは Windows の型の大きさで決まる（Linux では DWORD などが 8 バイトになる）。
+    @unittest.skipUnless(sys.platform == "win32", "Windows の型の大きさでだけ確かめられる")
     def test_input_structure_size(self) -> None:
         expected = 40 if ctypes.sizeof(ctypes.c_void_p) == 8 else 28
         self.assertEqual(ctypes.sizeof(win_keyboard.INPUT), expected)

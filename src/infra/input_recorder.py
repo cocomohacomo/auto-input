@@ -15,9 +15,8 @@ from ctypes import wintypes
 from src.domain.recording import RecordedEvent
 from src.infra import win_window
 from src.infra.debug_log import debug_log
+from src.infra.win32_api import HOOKPROC, kernel32, user32
 
-user32 = ctypes.WinDLL("user32", use_last_error=True)
-kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
 WH_KEYBOARD_LL = 13
 WH_MOUSE_LL = 14
@@ -33,26 +32,10 @@ LLKHF_INJECTED = 0x10
 LLMHF_INJECTED = 0x01
 GA_ROOT = 2
 
-LRESULT = ctypes.c_ssize_t
-HOOKPROC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
 PM_NOREMOVE = 0
 
 # ctypes.WinDLL は呼ぶたびに別の関数オブジェクトになるので、このモジュールでも型を宣言する。
 # 宣言しないと 64bit 版で lParam（ポインタ）が 32bit 整数に入らず CallNextHookEx が例外になる。
-user32.SetWindowsHookExW.argtypes = [ctypes.c_int, HOOKPROC, wintypes.HINSTANCE, wintypes.DWORD]
-user32.SetWindowsHookExW.restype = ctypes.c_void_p
-user32.CallNextHookEx.argtypes = [ctypes.c_void_p, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM]
-user32.CallNextHookEx.restype = LRESULT
-user32.UnhookWindowsHookEx.argtypes = [ctypes.c_void_p]
-user32.UnhookWindowsHookEx.restype = wintypes.BOOL
-user32.GetForegroundWindow.restype = wintypes.HWND
-user32.WindowFromPoint.argtypes = [wintypes.POINT]
-user32.WindowFromPoint.restype = wintypes.HWND
-user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
-user32.GetAncestor.restype = wintypes.HWND
-user32.InternalGetWindowText.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
-user32.PostThreadMessageW.argtypes = [wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
-user32.PeekMessageW.argtypes = [ctypes.c_void_p, wintypes.HWND, wintypes.UINT, wintypes.UINT, wintypes.UINT]
 
 
 class KBDLLHOOKSTRUCT(ctypes.Structure):

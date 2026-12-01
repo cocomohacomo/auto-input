@@ -36,16 +36,25 @@ class TestWinHoldRouting(unittest.TestCase):
 class TestWinArrowApi(unittest.TestCase):
     """Win+矢印の API 実行。"""
 
+    # 親ウィンドウは無し（自分がルート）、配置は取れない（比較しない）。Windows の実 API と同じ戻り値に固定する。
+    @patch("src.infra.win_window_snap.user32.IsIconic", return_value=0)
+    @patch("src.infra.win_window_snap.user32.GetWindowRect", return_value=0)
+    @patch("src.infra.win_window_snap.user32.GetAncestor", return_value=0)
     @patch("src.infra.win_window_snap.user32.ShowWindow", return_value=1)
     @patch("src.infra.win_window_snap.user32.GetForegroundWindow", return_value=12345)
     def test_win_up_uses_api(
         self,
         _hwnd: MagicMock,
         show_window: MagicMock,
+        _ancestor: MagicMock,
+        _rect: MagicMock,
+        _iconic: MagicMock,
     ) -> None:
         input_router.execute_chord_keys(["win"], ["up"])
         show_window.assert_called_once_with(12345, 3)
 
+    @patch("src.infra.win_window_snap.user32.GetWindowRect", return_value=0)
+    @patch("src.infra.win_window_snap.user32.GetAncestor", return_value=0)
     @patch("src.infra.win_window_snap.user32.ShowWindow", return_value=1)
     @patch("src.infra.win_window_snap.user32.IsZoomed", return_value=1)
     @patch("src.infra.win_window_snap.user32.GetForegroundWindow", return_value=99)
@@ -54,6 +63,8 @@ class TestWinArrowApi(unittest.TestCase):
         _hwnd: MagicMock,
         _zoomed: MagicMock,
         show_window: MagicMock,
+        _ancestor: MagicMock,
+        _rect: MagicMock,
     ) -> None:
         input_router.execute_chord_keys(["win"], ["down"])
         show_window.assert_called_once_with(99, 9)

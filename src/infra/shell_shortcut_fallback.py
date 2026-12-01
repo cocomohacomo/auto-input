@@ -55,16 +55,16 @@ def _launch_process(args: list[str]) -> bool:
 
 
 def _foreground_hwnd() -> int:
-    import ctypes
+    from src.infra.win32_api import user32
 
-    user32 = ctypes.WinDLL("user32", use_last_error=True)
     return int(user32.GetForegroundWindow() or 0)
 
 
 def _foreground_class() -> str:
     import ctypes
 
-    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    from src.infra.win32_api import user32
+
     hwnd = int(user32.GetForegroundWindow() or 0)
     if not hwnd:
         return ""
@@ -90,11 +90,8 @@ def _foreground_process_is(*exe_names: str) -> bool:
 
 def _window_class_exists(class_name: str) -> bool:
     """そのクラス名のトップレベルウィンドウがあるか（前面でなくてよい）。"""
-    import ctypes
+    from src.infra.win32_api import user32
 
-    user32 = ctypes.WinDLL("user32", use_last_error=True)
-    user32.FindWindowW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p]
-    user32.FindWindowW.restype = ctypes.c_void_p
     return bool(user32.FindWindowW(class_name, None))
 
 

@@ -7,6 +7,7 @@ import threading
 from ctypes import wintypes
 
 from src.infra.debug_log import debug_log
+from src.infra.win32_api import HOOKPROC, user32
 
 WH_KEYBOARD_LL = 13
 LLKHF_UP = 0x0080
@@ -29,30 +30,6 @@ _SIDE_KEYS: dict[int, tuple[int, int]] = {
     VK_MENU: (VK_LMENU, VK_RMENU),
 }
 
-user32 = ctypes.WinDLL("user32", use_last_error=True)
-LRESULT = ctypes.c_ssize_t
-HOOKPROC = ctypes.WINFUNCTYPE(
-    LRESULT,
-    ctypes.c_int,
-    wintypes.WPARAM,
-    wintypes.LPARAM,
-)
-user32.SetWindowsHookExW.argtypes = [
-    ctypes.c_int,
-    HOOKPROC,
-    wintypes.HINSTANCE,
-    wintypes.DWORD,
-]
-user32.SetWindowsHookExW.restype = ctypes.c_void_p
-user32.CallNextHookEx.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_int,
-    wintypes.WPARAM,
-    wintypes.LPARAM,
-]
-user32.CallNextHookEx.restype = LRESULT
-user32.UnhookWindowsHookEx.argtypes = [ctypes.c_void_p]
-user32.UnhookWindowsHookEx.restype = wintypes.BOOL
 
 _lock = threading.Lock()
 _down: set[int] = set()

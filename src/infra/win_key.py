@@ -10,9 +10,8 @@ from ctypes import wintypes
 from pathlib import Path
 
 from src.infra.debug_log import debug_log
+from src.infra.win32_api import INPUT, kernel32, KEYBDINPUT, ULONG_PTR, user32
 
-user32 = ctypes.WinDLL("user32", use_last_error=True)
-kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
 VK_LWIN = 0x5B
 VK_RWIN = 0x5C
@@ -54,89 +53,10 @@ START_LAUNCH_ACTIVATE_POLL_SEC = 0.05
 # [Win] のあと検索語 → Enter でアプリを起動する一連の操作中か。
 _win_search_armed = False
 
-ULONG_PTR = (
-    ctypes.c_ulonglong
-    if ctypes.sizeof(ctypes.c_void_p) == 8
-    else ctypes.c_ulong
-)
-
-
-class MOUSEINPUT(ctypes.Structure):
-    _fields_ = [
-        ("dx", wintypes.LONG),
-        ("dy", wintypes.LONG),
-        ("mouseData", wintypes.DWORD),
-        ("dwFlags", wintypes.DWORD),
-        ("time", wintypes.DWORD),
-        ("dwExtraInfo", ULONG_PTR),
-    ]
-
-
-class KEYBDINPUT(ctypes.Structure):
-    _fields_ = [
-        ("wVk", wintypes.WORD),
-        ("wScan", wintypes.WORD),
-        ("dwFlags", wintypes.DWORD),
-        ("time", wintypes.DWORD),
-        ("dwExtraInfo", ULONG_PTR),
-    ]
-
-
-class HARDWAREINPUT(ctypes.Structure):
-    _fields_ = [
-        ("uMsg", wintypes.DWORD),
-        ("wParamL", wintypes.WORD),
-        ("wParamH", wintypes.WORD),
-    ]
-
-
-class INPUT(ctypes.Structure):
-    """Win32 INPUT（64bit では 40 バイト必須）。"""
-
-    _pack_ = 8
-
-    class _INPUT(ctypes.Union):
-        _fields_ = [
-            ("mi", MOUSEINPUT),
-            ("ki", KEYBDINPUT),
-            ("hi", HARDWAREINPUT),
-        ]
-
-    _anonymous_ = ("u",)
-    _fields_ = [
-        ("type", wintypes.DWORD),
-        ("u", _INPUT),
-    ]
-
 
 INPUT_KEYBOARD = 1
 KEYEVENTF_SCANCODE = 0x0008
 MAPVK_VK_TO_VSC = 0
-
-user32.SendInput.argtypes = [
-    wintypes.UINT,
-    ctypes.POINTER(INPUT),
-    ctypes.c_int,
-]
-user32.SendInput.restype = wintypes.UINT
-user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
-user32.GetClassNameW.restype = ctypes.c_int
-user32.GetWindowThreadProcessId.argtypes = [
-    wintypes.HWND,
-    ctypes.POINTER(wintypes.DWORD),
-]
-user32.GetWindowThreadProcessId.restype = wintypes.DWORD
-kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-kernel32.OpenProcess.restype = wintypes.HANDLE
-kernel32.QueryFullProcessImageNameW.argtypes = [
-    wintypes.HANDLE,
-    wintypes.DWORD,
-    wintypes.LPWSTR,
-    ctypes.POINTER(wintypes.DWORD),
-]
-kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
-kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-kernel32.CloseHandle.restype = wintypes.BOOL
 
 
 def _win_scan_code() -> int:

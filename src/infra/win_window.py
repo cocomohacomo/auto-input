@@ -6,15 +6,8 @@ import ctypes
 from ctypes import wintypes
 
 from src.domain.models import WindowTarget
+from src.infra.win32_api import WNDENUMPROC as EnumWindowsProc, POINT, RECT, user32
 
-user32 = ctypes.WinDLL("user32", use_last_error=True)
-user32.SendMessageW.argtypes = [
-    wintypes.HWND,
-    wintypes.UINT,
-    wintypes.WPARAM,
-    wintypes.LPARAM,
-]
-user32.SendMessageW.restype = wintypes.LPARAM
 
 SW_RESTORE = 9
 SW_SHOW = 5
@@ -30,26 +23,6 @@ VK_MENU = 0x12
 
 class WindowError(Exception):
     """ウィンドウ操作失敗。"""
-
-
-class POINT(ctypes.Structure):
-    _fields_ = [("x", wintypes.LONG), ("y", wintypes.LONG)]
-
-
-class RECT(ctypes.Structure):
-    _fields_ = [
-        ("left", wintypes.LONG),
-        ("top", wintypes.LONG),
-        ("right", wintypes.LONG),
-        ("bottom", wintypes.LONG),
-    ]
-
-
-EnumWindowsProc = ctypes.WINFUNCTYPE(
-    wintypes.BOOL,
-    wintypes.HWND,
-    wintypes.LPARAM,
-)
 
 
 def _get_window_text(hwnd: int) -> str:
@@ -164,7 +137,7 @@ def window_title(hwnd: int) -> str:
 
 def get_foreground_hwnd() -> int:
     """前面ウィンドウの HWND。"""
-    return int(user32.GetForegroundWindow())
+    return int(user32.GetForegroundWindow() or 0)
 
 
 def is_foreground(hwnd: int) -> bool:

@@ -18,13 +18,13 @@ def physical_screen() -> Iterator[None]:
     SendInput の絶対座標は別の縮尺になる。
     検索範囲、スクリーンショット、クリックを同じ縮尺で扱う。
     """
-    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    from src.infra.win32_api import user32
+
+    # Windows 10 1607 より前には無い（型は win32_api で宣言済み）。
     set_context = getattr(user32, "SetThreadDpiAwarenessContext", None)
     if set_context is None:
         yield
         return
-    set_context.argtypes = [ctypes.c_void_p]
-    set_context.restype = ctypes.c_void_p
     previous = set_context(_PER_MONITOR_AWARE_V2)
     try:
         yield

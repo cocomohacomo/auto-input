@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import tkinter as tk
 import unittest
 from types import SimpleNamespace
@@ -123,6 +124,8 @@ class TestAutocomplete(_GuiCase):
         self.assertGreater(updates, 10)
         self.assertTrue(self.editor._popup.visible())
 
+    # 最前面はウィンドウマネージャが受け持つ。Xvfb などマネージャの無い画面では確かめられない。
+    @unittest.skipUnless(sys.platform == "win32", "最前面の扱いは Windows で確かめる")
     def test_bracket_popup_stays_above_topmost_parent(self) -> None:
         """[ 入力の候補が、最前面の親窓の裏に回ったままにならない。"""
         self.root.attributes("-topmost", True)
