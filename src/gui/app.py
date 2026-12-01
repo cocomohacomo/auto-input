@@ -225,12 +225,30 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
         self.paned.grid(row=1, column=0, sticky=tk.NSEW)
         self.paned.bind("<ButtonRelease-1>", self._on_sash_release, add="+")
 
+        self._build_flow_pane()
+        self._build_data_pane()
+        self._apply_tree_style()
+
+    def _build_flow_pane(self) -> None:
+        """左のペイン: フローの表・条件分岐・ステータスバー。"""
         left_wrap = ttk.Frame(self.paned, padding=(0, 0, 4, 0))
         left_wrap.columnconfigure(0, weight=1)
         left_wrap.rowconfigure(1, weight=1)
         self.paned.add(left_wrap, weight=3)
+        self._build_flow_grid(left_wrap)
 
-        grid_frame = ttk.LabelFrame(left_wrap, text="フロー", padding=4)
+        # 選択中のフローのフロー制御（ダイアログではなく、表の下でその場で編集する）。
+        self.flow_panel = FlowControlPanel(left_wrap, on_change=self.controller.set_flow_control)
+        self.flow_panel.grid(row=2, column=0, sticky=tk.EW, pady=(4, 0))
+        self.tree.bind("<<TreeviewSelect>>", lambda _e: self._sync_flow_panel(), add="+")
+
+        self.status_bar = StatusBar(left_wrap, on_action=self._on_status_action)
+        self.status_bar.grid(row=3, column=0, sticky=tk.EW, pady=(4, 0))
+        self._grid_font = tkfont.nametofont("TkDefaultFont")
+
+    def _build_flow_grid(self, parent: ttk.Frame) -> None:
+        """フローの表（Treeview）と縦横のスクロールバー。"""
+        grid_frame = ttk.LabelFrame(parent, text="フロー", padding=4)
         grid_frame.grid(row=1, column=0, sticky=tk.NSEW)
         grid_frame.columnconfigure(0, weight=1)
         grid_frame.rowconfigure(0, weight=1)
@@ -281,15 +299,8 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
         self.tree.bind("<MouseWheel>", self._on_grid_shift_wheel, add="+")
         self._hscroll.bind("<MouseWheel>", self._on_hscroll_wheel)
 
-        # 選択中のフローのフロー制御（ダイアログではなく、表の下でその場で編集する）。
-        self.flow_panel = FlowControlPanel(left_wrap, on_change=self.controller.set_flow_control)
-        self.flow_panel.grid(row=2, column=0, sticky=tk.EW, pady=(4, 0))
-        self.tree.bind("<<TreeviewSelect>>", lambda _e: self._sync_flow_panel(), add="+")
-
-        self.status_bar = StatusBar(left_wrap, on_action=self._on_status_action)
-        self.status_bar.grid(row=3, column=0, sticky=tk.EW, pady=(4, 0))
-        self._grid_font = tkfont.nametofont("TkDefaultFont")
-
+    def _build_data_pane(self) -> None:
+        """右のペイン: データファイルとカレント行（DataPanel）。"""
         right_wrap = ttk.Frame(self.paned, padding=(4, 0, 0, 0))
         right_wrap.columnconfigure(0, weight=1)
         right_wrap.rowconfigure(0, weight=1)
@@ -320,6 +331,8 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
         )
         self.data_panel.grid(row=0, column=0, sticky=tk.NSEW)
 
+    def _apply_tree_style(self) -> None:
+        """表の選択色と、行の印（実行中・誤り・例）の色。"""
         style = ttk.Style(self.root)
         enable_treeview_item_tags(style)
         style.map(

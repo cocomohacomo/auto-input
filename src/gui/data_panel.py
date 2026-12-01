@@ -111,6 +111,12 @@ class DataPanel(ttk.Frame):
         self.columnconfigure(0, weight=1)
         self.rowconfigure(1, weight=1)
 
+        self._build_header()
+        self._build_preview()
+        self._build_status_bar()
+
+    def _build_header(self) -> None:
+        """上部: ファイル操作・表示の切り替え（1 段目）と、カレント行の移動（2 段目）。"""
         # 2 段に分ける。1 段目: ファイルと表示の切り替え、2 段目: カレント行の移動。
         # 1 段に並べると、窓が狭いとき行の移動ボタンが右端の外へ押し出されて見えなくなる。
         header = ttk.Frame(self)
@@ -158,6 +164,8 @@ class DataPanel(ttk.Frame):
         ):
             Tooltip(button, tip)
 
+    def _build_preview(self) -> None:
+        """データの表示: テーブル（Treeview）・シート・未読込の案内・右クリックメニュー。"""
         preview_frame = ttk.LabelFrame(self, text="データ", padding=4)
         preview_frame.grid(row=1, column=0, sticky=tk.NSEW)
         preview_frame.columnconfigure(0, weight=1)
@@ -227,6 +235,8 @@ class DataPanel(ttk.Frame):
         self.cell_label = ttk.Label(preview_frame, text="")
         self.cell_label.grid(row=2, column=0, columnspan=2, sticky=tk.W, pady=(4, 0))
 
+    def _build_status_bar(self) -> None:
+        """下部: 読み込んだファイル名。"""
         self.file_status_label = tk.Label(
             self,
             text="（未選択）",

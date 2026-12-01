@@ -78,7 +78,15 @@ class FlowControlPanel(ttk.LabelFrame):
         self._detail = ttk.Frame(self)
         # 伸びるのは右端の空き列だけ（伸びる列は狭いとき先に潰れるため、部品の列には付けない）。
         self._detail.columnconfigure(4, weight=1)
-        detail = self._detail
+        self._build_condition_rows(self._detail)
+        self._build_action_row(self._detail)
+
+        self.hint = ttk.Label(self._detail, foreground=COLOR_MUTED, justify=tk.LEFT)
+        self.hint.grid(row=4, column=0, columnspan=5, sticky=tk.W, pady=(2, 0))
+        self._detail.bind("<Configure>", lambda e: self.hint.configure(wraplength=max(160, e.width - 8)))
+
+    def _build_condition_rows(self, detail: ttk.Frame) -> None:
+        """条件の行: 評価対象・比較のしかた・比較する値・データ列・大文字小文字。"""
         ttk.Label(detail, text="評価対象").grid(row=0, column=0, sticky=tk.W)
         self.source_var = tk.StringVar(self)
         self.source_box = ttk.Combobox(
@@ -119,6 +127,8 @@ class FlowControlPanel(ttk.LabelFrame):
         )
         self.case_check.grid(row=2, column=2, columnspan=3, sticky=tk.W)
 
+    def _build_action_row(self, detail: ttk.Frame) -> None:
+        """「成り立ったら」の行: 終了 / フローへ / この行を飛ばす。"""
         action = ttk.Frame(detail)
         action.grid(row=3, column=0, columnspan=5, sticky=tk.W, pady=(2, 0))
         ttk.Label(action, text="成り立ったら").pack(side=tk.LEFT, padx=(0, 6))
@@ -159,10 +169,6 @@ class FlowControlPanel(ttk.LabelFrame):
             command=self._apply,
         )
         self.next_row_radio.pack(side=tk.LEFT, padx=(8, 0))
-
-        self.hint = ttk.Label(detail, foreground=COLOR_MUTED, justify=tk.LEFT)
-        self.hint.grid(row=4, column=0, columnspan=5, sticky=tk.W, pady=(2, 0))
-        detail.bind("<Configure>", lambda e: self.hint.configure(wraplength=max(160, e.width - 8)))
 
     # --- 外から ---
 
