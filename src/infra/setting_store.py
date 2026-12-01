@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from src.domain.empty_data_policy import (
     normalize_on_empty_data,
@@ -16,7 +18,6 @@ from src.domain.flow_control import (
 )
 from src.domain.image_template import (
     MAX_IMAGE_TEMPLATES,
-    ImageTemplate,
     validate_template_id,
 )
 from src.domain.nav_parse import (
@@ -50,7 +51,6 @@ from src.infra.setting_schema import (  # noqa: F401
 _active: SettingFile | None = None
 _load_warning: str | None = None
 _config_write_blocked = False
-_UNSET = object()
 _CONFIG_UNREADABLE = (
     "config.json を読めません。ファイルは変更していません。"
 )
@@ -188,160 +188,118 @@ def record_recent_nav_tokens(normalized_line: str) -> None:
     )
 
 
+def _clamp_confidence(value: object) -> float:
+    return max(0.1, min(1.0, float(value)))  # type: ignore[arg-type]
+
+
+def _copy_list(value: object) -> list:
+    return list(value)  # type: ignore[call-overload]
+
+
+def _flow_interval(value: object) -> int:
+    return _parse_command_interval(value, default=0)
+
+
+def _identity(value: object) -> object:
+    return value
+
+
+# save_settings で変えられる項目と、その正規化。
+# 渡さなかった項目は今の値を引き継ぐ（今の値も同じ正規化を通す）。
+# 設定の項目を足すときは、SettingFile とここ（と画面の状態から保存する一覧）に足す。
+_FIELD_NORMALIZERS: dict[str, Callable[[object], object]] = {
+    "flow_labels": _copy_list,
+    "flow_controls": _copy_list,
+    "image_templates": _copy_list,
+    "image_default_confidence": _clamp_confidence,
+    "recent_nav_tokens": _copy_list,
+    "migration_fields": _copy_list,
+    "clear_clipboard_per_flow": _identity,
+    "always_on_top": _identity,
+    "image_match_full_desktop": _identity,
+    "data_view_mode": _parse_data_view_mode,
+    "data_file": _parse_data_file,
+    "flow_column_widths": normalize_flow_column_widths,
+    "max_skip_count": normalize_max_skip_count,
+    "scenario_name": normalize_scenario_name,
+    "log_level": normalize_log_level,
+    "on_empty_data": normalize_on_empty_data,
+    "stop_on_user_input": bool,
+    "notify_on_finish": bool,
+    "hardware_key_step_delay_ms": normalize_step_delay_ms,
+    "flow_interval_ms": _flow_interval,
+}
+# None を「渡さなかった（今の値を引き継ぐ）」と読む項目。
+# max_skip_count などは None に意味がある（上限なし）ので含めない。
+_NONE_MEANS_KEEP = frozenset(
+    {
+        "flow_labels",
+        "flow_controls",
+        "image_templates",
+        "image_default_confidence",
+        "recent_nav_tokens",
+        "migration_fields",
+        "clear_clipboard_per_flow",
+        "always_on_top",
+        "image_match_full_desktop",
+        "data_view_mode",
+        "data_file",
+        "flow_column_widths",
+        "stop_on_user_input",
+        "notify_on_finish",
+    }
+)
+# 画面の状態（AppState）に同じ名前で持っていて、そのまま保存する項目。
+# data_file（状態では excel_path）と recent_nav_tokens（この部品が持つ）は呼び出し側で足す。
+STATE_FIELDS: tuple[str, ...] = tuple(
+    name for name in _FIELD_NORMALIZERS if name not in ("data_file", "recent_nav_tokens")
+)
+# フローごとの一覧（コマンドの数にそろえる）と、足りないときに埋める値。
+_PER_FLOW_FILL: dict[str, Callable[[], object]] = {
+    "flow_labels": str,
+    "flow_controls": FlowControl,
+    "migration_fields": str,
+}
+
+
 def save_settings(
     data_folder: str,
     trigger_command: str,
     command_interval_ms: int,
     commands: list[str],
     *,
-    flow_labels: list[str] | None = None,
-    flow_controls: list[FlowControl] | None = None,
-    image_templates: list[ImageTemplate] | None = None,
-    image_default_confidence: float | None = None,
-    recent_nav_tokens: list[str] | None = None,
-    migration_fields: list[str] | None = None,
-    clear_clipboard_per_flow: bool | None = None,
-    always_on_top: bool | None = None,
-    image_match_full_desktop: bool | None = None,
-    data_view_mode: str | None = None,
-    data_file: str | None = None,
-    flow_column_widths: dict[str, int] | None = None,
-    max_skip_count: object = _UNSET,
-    scenario_name: object = _UNSET,
-    log_level: object = _UNSET,
-    on_empty_data: object = _UNSET,
-    stop_on_user_input: bool | None = None,
-    notify_on_finish: bool | None = None,
     options: dict[str, object] | None = None,
-    hardware_key_step_delay_ms: object = _UNSET,
-    flow_interval_ms: object = _UNSET,
+    **changes: Any,
 ) -> None:
-    """config.json を UTF-8 で保存する。"""
+    """config.json を UTF-8 で保存する。
+
+    changes には _FIELD_NORMALIZERS の項目を渡す（それ以外の名前は TypeError）。
+    options は v2.7 で足した項目（OPTION_FIELDS）。どちらも、渡さなかった項目は今の値を引き継ぐ。
+    """
     global _active
     if _config_write_blocked:
         raise OSError(_CONFIG_WRITE_BLOCKED)
+    unknown = sorted(set(changes) - set(_FIELD_NORMALIZERS))
+    if unknown:
+        raise TypeError(f"save_settings() got unexpected keyword argument(s): {', '.join(unknown)}")
     current = load_settings()
-    labels = list(flow_labels) if flow_labels is not None else list(current.flow_labels)
-    controls = (
-        list(flow_controls)
-        if flow_controls is not None
-        else list(current.flow_controls)
-    )
-    templates = (
-        list(image_templates)
-        if image_templates is not None
-        else list(current.image_templates)
-    )
-    default_confidence = (
-        max(0.1, min(1.0, float(image_default_confidence)))
-        if image_default_confidence is not None
-        else max(0.1, min(1.0, float(current.image_default_confidence)))
-    )
-    recent = (
-        list(recent_nav_tokens)
-        if recent_nav_tokens is not None
-        else list(current.recent_nav_tokens)
-    )
-    pending = (
-        list(migration_fields)
-        if migration_fields is not None
-        else list(current.migration_fields)
-    )
-    clear_per_flow = (
-        clear_clipboard_per_flow
-        if clear_clipboard_per_flow is not None
-        else current.clear_clipboard_per_flow
-    )
-    on_top = (
-        always_on_top
-        if always_on_top is not None
-        else current.always_on_top
-    )
-    full_desktop = (
-        image_match_full_desktop
-        if image_match_full_desktop is not None
-        else current.image_match_full_desktop
-    )
-    view_mode = _parse_data_view_mode(
-        data_view_mode
-        if data_view_mode is not None
-        else current.data_view_mode
-    )
-    data_path = _parse_data_file(
-        data_file if data_file is not None else current.data_file
-    )
-    column_widths = normalize_flow_column_widths(
-        flow_column_widths
-        if flow_column_widths is not None
-        else current.flow_column_widths
-    )
-    if max_skip_count is _UNSET:
-        skip_limit = current.max_skip_count
-    else:
-        skip_limit = normalize_max_skip_count(max_skip_count)
-    if scenario_name is _UNSET:
-        name = current.scenario_name
-    else:
-        name = normalize_scenario_name(scenario_name)
-    if log_level is _UNSET:
-        level = current.log_level
-    else:
-        level = normalize_log_level(log_level)
-    if on_empty_data is _UNSET:
-        empty_policy = current.on_empty_data
-    else:
-        empty_policy = normalize_on_empty_data(on_empty_data)
-    user_input_stop = (
-        current.stop_on_user_input
-        if stop_on_user_input is None
-        else bool(stop_on_user_input)
-    )
-    finish_notify = (
-        current.notify_on_finish
-        if notify_on_finish is None
-        else bool(notify_on_finish)
-    )
-    if hardware_key_step_delay_ms is _UNSET:
-        key_delay = current.hardware_key_step_delay_ms
-    else:
-        key_delay = normalize_step_delay_ms(hardware_key_step_delay_ms)
-    if flow_interval_ms is _UNSET:
-        flow_gap = current.flow_interval_ms
-    else:
-        flow_gap = _parse_command_interval(flow_interval_ms, default=0)
+    values: dict[str, Any] = {}
+    for name, normalize in _FIELD_NORMALIZERS.items():
+        given = name in changes and not (changes[name] is None and name in _NONE_MEANS_KEEP)
+        values[name] = normalize(changes[name] if given else getattr(current, name))
     count = len(commands)
-    while len(labels) < count:
-        labels.append("")
-    while len(controls) < count:
-        controls.append(FlowControl())
-    while len(pending) < count:
-        pending.append("")
+    for name, fill in _PER_FLOW_FILL.items():
+        items = values[name]
+        items.extend(fill() for _ in range(count - len(items)))
+        values[name] = items[:count]
+    values["recent_nav_tokens"] = values["recent_nav_tokens"][:_MAX_RECENT]
 
     _active = SettingFile(
         data_folder=data_folder,
-        data_file=data_path,
         trigger_command=format_hotkey(parse_hotkey(trigger_command)),
         command_interval_ms=max(0, command_interval_ms),
-        flow_interval_ms=flow_gap,
-        max_skip_count=skip_limit,
-        clear_clipboard_per_flow=clear_per_flow,
-        always_on_top=on_top,
-        image_match_full_desktop=full_desktop,
-        data_view_mode=view_mode,
         commands=list(commands),
-        flow_labels=labels[:count],
-        flow_controls=controls[:count],
-        migration_fields=pending[:count],
-        image_templates=list(templates),
-        image_default_confidence=default_confidence,
-        recent_nav_tokens=recent[:_MAX_RECENT],
-        flow_column_widths=column_widths,
-        scenario_name=name,
-        log_level=level,
-        on_empty_data=empty_policy,
-        stop_on_user_input=user_input_stop,
-        notify_on_finish=finish_notify,
-        hardware_key_step_delay_ms=key_delay,
+        **values,
     )
     # v2.7 の項目は options で渡したものだけ変え、ほかは今の値を引き継ぐ。
     for name in OPTION_FIELDS:
