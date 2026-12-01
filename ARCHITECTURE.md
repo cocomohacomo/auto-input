@@ -155,7 +155,7 @@ input_router.execute_token
 ## テストと CI（v2.8.4）
 
 - テストは `pytest`（`tests/`）。Windows では実際の Win32 API を使う。
-- Windows 以外では `tests/__init__.py` が `tests/_win_stub.py` を読み込み、`ctypes.WinDLL` を呼び出しを記録するだけの代用品に差し替える（`SendInput` は渡した数を返す、キーは押されていない、など）。`pyvda` が無ければ空のモジュールを置く。画面のテストは Xvfb で動かす。
+- Windows 以外では `tests/__init__.py` が `tests/_win_stub.py` を読み込み、`ctypes.WinDLL` を呼び出しを記録するだけの代用品に差し替える（`SendInput` は渡した数を返す、キーは押されていない、`GetMessageW` は Windows と同じく WM_QUIT が届くまで待つ、など）。`pyvda` が無ければ空のモジュールを置く。画面のテストは Xvfb で動かす。
 - Windows の型の大きさ・ウィンドウマネージャの最前面に頼るテストは、Windows 以外では理由を付けて飛ばす。
 - GitHub Actions（`.github/workflows/tests.yml`）
   - `linux`（判定用）: `requirements.lock`（pyvda を除く）＋ pytest ＋ xlwt を入れ、`pyflakes src tests`（使っていない import・未定義の名前を 0 件に保つ）、`mypy`（`mypy.ini`。Windows として型を検査し、エラー 0 件を保つ）、`xvfb-run pytest`。続けて `pip-audit` で固定した依存の既知の脆弱性を確かめる。

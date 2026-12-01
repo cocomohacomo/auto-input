@@ -242,6 +242,15 @@ class ImageTemplateManager(tk.Toplevel):
             value=str(image_default_confidence)
         )
 
+        self._build_top_bar()
+        self._build_content()
+        self._refresh_list()
+        self._adjust_window_width()
+        center_toplevel(self)
+        self.protocol("WM_DELETE_WINDOW", self._close)
+
+    def _build_top_bar(self) -> None:
+        """上部: 新規・編集・削除のボタン、共通の一致度、閉じる。"""
         top = ttk.Frame(self, padding=10)
         top.pack(fill=tk.X)
         top.columnconfigure(1, weight=1)
@@ -281,6 +290,8 @@ class ImageTemplateManager(tk.Toplevel):
             sticky=tk.E,
         )
 
+    def _build_content(self) -> None:
+        """本体: 登録済みの画像の一覧と、選んだ画像のプレビュー。"""
         content = ttk.Frame(self, padding=(10, 0, 10, 10))
         content.pack(fill=tk.BOTH, expand=True)
         content.columnconfigure(0, weight=0)
@@ -323,11 +334,6 @@ class ImageTemplateManager(tk.Toplevel):
         )
         self.preview_label = ttk.Label(right, text="（未選択）")
         self.preview_label.grid(row=1, column=0, sticky=tk.NW, pady=(6, 0))
-
-        self._refresh_list()
-        self._adjust_window_width()
-        center_toplevel(self)
-        self.protocol("WM_DELETE_WINDOW", self._close)
 
     @classmethod
     def focus_existing(cls) -> bool:

@@ -9,10 +9,44 @@ from __future__ import annotations
 import ctypes
 import importlib.util
 import sys
+import threading
 import types
+import weakref
 from unittest import mock
 
 ACTIVE = sys.platform != "win32"
+
+
+WM_QUIT = 0x0012
+_quit_events: weakref.WeakKeyDictionary[threading.Thread, threading.Event] = weakref.WeakKeyDictionary()
+_quit_lock = threading.Lock()
+
+
+def _quit_event(thread: threading.Thread) -> threading.Event:
+    with _quit_lock:
+        return _quit_events.setdefault(thread, threading.Event())
+
+
+def _get_message(*_args: object) -> int:
+    """Windows と同じく、WM_QUIT が届くまで待ってから 0 を返す。
+
+    すぐ戻すと、ホットキー監視や記録のスレッドが始まってすぐ終わり、
+    「登録できたか」の判定が順番しだいで変わる（CI でたまに失敗した）。
+    """
+    _quit_event(threading.current_thread()).wait()
+    return 0
+
+
+def _post_thread_message(thread_id: object, message: object, *_args: object) -> int:
+    """WM_QUIT を、その番号で生きているスレッドへ届ける。
+
+    Python は終わったスレッドの番号を使い回すので、番号ではなくスレッドそのものに結び付ける。
+    """
+    if message == WM_QUIT:
+        thread = threading._active.get(int(thread_id))  # type: ignore[attr-defined]
+        if thread is not None:
+            _quit_event(thread).set()
+    return 1
 
 
 def _fake_dll(*_args: object, **_kwargs: object) -> mock.MagicMock:
@@ -20,6 +54,9 @@ def _fake_dll(*_args: object, **_kwargs: object) -> mock.MagicMock:
     dll.GetCursorPos.return_value = 0  # FAILSAFE（画面の隅）を誤って発動させない
     dll.GetAsyncKeyState.return_value = 0  # どのキーも押されていない
     dll.SendInput.side_effect = lambda count, *_rest: count  # 渡した数だけ送れた
+    dll.GetMessageW.side_effect = _get_message
+    dll.PostThreadMessageW.side_effect = _post_thread_message
+    dll.GetCurrentThreadId.side_effect = threading.get_ident
     return dll
 
 
