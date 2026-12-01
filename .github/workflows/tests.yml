@@ -33,11 +33,10 @@ jobs:
           pip-audit -r requirements.lock --no-deps --disable-pip --progress-spinner off
 
   windows:
-    # 実際の Win32 API で動かす。Actions の Windows には操作できる画面や前面ウィンドウが無く、
-    # 一部のテストが環境の都合で落ちる可能性があるため、結果は参考（失敗しても全体は失敗にしない）。
+    # 実際の Win32 API で動かす（判定に使う）。Actions の Windows はサーバー版で、仮想デスクトップは
+    # 無い（pyvda は tests/_win_stub.py の代用品を使う）。
     runs-on: windows-latest
     timeout-minutes: 15
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

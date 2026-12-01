@@ -1160,7 +1160,7 @@ v1 の `wait_ms`（フロー別待機列）および「遷移後に必ず待機�
 
 - Windows 以外（Linux の CI）では `tests/_win_stub.py` が Win32 を代用品に差し替える。Windows の型の大きさ・最前面に頼るテストは理由付きで飛ばす
 - `tests/test_win32_api.py`: `WinDLL` の読み込みと argtypes / restype の宣言が `src/infra/win32_api.py` だけにあること
-- GitHub Actions: Linux（判定用。pytest ＋ pip-audit）と Windows（参考）
+- GitHub Actions: Linux（pytest ＋ pip-audit）と Windows（実 API）の両方を判定に使う。テスト中のメッセージボックスは表示せず、想定外なら失敗にする。止め忘れたホットキー監視はテストの後に止める
 
 ### 11.2 結合
 

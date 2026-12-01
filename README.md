@@ -23,7 +23,7 @@ python -m pytest -q tests
 
 - Windows では実際の Win32 API を使います。
 - Linux では `tests/_win_stub.py` が Win32 を代用品に差し替えます。画面のテストには X が要るので `xvfb-run -a python -m pytest -q tests` で動かします（pyvda は Windows 専用なので入れません）。
-- GitHub Actions（`.github/workflows/tests.yml`）が push・プルリクエストごとに Linux（判定用。依存の脆弱性チェック付き）と Windows（参考）で動かします。
+- GitHub Actions（`.github/workflows/tests.yml`）が push・プルリクエストごとに Linux（依存の脆弱性チェック付き）と Windows の両方で動かし、どちらも通ることを判定に使います。
 
 ### Win32 API
 
