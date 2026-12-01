@@ -63,6 +63,9 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
         from src.infra.app_log import write
 
         write("info", "app.start")
+        # exe では標準エラーが無いので、画面操作中の例外が黙って消える（ボタンを押しても何も起きない）。
+        # ログに残し、ステータスバーにも出す。
+        self.root.report_callback_exception = self._report_callback_exception
         self._image_manager: ImageTemplateManager | None = None
         self._grid_columns_applied = False
         self._last_root_size = (0, 0)
@@ -121,6 +124,21 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
 
     def _on_ui_thread(self) -> bool:
         return threading.get_ident() == self._ui_thread_id
+
+    def _report_callback_exception(self, exc_type, exc, tb) -> None:  # noqa: ANN001 - Tk の決まった引数
+        """ボタンなどの処理で起きた想定外のエラーを、ログとステータスバーへ出す。"""
+        import traceback
+
+        from src.infra.app_log import write
+
+        detail = "".join(traceback.format_exception(exc_type, exc, tb))
+        write("error", "gui.callback_exception", error=repr(exc), traceback=detail)
+        debug_log("gui.callback_exception", error=repr(exc), traceback=detail)
+        try:
+            self.controller.state.status_message = f"操作中にエラーが起きました: {exc}（ログに記録しました）"
+            self.controller.notify_change()
+        except Exception:  # noqa: BLE001 - 報告の失敗で二重に落とさない
+            pass
 
     def _ui_alive(self) -> bool:
         """ウィンドウが破棄されたあとの更新を止める。画面スレッドからだけ呼ぶ。"""
@@ -297,6 +315,7 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
             sheet_grid=self.controller.current_sheet_grid,
             on_insert_data_cell=self._insert_data_cell_flow,
             on_append_data_cell=self._append_data_cell_flow,
+            data_loaded=lambda: self.controller.state.excel is not None,
         )
         self.data_panel.grid(row=0, column=0, sticky=tk.NSEW)
 

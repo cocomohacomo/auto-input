@@ -71,6 +71,21 @@ def _shrink_open_file_dialog_worker(
         return
 
     user32 = ctypes.WinDLL("user32", use_last_error=True)
+    # 64bit 版でウィンドウハンドルが切り詰められないよう、この WinDLL でも型を宣言する。
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+    user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.SetWindowPos.argtypes = [
+        wintypes.HWND,
+        wintypes.HWND,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        wintypes.UINT,
+    ]
     SWP_NOZORDER = 0x0004
     SWP_NOACTIVATE = 0x0010
     found = threading.Event()

@@ -1,10 +1,10 @@
-﻿# Auto-Input v2.8.2 アーキテクチャ
+﻿# Auto-Input v2.8.3 アーキテクチャ
 
 ## 概要
 
 Auto-Input v2.6 は、Excel（xlsx / xls）/ CSV の表を参照しながら Windows アプリへキーボード操作を自動送信する Tkinter GUI アプリです。モード分岐は無く、全フローをコマンド列で統一します。
 
-- 製品／リリース版: **v2.8.2**（`src.paths.APP_VERSION`、ウィンドウタイトル）
+- 製品／リリース版: **v2.8.3**（`src.paths.APP_VERSION`、ウィンドウタイトル）
 - `config.json` スキーマ: **version 3**（`CONFIG_VERSION`。アプリ版とは別）
 - 右ペイン: **テーブル** / **シート**（`data_view_mode`: `table` / `sheet`。旧 `row` は `table`）
 - 列トークン: `[Table:N]`。セル: `[Data:シート,番地]`。`[CurrentSheet]` は GUI コンボ
