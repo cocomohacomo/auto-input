@@ -18,6 +18,7 @@ from src.gui.flow_grid_view import FlowGridViewMixin
 from src.gui.grid_editor import DataGridEditor
 from src.gui.image_template_manager import ImageTemplateManager
 from src.gui.main_thread import MainThreadDispatcher
+from src.gui.tree_column_fit import ColumnSpec
 from src.gui.status_bar import StatusBar
 from src.gui.tree_highlight import (
     configure_placeholder_tag,
@@ -35,7 +36,7 @@ from src.paths import APP_VERSION
 class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenuMixin):
     """Tkinter GUI。"""
 
-    _GRID_COL_RATIOS: tuple[tuple[str, float, str], ...] = (
+    _GRID_COL_RATIOS: tuple[ColumnSpec, ...] = (
         # コマンドが一番読みたい列なので広く取る。ほかの列の全文はツールチップで出す。
         ("order", 0.08, tk.CENTER),
         ("label", 0.14, tk.W),

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
+from typing import Protocol
 
 from PIL import Image
 
@@ -22,8 +23,19 @@ class ImageMatchBusy(ImageMatchError):
     """先行するマッチが終わるまで、次のマッチを始めない。"""
 
 
+class _Locator(Protocol):
+    def locate(
+        self,
+        template: Image.Image,
+        screen: Image.Image,
+        *,
+        confidence: float,
+        abort_check: Callable[[], None] | None = None,
+    ) -> MatchResult: ...
+
+
 def run_locate(
-    engine: object,
+    engine: _Locator,
     template: Image.Image,
     screen: Image.Image,
     *,

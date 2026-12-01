@@ -284,7 +284,7 @@ class SheetViewer(tk.Frame):
             return False
         return bool(self.selected_data_token())
 
-    def _on_right_click(self, event: object = None) -> None:
+    def _on_right_click(self, event: tk.Event | None = None) -> None:
         if event is None or not hasattr(event, "x"):
             return
         try:

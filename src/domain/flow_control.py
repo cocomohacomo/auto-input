@@ -233,7 +233,7 @@ def _parse_bool(value: object, default: bool) -> bool:
 
 def _parse_target_flow(value: object) -> int:
     """スキップ先フロー番号。解釈できない値は 0。"""
-    if isinstance(value, bool) or value is None:
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         return 0
     try:
         return max(0, int(value))

@@ -10,13 +10,14 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
+from src.gui.app_host import AppHost
 from src.infra import fs_safe
 from src.infra.setting_store import atomic_write_text
 from src.gui.image_template_manager import ImageTemplateManager
 from src.gui.settings_dialog import SettingsDialog, SettingsForm
 
 
-class AppDialogsMixin:
+class AppDialogsMixin(AppHost):
     """画像登録・設定・シナリオの取り込み/書き出しを開く。"""
 
     def _open_image_templates(self) -> None:

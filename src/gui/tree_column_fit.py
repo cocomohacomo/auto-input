@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from tkinter import ttk
+from typing import Literal
 
-ColumnSpec = tuple[str, float, str]
+# 列の文字の寄せ方（Treeview の anchor）。
+Anchor = Literal["n", "ne", "e", "se", "s", "sw", "w", "nw", "center"]
+ColumnSpec = tuple[str, float, Anchor]
 
 
 def compute_column_widths(

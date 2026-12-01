@@ -232,7 +232,7 @@ class ImageTemplateManager(tk.Toplevel):
         self.title("画像登録")
         self.geometry("720x360")
         self.minsize(680, 320)
-        self.transient(parent)
+        self.transient(parent.winfo_toplevel())
         self._templates = list(templates)
         self._on_change = on_change
         self._on_closed = on_closed
@@ -391,7 +391,7 @@ class ImageTemplateManager(tk.Toplevel):
         try:
             image = decode_png(item.data)
             self._set_preview_image(image)
-            self.preview_label.configure(image=self._preview_photo, text="")
+            self.preview_label.configure(image=self._preview_photo or "", text="")
         except OSError:
             self.preview_label.configure(image="", text="プレビュー不可")
             self._preview_photo = None

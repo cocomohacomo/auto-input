@@ -8,12 +8,13 @@ from __future__ import annotations
 
 from tkinter import messagebox
 
+from src.gui.app_host import AppHost
 from src.domain.loop_control import is_loop_marker_command
 from src.gui.grid_editor import DataGridEditor
 from src.controller.status_view import ACTION_EDIT_COMMAND, ACTION_FAILED_ROW, ACTION_FIX_INVALID, ACTION_LOAD_DATA
 
 
-class FlowActionsMixin:
+class FlowActionsMixin(AppHost):
     """フローの操作（移動・挿入・削除・ショートカット）と、フロー制御欄・ステータスバーからの操作。"""
 
     def _move_flow_up(self) -> None:

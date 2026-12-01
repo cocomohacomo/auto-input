@@ -12,13 +12,19 @@
 
 from __future__ import annotations
 
+import functools
 import os
 import tkinter as tk
 from tkinter import messagebox, ttk
+from typing import TYPE_CHECKING, Any
 
+from src.gui.app_host import AppHost
 from src.infra import fs_safe
 from src.gui.widgets import Tooltip
 from src.paths import APP_VERSION, app_dir
+
+if TYPE_CHECKING:
+    from src.gui.nav_palette import FlowFrame
 
 MAX_RECENT_LABEL = 60
 COLOR_RECORDING = "#b00020"
@@ -36,34 +42,38 @@ class _MenuEntries:
         self.menu = menu
         self.index: dict[str, int] = {}
 
-    def command(self, key: str, **options: object) -> None:
+    def command(self, key: str, **options: Any) -> None:
         self.menu.add_command(**options)
-        self.index[key] = self.menu.index(tk.END)
+        self.index[key] = self._last_index()
 
-    def check(self, key: str, **options: object) -> None:
+    def check(self, key: str, **options: Any) -> None:
         self.menu.add_checkbutton(**options)
-        self.index[key] = self.menu.index(tk.END)
+        self.index[key] = self._last_index()
 
-    def cascade(self, key: str, **options: object) -> None:
+    def cascade(self, key: str, **options: Any) -> None:
         self.menu.add_cascade(**options)
-        self.index[key] = self.menu.index(tk.END)
+        self.index[key] = self._last_index()
+
+    def _last_index(self) -> int:
+        index = self.menu.index(tk.END)
+        return 0 if index is None else int(index)
 
     def separator(self) -> None:
         self.menu.add_separator()
 
     def set(self, key: str, *, enabled: bool, label: str | None = None) -> None:
-        options: dict[str, object] = {"state": tk.NORMAL if enabled else tk.DISABLED}
+        options: dict[str, Any] = {"state": tk.NORMAL if enabled else tk.DISABLED}
         if label is not None:
             options["label"] = label
         self.menu.entryconfigure(self.index[key], **options)
 
 
-class AppMenuMixin:
+class AppMenuMixin(AppHost):
     """ツールバーとメニュー。"""
 
     # --- ツールバー ---
 
-    def _build_toolbar(self, parent: tk.Misc) -> ttk.Frame:
+    def _build_toolbar(self, parent: tk.Misc) -> FlowFrame:
         """画面の一番上のツールバー。作業の段階ごとに区切って並べる。
 
         まとまり（作る / 実行 / 環境）単位で、窓が狭いときは次の段へ折り返す（はみ出さない）。
@@ -148,7 +158,7 @@ class AppMenuMixin:
         count = len(state.commands)
         from src.controller.app_state import MIN_FLOWS
 
-        def enable(widget: tk.Misc, on: bool) -> None:
+        def enable(widget: ttk.Button | ttk.Checkbutton, on: bool) -> None:
             widget.configure(state=tk.NORMAL if on else tk.DISABLED)
 
         enable(self.record_btn, not busy)
@@ -295,7 +305,7 @@ class AppMenuMixin:
             messagebox.showinfo("ヘルプ", f"{name} が見つかりません（{path.parent}）。", parent=self.root)
             return
         try:
-            os.startfile(path)  # type: ignore[attr-defined]
+            os.startfile(path)
         except (OSError, AttributeError) as exc:
             messagebox.showinfo("ヘルプ", f"{path} を開けません（{exc}）。", parent=self.root)
 
@@ -312,7 +322,7 @@ class AppMenuMixin:
         for path in paths:
             menu.add_command(
                 label=_short_path(path),
-                command=lambda p=path: self._open_scenario_path(p, self.root),
+                command=functools.partial(self._open_scenario_path, path, self.root),
             )
 
     def _menu_open_scenario(self) -> None:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import tkinter as tk
 
+from src.gui.app_host import AppHost
 from src.gui.grid_editor import DataGridEditor
 from src.gui.tree_column_fit import (
     layout_widths,
@@ -24,7 +25,7 @@ from src.gui.tree_highlight import (
 )
 
 
-class FlowGridViewMixin:
+class FlowGridViewMixin(AppHost):
     """フロー表の表示（列幅・横スクロール・行の色・ツールチップ・誤りのある行への移動）。"""
 
     def _grid_visible_width(self) -> int:
@@ -43,12 +44,12 @@ class FlowGridViewMixin:
         scaled = scale_xview_scroll_args(args)
         self.tree.xview(*scaled)
 
-    def _on_tree_xscroll(self, first: str, last: str) -> None:
+    def _on_tree_xscroll(self, first: float | str, last: float | str) -> None:
         if self._hscroll.winfo_ismapped():
             self._hscroll.set(first, last)
         self._on_grid_view_scrolled()
 
-    def _on_tree_yscroll(self, first: str, last: str) -> None:
+    def _on_tree_yscroll(self, first: float | str, last: float | str) -> None:
         self._vscroll.set(first, last)
         self._on_grid_view_scrolled()
 

@@ -213,9 +213,10 @@ class DataGridEditor:
         if not self._is_valid_tree_item(item):
             if not self._sync_focus_item():
                 return
-            item = self._focus_item
-            if not item:
+            focus_item = self._focus_item
+            if not focus_item:
                 return
+            item = focus_item
         self._focus_item = item
         self.focus_row_index = self._tree.index(item)
         self._focus_col = column

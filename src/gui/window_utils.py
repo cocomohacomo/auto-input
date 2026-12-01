@@ -12,7 +12,7 @@ FILE_DIALOG_HEIGHT = 480
 
 
 def center_toplevel(
-    window: tk.Misc,
+    window: tk.Tk | tk.Toplevel,
     *,
     width: int | None = None,
     height: int | None = None,
@@ -76,7 +76,7 @@ def _shrink_open_file_dialog_worker(
     found = threading.Event()
 
     @WNDENUMPROC
-    def enum_proc(hwnd, _lparam):  # type: ignore[misc]
+    def enum_proc(hwnd, _lparam):
         if not user32.IsWindowVisible(hwnd):
             return True
         length = int(user32.GetWindowTextLengthW(hwnd) or 0)

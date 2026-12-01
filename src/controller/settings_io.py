@@ -6,6 +6,7 @@ AppController（src/app_controller.py）が継承する。状態は AppControlle
 
 from __future__ import annotations
 
+from src.controller.host import ControllerHost
 from src.controller import nav_lists
 from src.domain.flow_control import normalize_max_skip_count
 from src.domain.scope import invalid_command_orders
@@ -15,7 +16,7 @@ from src.infra.setting_schema import OPTION_FIELDS
 from src.messages import CONFIG_SAVE_ERROR, invalid_commands_loaded_message
 
 
-class SettingsMixin:
+class SettingsMixin(ControllerHost):
     """設定の読込・保存、シナリオの取り込み・書き出し、設定画面の反映。"""
 
     def _load_settings(self) -> None:

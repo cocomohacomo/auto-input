@@ -6,9 +6,11 @@ AppController（src/app_controller.py）が継承する。状態は AppControlle
 
 from __future__ import annotations
 
+import functools
 import threading
 from typing import Callable
 
+from src.controller.host import ControllerHost
 from src.controller import nav_lists
 from src.domain.models import ExecutionContext
 from src.domain.nav_parse import (
@@ -29,6 +31,7 @@ from src.domain.scope import (
 )
 from src.domain.trigger_parse import (
     HotkeyFormatError,
+    HotkeySpec,
     hotkey_description,
     parse_hotkey,
     parse_hotkey_strict,
@@ -65,7 +68,7 @@ from src.services.input_engine import UI_INVOKE_TIMEOUT_SEC
 from src.infra.debug_log import debug_log
 
 
-class RunControlMixin:
+class RunControlMixin(ControllerHost):
     """実行の開始・停止、開始ホットキー、実行中の通知と終了処理。"""
 
     def _invoke_on_main_sync(self, fn: Callable[[], None]) -> None:
@@ -120,7 +123,7 @@ class RunControlMixin:
     def _new_hotkey_listener(self) -> HotkeyListener:
         """開始・停止・一時停止のホットキー監視を作る（停止・一時停止は空なら使わない）。"""
         trigger = parse_hotkey(self.state.trigger_command)
-        extra = []
+        extra: list[tuple[HotkeySpec, Callable[[], None]]] = []
         for text, callback in (
             (self.state.stop_hotkey, self._on_stop_hotkey),
             (self.state.pause_hotkey, self._on_pause_hotkey),
@@ -134,7 +137,7 @@ class RunControlMixin:
             if spec == trigger:
                 # 開始と同じキーは登録しない（開始が優先）。
                 continue
-            extra.append((spec, lambda callback=callback: self._schedule_main(callback)))
+            extra.append((spec, functools.partial(self._schedule_main, callback)))
         return HotkeyListener(
             trigger,
             self._on_hotkey_fired,

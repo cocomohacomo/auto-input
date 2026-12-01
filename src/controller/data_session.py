@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from src.controller.host import ControllerHost
 from src.domain.models import DATA_VIEW_SHEET, DATA_VIEW_TABLE, SheetGrid
 from src.domain.scope import flow_requires_cell_data, flow_requires_column_data
 from src.infra import fs_safe
@@ -20,7 +21,7 @@ from src.services.data_reader import read_data, sheet_grid_from_table
 ROW_RESULT_LABELS = {"complete": "完了", "ended": "終了", "error": "エラー", "stopped": "中断"}
 
 
-class DataSessionMixin:
+class DataSessionMixin(ControllerHost):
     """データファイルの読込・解放、カレント行の移動、シート表示。"""
 
     def _data_header_name(self, data_id: int) -> str | None:
