@@ -197,6 +197,8 @@ def _clear_start_search_session() -> None:
     except Exception as exc:  # noqa: BLE001 - 後始末の失敗で実行を止めない
         debug_log("engine.clear_start_search_failed", error=repr(exc))
 DRY_RUN_SUMMARY_LINES = 12
+# 送らずに試すとき、回数を書かない [Loop] を何周で打ち切るか。
+DRY_RUN_UNLIMITED_LAPS = 3
 
 
 def dry_run_summary(lines: list[str]) -> str:
@@ -452,6 +454,24 @@ class InputEngine:
                 exc,
                 level="warning",
             )
+
+    def _count_loop_again(self, frame: LoopFrame) -> bool:
+        """回数ループの [EndLoop] で、もう 1 周するか。
+
+        回数を書かない [Loop]（remaining が負）は止めるまで回る。周ごとに停止キーなどを確かめ、
+        送らずに試すときは DRY_RUN_UNLIMITED_LAPS 周で打ち切る（試行は待たないので、すぐ終わらせる）。
+        """
+        frame.laps += 1
+        if frame.remaining < 0:
+            if self._dry_run and frame.laps >= DRY_RUN_UNLIMITED_LAPS:
+                self._notice(
+                    f"[Loop]（上限なし）は、送らずに試すときは {DRY_RUN_UNLIMITED_LAPS} 周で打ち切ります",
+                )
+                return False
+            self._abort_check()
+            return True
+        frame.remaining -= 1
+        return frame.remaining > 0
 
     def _notice(self, message: str) -> None:
         debug_log("engine.notice", message=message)
@@ -1077,8 +1097,7 @@ class InputEngine:
                         frames.pop()
                         index = frame.end + 1
                     continue
-                frame.remaining -= 1
-                if frame.remaining > 0:
+                if self._count_loop_again(frame):
                     index = frame.body_start
                 else:
                     frames.pop()
@@ -1443,8 +1462,7 @@ class InputEngine:
                         )
                     frame = scenario_loops[-1]
                     if not frame.is_rows:
-                        frame.remaining -= 1
-                        if frame.remaining > 0:
+                        if self._count_loop_again(frame):
                             pc = frame.body_start
                         else:
                             scenario_loops.pop()

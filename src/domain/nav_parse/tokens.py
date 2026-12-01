@@ -30,6 +30,8 @@ from src.domain.nav_parse.constants import (
     LOOP_COUNT_PREFIX,
     LOOP_END_TOKEN,
     LOOP_ROWS_TOKEN,
+    LOOP_UNLIMITED,
+    LOOP_UNLIMITED_TOKEN,
     REPEAT_END_TOKEN,
     REPEAT_START_PREFIX,
     SEND_MODES,
@@ -525,8 +527,25 @@ def skip_token_flow(token: str) -> int:
     return int(token[len(SKIP_PREFIX) :])
 
 
+def is_unlimited_loop_token(token: str) -> bool:
+    """回数を書かない [Loop]（止めるまで回る）か。"""
+    return token == LOOP_UNLIMITED_TOKEN
+
+
+def loop_token_label(token: str) -> str:
+    """回数ループの表示（[Loop] / [Loop:N]）。"""
+    if is_unlimited_loop_token(token):
+        return "[Loop]"
+    return f"[Loop:{loop_token_count(token)}]"
+
+
 def loop_token_count(token: str) -> int:
-    """loop:N / repeat:N から繰り返し回数を返す。0 は本体を実行しない。"""
+    """loop:N / repeat:N から繰り返し回数を返す。0 は本体を実行しない。
+
+    回数を書かない [Loop] は LOOP_UNLIMITED（-1）。
+    """
+    if is_unlimited_loop_token(token):
+        return LOOP_UNLIMITED
     if token.startswith(LOOP_COUNT_PREFIX):
         count = int(token[len(LOOP_COUNT_PREFIX) :])
     elif token.startswith(REPEAT_START_PREFIX):

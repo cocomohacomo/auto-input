@@ -17,7 +17,7 @@ from src.domain.nav_parse import (
     is_loop_end_token,
     is_loop_rows_token,
     is_loop_start_token,
-    loop_token_count,
+    loop_token_label,
     parse_nav_line,
     split_send_mode,
     validate_nav_line,
@@ -220,7 +220,7 @@ def _loop_structure_error(
                 kind = (
                     "[LoopRows]"
                     if is_loop_rows_token(start_token)
-                    else f"[Loop:{loop_token_count(start_token)}]"
+                    else loop_token_label(start_token)
                 )
                 return (
                     start_flow,
@@ -232,7 +232,7 @@ def _loop_structure_error(
         kind = (
             "[LoopRows]"
             if is_loop_rows_token(start_token)
-            else f"[Loop:{loop_token_count(start_token)}]"
+            else loop_token_label(start_token)
         )
         return (
             start_flow,
@@ -275,19 +275,20 @@ def find_invalid_command(
     from src.domain.loop_control import (
         count_loop_wraps_rows_error,
         cross_flow_loop_rows_body_row_op_error,
+        unlimited_loop_without_action_error,
     )
 
-    wraps = count_loop_wraps_rows_error(
-        [[] if is_blank_command(commands[i]) else parse_nav_line(commands[i]) for i in range(limit)],
-    )
-    if wraps is not None:
-        order, message = wraps
-        return order, NavValidationResult(
-            ok=False,
-            normalized="",
-            error_index=0,
-            error_message=message,
-        )
+    tokens_by_flow = [[] if is_blank_command(commands[i]) else parse_nav_line(commands[i]) for i in range(limit)]
+    for check in (count_loop_wraps_rows_error, unlimited_loop_without_action_error):
+        found = check(tokens_by_flow)
+        if found is not None:
+            order, message = found
+            return order, NavValidationResult(
+                ok=False,
+                normalized="",
+                error_index=0,
+                error_message=message,
+            )
     row_op = cross_flow_loop_rows_body_row_op_error(commands, limit)
     if row_op is not None:
         order, message = row_op

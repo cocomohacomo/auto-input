@@ -10,7 +10,7 @@ from pathlib import Path
 
 from src.domain.models import DATA_VIEW_SHEET, DATA_VIEW_TABLE, SheetGrid
 from src.domain.scope import flow_requires_cell_data, flow_requires_column_data
-from src.infra import setting_store
+from src.infra import fs_safe, setting_store
 from src.messages import NO_HEADER
 from src.services.data_reader import read_data, sheet_grid_from_table
 
@@ -52,6 +52,9 @@ class DataSessionMixin:
         except ValueError as exc:
             return str(exc)
         except OSError as exc:
+            reason = fs_safe.access_error_reason(exc)
+            if reason:
+                return f"ファイルを読み込めません。{reason}。（{Path(path).name}）"
             return f"ファイルの読み込みに失敗しました: {exc}"
 
         if not excel.headers:

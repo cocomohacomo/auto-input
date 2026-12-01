@@ -17,6 +17,7 @@ from src.domain.nav_parse.constants import (
     LOOP_COUNT_PREFIX,
     LOOP_END_TOKEN,
     LOOP_ROWS_TOKEN,
+    LOOP_UNLIMITED_TOKEN,
     MAX_COMMAND_REPEAT,
     NOW_PREFIX,
     SKIP_PREFIX,
@@ -425,6 +426,8 @@ def _parse_bracket_inner(inner: str) -> str | None:
     loop_rows = re.fullmatch(r"LoopRows", stripped, re.IGNORECASE)
     if loop_rows:
         return LOOP_ROWS_TOKEN
+    if stripped.casefold() == "loop":
+        return LOOP_UNLIMITED_TOKEN
     loop_match = re.fullmatch(
         r"(?:Loop|Repeat):(\d+)",
         stripped,

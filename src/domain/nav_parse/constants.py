@@ -76,6 +76,9 @@ STOP_TOKEN = "stop"
 LOOP_COUNT_PREFIX = "loop:"
 LOOP_END_TOKEN = "endloop"
 LOOP_ROWS_TOKEN = "looprows"
+# 回数を書かない [Loop]（止めるまで回る）。回数ループの一種として扱う（loop: で始まる）。
+LOOP_UNLIMITED_TOKEN = "loop:unlimited"
+LOOP_UNLIMITED = -1
 # 旧内部トークン（読込互換。新規の解析結果には出さない）。
 REPEAT_START_PREFIX = "repeat:"
 REPEAT_END_TOKEN = "endrepeat"

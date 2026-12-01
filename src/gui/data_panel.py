@@ -22,6 +22,7 @@ from src.gui.sheet_viewer import (
 )
 from src.gui.tree_column_fit import fit_treeview_columns
 from src.gui.widgets import Tooltip
+from src.infra import fs_safe
 from src.infra.debug_log import debug_log
 
 DATA_FILE_TYPES: tuple[tuple[str, str], ...] = (
@@ -301,11 +302,9 @@ class DataPanel(ttk.Frame):
                 continue
             current = Path(text)
             for folder in (current, *current.parents):
-                try:
-                    if folder.is_dir():
-                        return str(folder)
-                except (OSError, ValueError) as exc:
-                    debug_log("data_panel.initial_dir.unreachable", folder=str(folder), error=repr(exc))
+                # アクセス権の無いフォルダは「在る」と判定されても中を開けないので飛ばす。
+                if fs_safe.is_dir(folder) and fs_safe.can_list_dir(folder):
+                    return str(folder)
         return None
 
     def _ask_data_file(self) -> str:

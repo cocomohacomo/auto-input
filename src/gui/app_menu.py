@@ -14,9 +14,9 @@ from __future__ import annotations
 
 import os
 import tkinter as tk
-from pathlib import Path
 from tkinter import messagebox, ttk
 
+from src.infra import fs_safe
 from src.gui.widgets import Tooltip
 from src.paths import APP_VERSION, app_dir
 
@@ -291,7 +291,7 @@ class AppMenuMixin:
 
     def _open_document(self, name: str) -> None:
         path = app_dir() / name
-        if not path.is_file():
+        if not fs_safe.is_file(path):
             messagebox.showinfo("ヘルプ", f"{name} が見つかりません（{path.parent}）。", parent=self.root)
             return
         try:
@@ -358,4 +358,4 @@ class AppMenuMixin:
 
 
 def scenario_exists(path: str) -> bool:
-    return Path(path).is_file()
+    return fs_safe.is_file(path)

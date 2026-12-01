@@ -10,6 +10,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
+from src.infra import fs_safe
 from src.infra.setting_store import atomic_write_text
 from src.gui.image_template_manager import ImageTemplateManager
 from src.gui.settings_dialog import SettingsDialog, SettingsForm
@@ -63,10 +64,11 @@ class AppDialogsMixin:
         except OSError as exc:
             messagebox.showerror(
                 "シナリオのインポート",
-                f"ファイルを読み取れません。 ({exc})",
+                f"ファイルを読み取れません。{fs_safe.access_error_reason(exc) or ''} ({exc})",
                 parent=parent,
             )
-            if not Path(path).exists():
+            # 消えたときだけ一覧から外す（アクセス権が無いだけなら残す。確認で例外にしない）。
+            if not fs_safe.exists(path) and isinstance(exc, FileNotFoundError):
                 self.controller.forget_scenario(path)
             return None
         error = self.controller.import_scenario_text(text, source_path=path)
@@ -128,7 +130,7 @@ class AppDialogsMixin:
         except OSError as exc:
             messagebox.showerror(
                 "シナリオのエクスポート",
-                f"ファイルを保存できません。 ({exc})",
+                f"ファイルを保存できません。{fs_safe.access_error_reason(exc) or ''} ({exc})",
                 parent=parent,
             )
             return
