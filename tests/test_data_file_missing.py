@@ -114,6 +114,7 @@ class TestAppStartsWithMissingDataFile(unittest.TestCase):
 
                 root = tk.Tk()
                 root.withdraw()
+                app = None
                 try:
                     app = AutoInputApp(root)
                     for _ in range(5):
@@ -128,6 +129,9 @@ class TestAppStartsWithMissingDataFile(unittest.TestCase):
                     app._report_callback_exception(RuntimeError, RuntimeError("x"), None)
                     self.assertIn("エラー", app.controller.state.status_message)
                 finally:
+                    # 画面を閉じるだけではホットキー監視が残り、後のテストの登録が失敗する。
+                    if app is not None:
+                        app.controller.shutdown(skip_save=True)
                     root.destroy()
 
 

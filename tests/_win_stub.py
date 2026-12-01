@@ -30,9 +30,19 @@ if ACTIVE and not hasattr(ctypes, "WinDLL"):
     ctypes.get_last_error = lambda: 0  # type: ignore[attr-defined]
 
 
-# 仮想デスクトップの pyvda は Windows 専用で、ほかの環境には入らない。
-# テストは pyvda の関数を差し替えて使うので、差し替え先になる空のモジュールを置く。
-if ACTIVE and importlib.util.find_spec("pyvda") is None:
+def _pyvda_usable() -> bool:
+    """pyvda を読み込めるか。Windows 以外と、仮想デスクトップの無い Windows（Server など）では読めない。"""
+    if importlib.util.find_spec("pyvda") is None:
+        return False
+    try:
+        import pyvda  # noqa: F401
+    except Exception:  # noqa: BLE001 - NotImplementedError（Windows 10 以降のデスクトップ版だけ）など
+        return False
+    return True
+
+
+# テストは pyvda の関数を差し替えて使うので、読み込めない環境では差し替え先になる空のモジュールを置く。
+if not _pyvda_usable():
     _pyvda = types.ModuleType("pyvda")
     _pyvda.VirtualDesktop = mock.MagicMock()  # type: ignore[attr-defined]
     _pyvda.get_virtual_desktops = mock.MagicMock(return_value=[])  # type: ignore[attr-defined]

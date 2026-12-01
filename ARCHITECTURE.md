@@ -159,5 +159,6 @@ input_router.execute_token
 - Windows の型の大きさ・ウィンドウマネージャの最前面に頼るテストは、Windows 以外では理由を付けて飛ばす。
 - GitHub Actions（`.github/workflows/tests.yml`）
   - `linux`（判定用）: `requirements.lock`（pyvda を除く）＋ pytest ＋ xlwt を入れ、`xvfb-run pytest`。続けて `pip-audit` で固定した依存の既知の脆弱性を確かめる。
-  - `windows`（参考）: 実際の Win32 API でテストする。Actions の Windows には操作できる画面が無く、環境の都合で落ちるテストがありうるので、失敗しても全体は失敗にしない。
+  - `windows`（判定用）: 実際の Win32 API でテストする。テスト名を 1 件ずつ出し、60 秒止まったら全スレッドの呼び出し位置を出力、120 秒で打ち切る（止まったテストを特定するため）。Actions の Windows はサーバー版で仮想デスクトップが無いので、pyvda は代用品を使う。
+- テストの共通の決まり（`tests/conftest.py`）: メッセージボックスは表示せず記録し、テストが差し替えていないものが出たらその文言で失敗にする（CI で押す人がいないダイアログを永久に待たないため）。テストが止め忘れたホットキー監視はテストの後に止める（OS に登録したキーが残り、後のテストの登録が失敗するため）。
 

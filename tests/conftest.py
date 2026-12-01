@@ -52,5 +52,53 @@ try:
         reset_nav_label_providers()
         step_delay_reset()
 
+    @pytest.fixture(autouse=True)
+    def _stop_leaked_hotkey_listeners(monkeypatch):
+        """テストが止め忘れたホットキー監視を、テストの後に止める。
+
+        監視スレッドは開始・停止キーを OS に登録したまま残るので、後のテストで同じキーを
+        登録できず「開始ホットキーを登録できません」になる（Windows で発生）。
+        """
+        from src.infra.hotkey_listener import HotkeyListener
+
+        started: list[HotkeyListener] = []
+        original_start = HotkeyListener.start
+
+        def start(self: HotkeyListener) -> bool:
+            started.append(self)
+            return original_start(self)
+
+        monkeypatch.setattr(HotkeyListener, "start", start)
+        yield
+        for listener in started:
+            if listener.is_running:
+                listener.stop()
+
+    _DIALOG_NAMES = ("showerror", "showwarning", "showinfo", "askyesno", "askokcancel", "askyesnocancel", "askretrycancel")
+
+    @pytest.fixture(autouse=True)
+    def _no_blocking_dialogs(monkeypatch):
+        """テスト中のメッセージボックスで止まらないようにする。
+
+        本物のダイアログは押す人がいないと戻らない（CI では永久に待つ）。ここでは表示せず記録だけし、
+        テストが自分で差し替えていないダイアログが出たら、その内容でテストを失敗にする。
+        """
+        from tkinter import messagebox
+
+        shown: list[str] = []
+
+        def recorder(name: str):
+            def show(title: object = "", message: object = "", **_kwargs: object) -> object:
+                shown.append(f"{name}: {title} / {message}")
+                return False if name.startswith("ask") else "ok"
+
+            return show
+
+        for name in _DIALOG_NAMES:
+            monkeypatch.setattr(messagebox, name, recorder(name))
+        yield
+        if shown:
+            pytest.fail("想定していないダイアログが出ました:\n" + "\n".join(shown), pytrace=False)
+
 except ImportError:  # pytest 以外（unittest）で実行するとき
     pass
