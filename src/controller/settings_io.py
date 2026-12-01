@@ -83,34 +83,16 @@ class SettingsMixin(ControllerHost):
         if self.state.is_inputting and not force:
             return None
         try:
+            changes = {name: getattr(self.state, name) for name in setting_store.STATE_FIELDS}
             setting_store.save_settings(
                 self.state.data_folder,
                 self.state.trigger_command,
                 self.state.command_interval_ms,
                 self.state.commands,
-                flow_labels=self.state.flow_labels,
-                flow_controls=self.state.flow_controls,
-                image_templates=self.state.image_templates,
-                image_default_confidence=self.state.image_default_confidence,
-                recent_nav_tokens=setting_store.get_recent_nav_tokens(),
-                migration_fields=self.state.migration_fields,
-                clear_clipboard_per_flow=self.state.clear_clipboard_per_flow,
-                always_on_top=self.state.always_on_top,
-                image_match_full_desktop=self.state.image_match_full_desktop,
-                data_view_mode=self.state.data_view_mode,
                 data_file=self.state.excel_path,
-                flow_column_widths=self.state.flow_column_widths,
-                max_skip_count=self.state.max_skip_count,
-                scenario_name=self.state.scenario_name,
-                log_level=self.state.log_level,
-                on_empty_data=self.state.on_empty_data,
-                stop_on_user_input=self.state.stop_on_user_input,
-                notify_on_finish=self.state.notify_on_finish,
-                hardware_key_step_delay_ms=(
-                    self.state.hardware_key_step_delay_ms
-                ),
-                flow_interval_ms=self.state.flow_interval_ms,
+                recent_nav_tokens=setting_store.get_recent_nav_tokens(),
                 options={name: getattr(self.state, name) for name in OPTION_FIELDS},
+                **changes,
             )
             return None
         except OSError as exc:

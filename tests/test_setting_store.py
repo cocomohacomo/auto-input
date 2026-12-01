@@ -835,3 +835,29 @@ class TestConfigBackwardCompatibility(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSaveSettingsTable(unittest.TestCase):
+    """save_settings は項目の表（_FIELD_NORMALIZERS）に沿って保存する（リファクタ D）。"""
+
+    def _save(self, **changes):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(setting_store, "config_path", return_value=Path(tmp) / "config.json"):
+                setting_store.reset_cache()
+                setting_store.save_settings("", "Ctrl+Shift+I", 100, ["[Tab]"], **changes)
+                return setting_store.load_settings()
+
+    def test_unknown_name_is_rejected(self) -> None:
+        with self.assertRaises(TypeError):
+            self._save(max_skip_cuont=3)
+
+    def test_none_keeps_or_means_unlimited_per_field(self) -> None:
+        self.assertIsNone(self._save(max_skip_count=None).max_skip_count)  # None は「上限なし」
+        self.assertEqual(self._save(data_view_mode=None).data_view_mode, "table")  # None は「今の値」
+
+    def test_state_fields_exist_on_app_state(self) -> None:
+        from src.controller.app_state import AppState
+
+        state = AppState()
+        for name in setting_store.STATE_FIELDS:
+            self.assertTrue(hasattr(state, name), name)
