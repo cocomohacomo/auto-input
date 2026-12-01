@@ -118,13 +118,6 @@ class SettingsMixin:
                 return f"{CONFIG_SAVE_ERROR}{reason}。（{exc}）"
             return f"{CONFIG_SAVE_ERROR} ({exc})"
 
-    def set_command_interval_ms(self, value: int) -> None:
-        """デフォルトコマンド送信間隔 ms。"""
-        if self.state.is_inputting:
-            return
-        self.state.command_interval_ms = max(0, value)
-        self._autosave()
-
     def set_always_on_top(self, enabled: bool) -> None:
         """最前面固定の ON/OFF。"""
         if self.state.is_inputting:

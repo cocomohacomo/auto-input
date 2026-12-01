@@ -9,7 +9,6 @@ from src.domain.nav_catalog import (
     NavCommandSuggestion,
     data_suggestions_for,
 )
-from src.domain.nav_parse import parse_nav_line
 
 CATEGORY_ORDER = (
     "最近",
@@ -311,10 +310,6 @@ def context_tip_for(text: str, cursor: int | None = None) -> str:
     return "Tip: 省略記法 t/s/e または ^修飾キー が使えます"
 
 
-def _is_incomplete_bracket(fragment: str) -> bool:
-    return fragment.startswith("[") and not parse_nav_line(fragment)
-
-
 def replace_fragment(text: str, cursor: int, token: str) -> tuple[str, int]:
     """候補を確定する。(新しい文字列, 新しいカーソル位置) を返す。
 
@@ -346,13 +341,6 @@ def _insert_after(text: str, end: int, token: str) -> tuple[str, int]:
 def apply_suggestion(current: str, token: str) -> str:
     """末尾で候補を確定したときの文字列。"""
     return replace_fragment(current, len(current), token)[0]
-
-
-def append_token(current: str, token: str) -> str:
-    """トークンを末尾に追記する。"""
-    if current.rstrip().endswith(","):
-        return f"{current}{token}"
-    return insert_token(current, len(current), token)[0]
 
 
 def palette_suggestions() -> list[NavCommandSuggestion]:

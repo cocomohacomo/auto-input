@@ -15,8 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Install dependencies
@@ -25,6 +25,10 @@ jobs:
           # pyvda は Windows 専用なので Linux では入れない（テストは代用品を使う）。
           grep -v '^pyvda' requirements.lock > requirements-linux.txt
           pip install -r requirements-linux.txt pytest xlwt
+      - name: Static check (unused imports, undefined names)
+        run: |
+          pip install pyflakes
+          python -m pyflakes src tests
       - name: Tests
         run: xvfb-run -a python -m pytest -q -p no:cacheprovider tests
       - name: Known vulnerabilities in pinned dependencies
@@ -38,8 +42,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Install dependencies

@@ -158,7 +158,7 @@ input_router.execute_token
 - Windows 以外では `tests/__init__.py` が `tests/_win_stub.py` を読み込み、`ctypes.WinDLL` を呼び出しを記録するだけの代用品に差し替える（`SendInput` は渡した数を返す、キーは押されていない、など）。`pyvda` が無ければ空のモジュールを置く。画面のテストは Xvfb で動かす。
 - Windows の型の大きさ・ウィンドウマネージャの最前面に頼るテストは、Windows 以外では理由を付けて飛ばす。
 - GitHub Actions（`.github/workflows/tests.yml`）
-  - `linux`（判定用）: `requirements.lock`（pyvda を除く）＋ pytest ＋ xlwt を入れ、`xvfb-run pytest`。続けて `pip-audit` で固定した依存の既知の脆弱性を確かめる。
+  - `linux`（判定用）: `requirements.lock`（pyvda を除く）＋ pytest ＋ xlwt を入れ、`pyflakes src tests`（使っていない import・未定義の名前を 0 件に保つ）、`xvfb-run pytest`。続けて `pip-audit` で固定した依存の既知の脆弱性を確かめる。
   - `windows`（判定用）: 実際の Win32 API でテストする。テスト名を 1 件ずつ出し、60 秒止まったら全スレッドの呼び出し位置を出力、120 秒で打ち切る（止まったテストを特定するため）。Actions の Windows はサーバー版で仮想デスクトップが無いので、pyvda は代用品を使う。
 - テストの共通の決まり（`tests/conftest.py`）: メッセージボックスは表示せず記録し、テストが差し替えていないものが出たらその文言で失敗にする（CI で押す人がいないダイアログを永久に待たないため）。テストが止め忘れたホットキー監視はテストの後に止める（OS に登録したキーが残り、後のテストの登録が失敗するため）。
 

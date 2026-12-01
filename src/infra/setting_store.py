@@ -34,9 +34,6 @@ from src.infra.app_log import normalize_log_level
 from src.infra.setting_schema import (  # noqa: F401
     OPTION_FIELDS,
     CONFIG_VERSION,
-    DEFAULT_SCENARIO_NAME,
-    FLOW_COLUMN_MIN_WIDTH,
-    FLOW_COLUMN_NAMES,
     SettingFile,
     _MAX_RECENT,
     _parse_command_interval,
@@ -44,7 +41,6 @@ from src.infra.setting_schema import (  # noqa: F401
     _parse_data_view_mode,
     _settings_from_data,
     _settings_payload,
-    normalize_data_file_path,
     normalize_flow_column_widths,
     normalize_scenario_name,
     scenario_name_error,

@@ -62,7 +62,7 @@ UPX 圧縮（`upx=True`）でさらに 3〜4 割小さくできるが、ウイ�
 | R-21 | Pillow 版画像マッチエンジン（`PillowImageMatchEngine`）。実行時は未使用（型 `MatchResult` / 例外だけ使われている） | 約 270 行。型と例外は残して別モジュールへ |
 | R-22 | 旧ホットキー API（`press_system_hotkey_token`・`_prepare_system_hotkey_focus`・`_restore_foreground`・`is_system_hotkey_*`・`virtual_desktop_from_chord_token`・`press_tokens`・`press_nav_token`）、`win_command.execute_win_command` / `execute_token_with_focus_restore` / `is_win_command_token` | 約 150 行 |
 | R-23 | 使われていない VK 定数（`key_names` へ移した後の残り）、`trigger_parse` の旧名エイリアス、`now_format.DEFAULT_NOW_FORMAT`、`paths.legacy_*`、`data_reader.write_sample_test_data`、`nav_lists.trim_*`、`flow_label.validate_flow_label` など | 約 150 行 |
-| R-24 | コントローラの未使用メソッド（`set_trigger_command`・`set_command_interval_ms`・`insert_flow_before`・`add_image_template`・`remove_image_template`・`is_engine_running`・`set_current_row_index`）。テストからだけ呼ばれているものは、テストを公開 API 経由に直す | 約 100 行 |
+| R-24 | ✅（#15 で削除。`insert_flow_before` はテストで使うため残す）コントローラの未使用メソッド（`set_trigger_command`・`set_command_interval_ms`・`insert_flow_before`・`add_image_template`・`remove_image_template`・`is_engine_running`・`set_current_row_index`）。テストからだけ呼ばれているものは、テストを公開 API 経由に直す | 約 100 行 |
 
 合計で src の **約 1 割（2,000 行前後）** を削れる見込み。exe サイズへの影響は小さいが、読む量・テスト量・誤って触る範囲が減る。
 
@@ -126,6 +126,7 @@ UPX 圧縮（`upx=True`）でさらに 3〜4 割小さくできるが、ウイ�
 | 12 | ✅ | v2.8.3（追加）: アクセス権の評価と対策。`Path.exists/is_file/is_dir` は PermissionError などで例外を投げるため `src/infra/fs_safe.py` に安全な確認をまとめた。ファイル選択の開始フォルダは `os.scandir` で中を見られるフォルダだけ（実例: アクセス権の無いフォルダに実在するデータファイル）。読込・シナリオの読み書き・config 保存で、アクセス権・使用中（WinError 32/33）を利用者向けの理由で表示。config を保存できないとき同じエラーを毎回画面に出さない。アクセス権の無いシナリオを最近の一覧から消さない。config 読込・一時ファイル掃除・退避の確認で例外にしない。上限なし `[Loop]` を追加（中に操作必須・試行は 3 周で打ち切り） |
 | 13 | ✅ | v2.8.4: リファクタ候補 1・2。(1) Win32 API の読み込み（`WinDLL` 20 か所）と型宣言（90 行・13 ファイル）を `src/infra/win32_api.py` に集約。`INPUT`（2 重定義）・`RECT`（3 重定義）・`POINT`・`MONITORINFO`・`WNDENUMPROC`・`HOOKPROC` を共有。宣言の無かったモジュール（`win_window` の前面ウィンドウ取得など）の 64bit ハンドル切り詰めも解消。`tests/test_win32_api.py` で集約を強制。(2) Linux のテストを全件通るように（Win32 代用品を `tests/_win_stub.py` へ。`SendInput` の戻り値、pyvda の代用、Windows の実 API の戻り値に頼るテストを明示化、Windows 専用の 3 件は理由付きスキップ）。GitHub Actions（Linux 判定＋pip-audit、Windows 参考）と README.md を追加 |
 | 14 | ✅ | Windows の CI が 48% で止まる件。診断（テスト名・60 秒でスタック出力・120 秒で打ち切り）で、`TestV27Gui` 中の「開始ホットキーを登録できません」のメッセージボックス待ちと特定。原因は `tests/test_data_file_missing.py` が画面を閉じるだけで `controller.shutdown()` を呼ばず、ホットキー監視スレッドがキーを登録したまま残ったこと。修正: 後始末の追加、止め忘れた監視を止める共通フィクスチャ、メッセージボックスを記録して想定外なら失敗にする共通フィクスチャ、pyvda を読めない Windows（Server）で代用品。Windows の CI も 988 件成功し、判定に加えた |
+| 15 | ✅ | リファクタ候補 E・C・F。(E) `nav_parse/__init__.py` の import 192 個のうち、外から使う 69 個＋定数 8 個を `__all__` で明示し、使っていない 126 個とスター import を削除。setting_store の再公開 4 個、テストの不要な import / 変数も整理し、pyflakes の警告 197 件 → 0 件。(C) どこからも使われていない 14 件（R-24 のコントローラのメソッド 6 個、旧 `[Repeat]` 用の `repeat_token_count` / `_repeat_balance_error` / `_find_repeat_end`、`_is_incomplete_bracket`・`append_token`・`SENT_DATA_COL`・未使用の WM 定数）を削除。vulture の残りは誤検出（ctypes の項目・コールバックの参照保持）かテストで確かめている公開関数。(F) CI の actions を Node.js 24 対応版へ、linux ジョブに pyflakes を追加 |
 
 ## 5. 進め方（提案）
 

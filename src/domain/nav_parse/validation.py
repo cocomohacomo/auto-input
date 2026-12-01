@@ -341,11 +341,6 @@ def _loop_balance_error(tokens: list[str]) -> str | None:
     return None
 
 
-def _repeat_balance_error(tokens: list[str]) -> str | None:
-    """互換エイリアス。"""
-    return _loop_balance_error(tokens)
-
-
 def validate_nav_line(line: str) -> NavValidationResult:
     """遷移コマンド行を検証し、正規化結果またはエラー位置を返す。"""
     text = line.strip()

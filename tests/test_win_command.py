@@ -91,7 +91,7 @@ class TestWinCommandExecute(unittest.TestCase):
         with (
             patch(
                 "src.infra.hardware_keyboard.send_chord_from_names",
-            ) as chord,
+            ),
             patch(
                 "src.infra.win_virtual_desktop.move_virtual_desktop",
                 return_value=1,

@@ -10,7 +10,8 @@ from pathlib import Path
 
 from src.domain.models import DATA_VIEW_SHEET, DATA_VIEW_TABLE, SheetGrid
 from src.domain.scope import flow_requires_cell_data, flow_requires_column_data
-from src.infra import fs_safe, setting_store
+from src.infra import fs_safe
+from src.infra.setting_schema import normalize_data_file_path
 from src.messages import NO_HEADER
 from src.services.data_reader import read_data, sheet_grid_from_table
 
@@ -65,7 +66,7 @@ class DataSessionMixin:
                 workbook.close()
                 return "シートがありません。"
         self._release_excel()
-        resolved = setting_store.normalize_data_file_path(path)
+        resolved = normalize_data_file_path(path)
         self.state.excel = excel
         self.state.row_results = {}
         self.state.excel_path = resolved or str(Path(path))
@@ -163,17 +164,6 @@ class DataSessionMixin:
             if self.state.current_row_index < last_index:
                 self.state.current_row_index = last_index
                 self.notify_change()
-
-    def set_current_row_index(self, index: int) -> None:
-        """データ行インデックスを設定する。"""
-        if self.state.is_inputting:
-            return
-        if self.state.excel is None or not self.state.excel.rows:
-            return
-        bounded = max(0, min(index, len(self.state.excel.rows) - 1))
-        if bounded != self.state.current_row_index:
-            self.state.current_row_index = bounded
-            self.notify_change()
 
     def table_column_preview(self) -> list[tuple[int, str, str]]:
         """テーブル表示用（列 ID / 項目名 / カレント行の値）。"""
