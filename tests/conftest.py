@@ -52,6 +52,28 @@ try:
         reset_nav_label_providers()
         step_delay_reset()
 
+    @pytest.fixture(autouse=True)
+    def _stop_leaked_hotkey_listeners(monkeypatch):
+        """テストが止め忘れたホットキー監視を、テストの後に止める。
+
+        監視スレッドは開始・停止キーを OS に登録したまま残るので、後のテストで同じキーを
+        登録できず「開始ホットキーを登録できません」になる（Windows で発生）。
+        """
+        from src.infra.hotkey_listener import HotkeyListener
+
+        started: list[HotkeyListener] = []
+        original_start = HotkeyListener.start
+
+        def start(self: HotkeyListener) -> bool:
+            started.append(self)
+            return original_start(self)
+
+        monkeypatch.setattr(HotkeyListener, "start", start)
+        yield
+        for listener in started:
+            if listener.is_running:
+                listener.stop()
+
     _DIALOG_NAMES = ("showerror", "showwarning", "showinfo", "askyesno", "askokcancel", "askyesnocancel", "askretrycancel")
 
     @pytest.fixture(autouse=True)
