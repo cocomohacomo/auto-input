@@ -5,11 +5,10 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-import ctypes
 
 from PIL import Image, ImageGrab
+from src.infra.win32_api import user32
 
-user32 = ctypes.WinDLL("user32", use_last_error=True)
 
 SM_XVIRTUALSCREEN = 76
 SM_YVIRTUALSCREEN = 77

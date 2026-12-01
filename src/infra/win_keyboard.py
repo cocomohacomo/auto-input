@@ -11,9 +11,8 @@ from ctypes import wintypes
 from src.domain import key_names
 from src.domain.key_chord import KeyChord
 from src.infra.debug_log import debug_log
+from src.infra.win32_api import INPUT, kernel32, KEYBDINPUT, MOUSEINPUT, ULONG_PTR, user32
 
-user32 = ctypes.WinDLL("user32", use_last_error=True)
-kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
 INPUT_MOUSE = 0
 INPUT_KEYBOARD = 1
@@ -95,77 +94,6 @@ class FailSafeError(Exception):
 
 class KeyboardError(Exception):
     """キー送信失敗。"""
-
-
-ULONG_PTR = (
-    ctypes.c_ulonglong
-    if ctypes.sizeof(ctypes.c_void_p) == 8
-    else ctypes.c_ulong
-)
-
-
-class MOUSEINPUT(ctypes.Structure):
-    _fields_ = [
-        ("dx", wintypes.LONG),
-        ("dy", wintypes.LONG),
-        ("mouseData", wintypes.DWORD),
-        ("dwFlags", wintypes.DWORD),
-        ("time", wintypes.DWORD),
-        ("dwExtraInfo", ULONG_PTR),
-    ]
-
-
-class KEYBDINPUT(ctypes.Structure):
-    _fields_ = [
-        ("wVk", wintypes.WORD),
-        ("wScan", wintypes.WORD),
-        ("dwFlags", wintypes.DWORD),
-        ("time", wintypes.DWORD),
-        ("dwExtraInfo", ULONG_PTR),
-    ]
-
-
-class HARDWAREINPUT(ctypes.Structure):
-    _fields_ = [
-        ("uMsg", wintypes.DWORD),
-        ("wParamL", wintypes.WORD),
-        ("wParamH", wintypes.WORD),
-    ]
-
-
-class INPUT(ctypes.Structure):
-    """Win32 INPUT（64bit では 40 バイト必須）。"""
-
-    _pack_ = 8
-
-    class _INPUT(ctypes.Union):
-        _fields_ = [
-            ("mi", MOUSEINPUT),
-            ("ki", KEYBDINPUT),
-            ("hi", HARDWAREINPUT),
-        ]
-
-    _anonymous_ = ("u",)
-    _fields_ = [
-        ("type", wintypes.DWORD),
-        ("u", _INPUT),
-    ]
-
-
-user32.SendInput.argtypes = [
-    wintypes.UINT,
-    ctypes.POINTER(INPUT),
-    ctypes.c_int,
-]
-user32.SendInput.restype = wintypes.UINT
-user32.VkKeyScanW.argtypes = [wintypes.WCHAR]
-user32.VkKeyScanW.restype = ctypes.c_short
-user32.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
-user32.MapVirtualKeyW.restype = wintypes.UINT
-user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
-user32.FindWindowW.restype = wintypes.HWND
-user32.SetForegroundWindow.argtypes = [wintypes.HWND]
-user32.SetForegroundWindow.restype = wintypes.BOOL
 
 
 def _check_failsafe() -> None:

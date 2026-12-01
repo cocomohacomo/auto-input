@@ -1,10 +1,10 @@
-﻿# Auto-Input v2.8.3 アーキテクチャ
+﻿# Auto-Input v2.8.4 アーキテクチャ
 
 ## 概要
 
-Auto-Input v2.6 は、Excel（xlsx / xls）/ CSV の表を参照しながら Windows アプリへキーボード操作を自動送信する Tkinter GUI アプリです。モード分岐は無く、全フローをコマンド列で統一します。
+Auto-Input は、Excel（xlsx / xls）/ CSV の表を参照しながら Windows アプリへキーボード操作を自動送信する Tkinter GUI アプリです。モード分岐は無く、全フローをコマンド列で統一します。
 
-- 製品／リリース版: **v2.8.3**（`src.paths.APP_VERSION`、ウィンドウタイトル）
+- 製品／リリース版: **v2.8.4**（`src.paths.APP_VERSION`、ウィンドウタイトル）
 - `config.json` スキーマ: **version 3**（`CONFIG_VERSION`。アプリ版とは別）
 - 右ペイン: **テーブル** / **シート**（`data_view_mode`: `table` / `sheet`。旧 `row` は `table`）
 - 列トークン: `[Table:N]`。セル: `[Data:シート,番地]`。`[CurrentSheet]` は GUI コンボ
@@ -16,7 +16,7 @@ gui/          Presentation（Tkinter）
 app_controller.py   Application（ユースケース・オートセーブ）
 domain/       ビジネスルール（nav_parse, scope, flow_control, cell_value）
 services/     実行・I/O（input_engine, input_router, data_reader）
-infra/        Win32・永続化（setting_store, win_*）
+infra/        Win32・永続化（setting_store, win_*。Win32 API の読み込みと型宣言は win32_api だけ）
 ```
 
 依存方向: `gui` → `app_controller` → `domain` / `services` → `infra`
@@ -40,6 +40,7 @@ infra/        Win32・永続化（setting_store, win_*）
 | `cell_value.py` | 値型 date / datetime / time / serial / text |
 | `scope.py` | 実行対象フロー数、`[Table:N]` / `[Data:sheet,A1]` 解決 |
 | `setting_store.py` | `config.json` スキーマ 3 の読書・v2 移行 |
+| `win32_api.py` | user32 / kernel32 / imm32 の読み込みと、使う関数の型宣言（argtypes / restype）・共有の構造体（`INPUT` / `RECT` / `POINT` / `MONITORINFO`）とコールバック型（`WNDENUMPROC` / `HOOKPROC`）。ほかのモジュールは `WinDLL` を呼ばず、型も宣言しない（`tests/test_win32_api.py` が確かめる）。64bit 版のハンドル切り詰めを防ぐため（v2.8.4） |
 | `fs_safe.py` | ファイル・フォルダの有無の確認（アクセス権が無い・ネットワーク切断でも例外にしない）、中を見られるか、アクセス拒否・使用中のエラーの理由文（v2.8.3） |
 | `loop_control.py` | `[Loop:N]` / `[Loop]`（上限なし）/ `[LoopRows]` / `[EndLoop]` の枠と検証（入れ子の規則、上限なしの中の操作、途中開始） |
 | `win32_capture.py` | 仮想画面キャプチャ。DPI で user32↔画素を対応。オーバーレイ選択はウィンドウ領域内へ写像 |
@@ -150,3 +151,13 @@ input_router.execute_token
 - `flow_fields`、フロー末尾の暗黙貼り付け
 - `step_wait_ms` 列、設定保存ボタン
 - Pillow 画像マッチエンジン選択
+
+## テストと CI（v2.8.4）
+
+- テストは `pytest`（`tests/`）。Windows では実際の Win32 API を使う。
+- Windows 以外では `tests/__init__.py` が `tests/_win_stub.py` を読み込み、`ctypes.WinDLL` を呼び出しを記録するだけの代用品に差し替える（`SendInput` は渡した数を返す、キーは押されていない、など）。`pyvda` が無ければ空のモジュールを置く。画面のテストは Xvfb で動かす。
+- Windows の型の大きさ・ウィンドウマネージャの最前面に頼るテストは、Windows 以外では理由を付けて飛ばす。
+- GitHub Actions（`.github/workflows/tests.yml`）
+  - `linux`（判定用）: `requirements.lock`（pyvda を除く）＋ pytest ＋ xlwt を入れ、`xvfb-run pytest`。続けて `pip-audit` で固定した依存の既知の脆弱性を確かめる。
+  - `windows`（参考）: 実際の Win32 API でテストする。Actions の Windows には操作できる画面が無く、環境の都合で落ちるテストがありうるので、失敗しても全体は失敗にしない。
+

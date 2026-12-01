@@ -119,7 +119,7 @@ class TestPhysicalScreen(unittest.TestCase):
 
         user32 = MagicMock()
         user32.SetThreadDpiAwarenessContext.return_value = 7
-        with patch("src.infra.dpi_context.ctypes.WinDLL", return_value=user32):
+        with patch("src.infra.win32_api.user32", user32):
             with physical_screen():
                 user32.SetThreadDpiAwarenessContext.assert_called_once()
         self.assertEqual(user32.SetThreadDpiAwarenessContext.call_count, 2)
@@ -131,6 +131,6 @@ class TestPhysicalScreen(unittest.TestCase):
     def test_missing_api_is_a_no_op(self) -> None:
         from src.infra.dpi_context import physical_screen
 
-        with patch("src.infra.dpi_context.ctypes.WinDLL", return_value=object()):
+        with patch("src.infra.win32_api.user32", object()):
             with physical_screen():
                 return

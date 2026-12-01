@@ -12,8 +12,8 @@ from src.domain.trigger_parse import HotkeySpec
 from src.infra.app_log import write
 from src.infra.debug_log import debug_log
 from src.infra.physical_keys import install_hook, uninstall_hook
+from src.infra.win32_api import user32
 
-user32 = ctypes.WinDLL("user32", use_last_error=True)
 
 WM_HOTKEY = 0x0312
 WM_QUIT = 0x0012
