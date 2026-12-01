@@ -40,6 +40,8 @@ infra/        Win32・永続化（setting_store, win_*）
 | `cell_value.py` | 値型 date / datetime / time / serial / text |
 | `scope.py` | 実行対象フロー数、`[Table:N]` / `[Data:sheet,A1]` 解決 |
 | `setting_store.py` | `config.json` スキーマ 3 の読書・v2 移行 |
+| `fs_safe.py` | ファイル・フォルダの有無の確認（アクセス権が無い・ネットワーク切断でも例外にしない）、中を見られるか、アクセス拒否・使用中のエラーの理由文（v2.8.3） |
+| `loop_control.py` | `[Loop:N]` / `[Loop]`（上限なし）/ `[LoopRows]` / `[EndLoop]` の枠と検証（入れ子の規則、上限なしの中の操作、途中開始） |
 | `win32_capture.py` | 仮想画面キャプチャ。DPI で user32↔画素を対応。オーバーレイ選択はウィンドウ領域内へ写像 |
 
 ## 実行フロー
