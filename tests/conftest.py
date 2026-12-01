@@ -52,5 +52,31 @@ try:
         reset_nav_label_providers()
         step_delay_reset()
 
+    _DIALOG_NAMES = ("showerror", "showwarning", "showinfo", "askyesno", "askokcancel", "askyesnocancel", "askretrycancel")
+
+    @pytest.fixture(autouse=True)
+    def _no_blocking_dialogs(monkeypatch):
+        """テスト中のメッセージボックスで止まらないようにする。
+
+        本物のダイアログは押す人がいないと戻らない（CI では永久に待つ）。ここでは表示せず記録だけし、
+        テストが自分で差し替えていないダイアログが出たら、その内容でテストを失敗にする。
+        """
+        from tkinter import messagebox
+
+        shown: list[str] = []
+
+        def recorder(name: str):
+            def show(title: object = "", message: object = "", **_kwargs: object) -> object:
+                shown.append(f"{name}: {title} / {message}")
+                return False if name.startswith("ask") else "ok"
+
+            return show
+
+        for name in _DIALOG_NAMES:
+            monkeypatch.setattr(messagebox, name, recorder(name))
+        yield
+        if shown:
+            pytest.fail("想定していないダイアログが出ました:\n" + "\n".join(shown), pytrace=False)
+
 except ImportError:  # pytest 以外（unittest）で実行するとき
     pass
