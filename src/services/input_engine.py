@@ -1236,6 +1236,9 @@ class InputEngine:
             )
         image_template_id: str | None = None
         flow_order = steps[pc].order
+        action: FlowAction
+        skip_index: int | None
+        message: str | None
         if is_data_token(token):
             pending = resolve_data_token_value(token, context)
             if pending is None:

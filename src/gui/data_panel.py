@@ -20,7 +20,7 @@ from src.gui.sheet_viewer import (
     MENU_INSERT_BEFORE,
     SheetViewer,
 )
-from src.gui.tree_column_fit import fit_treeview_columns
+from src.gui.tree_column_fit import ColumnSpec, fit_treeview_columns
 from src.gui.widgets import Tooltip
 from src.infra import fs_safe
 from src.infra.debug_log import debug_log
@@ -47,7 +47,7 @@ def build_table_column_token(data_id: int | str) -> str:
 class DataPanel(ttk.Frame):
     """右ペインのテーブル／シートプレビュー。"""
 
-    _COL_RATIOS: tuple[tuple[str, float, str], ...] = (
+    _COL_RATIOS: tuple[ColumnSpec, ...] = (
         ("id", 0.12, tk.CENTER),
         ("name", 0.38, tk.W),
         ("value", 0.50, tk.W),
@@ -252,7 +252,7 @@ class DataPanel(ttk.Frame):
             self._hscroll.grid_remove()
             self.tree.xview_moveto(0)
 
-    def _on_tree_xscroll(self, first: str, last: str) -> None:
+    def _on_tree_xscroll(self, first: float | str, last: float | str) -> None:
         if self._hscroll.winfo_ismapped():
             self._hscroll.set(first, last)
 
@@ -481,7 +481,7 @@ class DataPanel(ttk.Frame):
             return False
         return bool(self.selected_table_token())
 
-    def _on_table_right_click(self, event: object = None) -> None:
+    def _on_table_right_click(self, event: tk.Event | None = None) -> None:
         if self._sheet_visible:
             return
         if event is None or not hasattr(event, "x"):

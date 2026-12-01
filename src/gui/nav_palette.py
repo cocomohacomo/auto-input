@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+import functools
+
 import re
 import tkinter as tk
 from collections.abc import Callable
@@ -162,7 +164,8 @@ class FlowFrame(ttk.Frame):
             self.relayout()
 
     def relayout(self) -> None:
-        children = self.winfo_children()
+        # 子のウィンドウ（Toplevel）は並べない。
+        children = [child for child in self.winfo_children() if isinstance(child, tk.Widget)]
         width = self._width or self.winfo_width()
         if not children or width <= 1:
             return
@@ -425,7 +428,7 @@ class MiniNavPalette(tk.Toplevel):
                     style="PaletteKey.TButton",
                     width=-3,
                     takefocus=False,
-                    command=lambda k=key: self._insert_key(k),
+                    command=functools.partial(self._insert_key, key),
                 )
         self.after_idle(self._relayout_key_flows)
 

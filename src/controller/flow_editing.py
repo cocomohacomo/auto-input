@@ -6,6 +6,7 @@ AppController（src/app_controller.py）が継承する。状態は AppControlle
 
 from __future__ import annotations
 
+from src.controller.host import ControllerHost
 from src.controller.app_state import MIN_FLOWS
 from src.controller import nav_lists
 from src.domain.image_template import ImageTemplate, MAX_IMAGE_TEMPLATES
@@ -16,7 +17,7 @@ from src.domain.scope import header_name_to_data_id, is_blank_command
 from src.messages import NAV_PARSE_WARNING
 
 
-class FlowEditingMixin:
+class FlowEditingMixin(ControllerHost):
     """フロー（コマンド・ラベル・フロー制御）と画像テンプレートの編集、一覧表示用の行。"""
 
     def _image_template_label(self, template_id: str) -> str | None:

@@ -158,7 +158,18 @@ input_router.execute_token
 - Windows 以外では `tests/__init__.py` が `tests/_win_stub.py` を読み込み、`ctypes.WinDLL` を呼び出しを記録するだけの代用品に差し替える（`SendInput` は渡した数を返す、キーは押されていない、など）。`pyvda` が無ければ空のモジュールを置く。画面のテストは Xvfb で動かす。
 - Windows の型の大きさ・ウィンドウマネージャの最前面に頼るテストは、Windows 以外では理由を付けて飛ばす。
 - GitHub Actions（`.github/workflows/tests.yml`）
-  - `linux`（判定用）: `requirements.lock`（pyvda を除く）＋ pytest ＋ xlwt を入れ、`pyflakes src tests`（使っていない import・未定義の名前を 0 件に保つ）、`xvfb-run pytest`。続けて `pip-audit` で固定した依存の既知の脆弱性を確かめる。
+  - `linux`（判定用）: `requirements.lock`（pyvda を除く）＋ pytest ＋ xlwt を入れ、`pyflakes src tests`（使っていない import・未定義の名前を 0 件に保つ）、`mypy`（`mypy.ini`。Windows として型を検査し、エラー 0 件を保つ）、`xvfb-run pytest`。続けて `pip-audit` で固定した依存の既知の脆弱性を確かめる。
   - `windows`（判定用）: 実際の Win32 API でテストする。テスト名を 1 件ずつ出し、60 秒止まったら全スレッドの呼び出し位置を出力、120 秒で打ち切る（止まったテストを特定するため）。Actions の Windows はサーバー版で仮想デスクトップが無いので、pyvda は代用品を使う。
 - テストの共通の決まり（`tests/conftest.py`）: メッセージボックスは表示せず記録し、テストが差し替えていないものが出たらその文言で失敗にする（CI で押す人がいないダイアログを永久に待たないため）。テストが止め忘れたホットキー監視はテストの後に止める（OS に登録したキーが残り、後のテストの登録が失敗するため）。
+
+## mixin の型（host クラス）
+
+`AppController` と `AutoInputApp` は、役割ごとの mixin を合わせて作る。mixin は単独では相手の属性やメソッドを知らないので、型チェッカーに見えるよう「合わせた後に在るもの」を宣言する土台クラスを置き、各 mixin はそれを継承する。
+
+| 土台 | 継承する mixin | 中身 |
+| --- | --- | --- |
+| `src/controller/host.py` の `ControllerHost` | FlowEditing / DataSession / RunControl / Settings | `state`・`_engine` などの属性と、ほかの mixin・本体のメソッドの型 |
+| `src/gui/app_host.py` の `AppHost` | FlowGridView / FlowActions / AppDialogs / AppMenu | `root`・`controller`・`tree` などの部品と、ほかの mixin・本体のメソッドの型 |
+
+宣言は `if TYPE_CHECKING:` の中だけに書くので、実行時には何も足さない。mixin にメソッドを足して別の mixin から呼ぶときは、ここにも型を書く（定義と食い違うと mypy が知らせる）。
 

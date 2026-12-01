@@ -92,7 +92,7 @@ class SettingsDialog(tk.Toplevel):
         super().__init__(parent)
         self.title("設定")
         self.resizable(False, False)
-        self.transient(parent)
+        self.transient(parent.winfo_toplevel())
         self.grab_set()
         self._on_apply = on_apply
         self._on_import = on_import
@@ -150,7 +150,7 @@ class SettingsDialog(tk.Toplevel):
         box.columnconfigure(1, weight=1)
         return box
 
-    def _hint(self, parent: ttk.Frame, text: str, *, row: int) -> None:
+    def _hint(self, parent: tk.Misc, text: str, *, row: int) -> None:
         """欄の下に薄い説明を置く。"""
         ttk.Label(parent, text=text, foreground=_HINT_FG, wraplength=_HINT_WRAP).grid(
             row=row,
@@ -161,7 +161,7 @@ class SettingsDialog(tk.Toplevel):
             pady=(2, 0),
         )
 
-    def _label(self, parent: ttk.Frame, text: str, *, row: int) -> None:
+    def _label(self, parent: tk.Misc, text: str, *, row: int) -> None:
         """左ラベル列。"""
         ttk.Label(parent, text=text, width=_LABEL_WIDTH, anchor=tk.W).grid(
             row=row,

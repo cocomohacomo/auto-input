@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -153,7 +155,7 @@ def normalize_recent_scenarios(value: object) -> list[str]:
     return paths[:MAX_RECENT_SCENARIOS]
 
 
-def normalize_options(data: dict) -> dict[str, object]:
+def normalize_options(data: dict) -> dict[str, Any]:
     """config の dict から v2.7 の項目を読む。"""
     return {
         "stop_hotkey": normalize_optional_hotkey(data.get("stop_hotkey"), DEFAULT_STOP_HOTKEY),
@@ -179,7 +181,7 @@ def _looks_like_trigger(line: str) -> bool:
 
 def _parse_schema_version(value: object) -> int:
     """スキーマ番号。解釈できない値は 1。"""
-    if isinstance(value, bool) or value is None:
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         return 1
     try:
         version = int(value)
@@ -223,6 +225,8 @@ def normalize_flow_column_widths(value: object) -> dict[str, int]:
     result: dict[str, int] = {}
     for name in FLOW_COLUMN_NAMES:
         raw = value.get(name)
+        if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+            return {}
         try:
             width = int(raw)
         except (TypeError, ValueError):

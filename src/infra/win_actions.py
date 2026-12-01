@@ -167,7 +167,7 @@ def run_program(path: str, args: str = "") -> None:
             # 引数は書いたとおりにコマンドラインへ渡す（空白や引用符を分割しない）。
             subprocess.Popen(f'"{path}" {args}', close_fds=True)
         else:
-            os.startfile(path)  # type: ignore[attr-defined]
+            os.startfile(path)
     except (OSError, AttributeError, ValueError) as exc:
         raise ActionError(f"「{path}」を起動できません（{exc}）") from exc
 

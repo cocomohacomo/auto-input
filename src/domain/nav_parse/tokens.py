@@ -218,11 +218,11 @@ def value_send_mode(token: str) -> str | None:
     表・セルの既定は paste、文字列・日時・シート名の既定は type。旧 append は type。
     """
     if is_data_token(token):
-        mode = data_token_mode(token)
-        return SEND_MODE_TYPE if mode == "append" else mode
+        data_mode = data_token_mode(token)
+        return SEND_MODE_TYPE if data_mode == "append" else data_mode
     if is_generated_text_token(token):
-        _inner, mode = split_send_mode(token)
-        return mode or SEND_MODE_TYPE
+        _inner, text_mode = split_send_mode(token)
+        return text_mode or SEND_MODE_TYPE
     return None
 
 

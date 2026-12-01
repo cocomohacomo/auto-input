@@ -319,7 +319,7 @@ def _csv_replacement_ratio(text: str) -> float:
     return text.count("\ufffd") / len(text)
 
 
-def _detect_csv_dialect(sample: str) -> csv.Dialect:
+def _detect_csv_dialect(sample: str) -> type[csv.Dialect]:
     """カンマ／タブ／セミコロン／パイプを推定する。失敗時は excel。"""
     try:
         return csv.Sniffer().sniff(sample, delimiters=",\t;|")

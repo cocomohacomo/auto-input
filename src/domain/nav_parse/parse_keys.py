@@ -315,10 +315,10 @@ def _parse_plus_hold_bracket(inner: str) -> str | None:
                 return None
             keys.append(key)
         else:
-            key = _parse_key_label(part)
-            if key is None:
+            hold_key = _parse_key_label(part)
+            if hold_key is None:
                 return None
-            keys.append(key)
+            keys.append(hold_key)
     hold_keys = keys[:-1]
     action_keys = [keys[-1]] * repeat
     try:
