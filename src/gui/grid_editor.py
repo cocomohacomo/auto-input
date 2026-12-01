@@ -19,7 +19,6 @@ class DataGridEditor:
 
     LABEL_COL = "#2"
     COMMAND_COL = "#3"
-    SENT_DATA_COL = "#4"
     FLOW_COL = "#5"
     GRID_COLS = ("#1", "#2", "#3", "#4", "#5")
     DEFAULT_EDITABLE_COLS = frozenset({LABEL_COL, COMMAND_COL})

@@ -28,7 +28,6 @@ from src.domain.scope import (
     referenced_data_sheets,
 )
 from src.domain.trigger_parse import (
-    DEFAULT_HOTKEY,
     HotkeyFormatError,
     hotkey_description,
     parse_hotkey,
@@ -98,10 +97,6 @@ class RunControlMixin:
         self.stop_input()
         self._engine.join(timeout=timeout)
         return not self._engine.is_running
-
-    def is_engine_running(self) -> bool:
-        """入力ワーカーが生存しているか。"""
-        return self._engine.is_running
 
     def _restart_hotkey_listener(self) -> str | None:
         """ホットキーを再登録する。失敗時は説明を返す。
@@ -311,12 +306,6 @@ class RunControlMixin:
         """登録失敗をダイアログ表示用に残す。"""
         if error and not self.pending_error:
             self.pending_error = error
-
-    def set_trigger_command(self, command: str) -> None:
-        """開始ホットキー文字列を保持する。"""
-        if self.state.is_inputting:
-            return
-        self.state.trigger_command = command.strip() or DEFAULT_HOTKEY
 
     def apply_hotkey(self) -> None:
         """ホットキー監視を現在の設定で再登録する。"""

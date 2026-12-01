@@ -970,10 +970,6 @@ class InputEngine:
         """対応する [EndLoop] の位置を返す。"""
         return find_token_loop_end(tokens, start)
 
-    def _find_repeat_end(self, tokens: list[str], start: int) -> int | None:
-        """互換エイリアス。"""
-        return self._find_loop_end(tokens, start)
-
     @staticmethod
     def _innermost_rows_frame(frames: list[LoopFrame]) -> int | None:
         """行ループ枠のインデックス。無ければ None。"""

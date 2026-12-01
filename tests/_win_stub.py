@@ -35,7 +35,7 @@ def _pyvda_usable() -> bool:
     if importlib.util.find_spec("pyvda") is None:
         return False
     try:
-        import pyvda  # noqa: F401
+        importlib.import_module("pyvda")
     except Exception:  # noqa: BLE001 - NotImplementedError（Windows 10 以降のデスクトップ版だけ）など
         return False
     return True

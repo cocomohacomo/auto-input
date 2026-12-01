@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from src.controller.app_state import MIN_FLOWS
 from src.controller import nav_lists
-from src.domain.image_template import ImageTemplate, MAX_IMAGE_TEMPLATES, validate_template_id
+from src.domain.image_template import ImageTemplate, MAX_IMAGE_TEMPLATES
 from src.domain.flow_control import FlowControl, format_flow_control_summary
 from src.domain.loop_control import is_loop_marker_command
 from src.domain.nav_parse import normalize_nav_line, validate_nav_line
@@ -320,35 +320,6 @@ class FlowEditingMixin:
         if self.state.is_inputting:
             return
         self.state.image_templates = templates[:MAX_IMAGE_TEMPLATES]
-        self._autosave()
-        self.notify_change()
-
-    def add_image_template(self, item: ImageTemplate) -> str | None:
-        """画像テンプレートを追加する。エラー時はメッセージ。"""
-        if self.state.is_inputting:
-            return "実行中は画像テンプレートを変更できません。"
-        if len(self.state.image_templates) >= MAX_IMAGE_TEMPLATES:
-            return f"画像テンプレートは最大{MAX_IMAGE_TEMPLATES}件です。"
-        ok, message = validate_template_id(item.template_id)
-        if not ok:
-            return message
-        for existing in self.state.image_templates:
-            if existing.template_id == item.template_id:
-                return "同じ ID の画像が既に登録されています。"
-        self.state.image_templates.append(item)
-        self._autosave()
-        self.notify_change()
-        return None
-
-    def remove_image_template(self, template_id: str) -> None:
-        """画像テンプレートを削除する。"""
-        if self.state.is_inputting:
-            return
-        self.state.image_templates = [
-            item
-            for item in self.state.image_templates
-            if item.template_id != template_id
-        ]
         self._autosave()
         self.notify_change()
 

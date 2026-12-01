@@ -559,11 +559,6 @@ def loop_token_count(token: str) -> int:
     return count
 
 
-def repeat_token_count(token: str) -> int:
-    """loop:N / repeat:N から繰り返し回数を返す（互換エイリアス）。"""
-    return loop_token_count(token)
-
-
 def _build_image_token(
     template_id: str,
     confidence: str = "",
