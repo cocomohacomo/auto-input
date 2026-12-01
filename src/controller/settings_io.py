@@ -10,7 +10,7 @@ from src.controller import nav_lists
 from src.domain.flow_control import normalize_max_skip_count
 from src.domain.scope import invalid_command_orders
 from src.domain.trigger_parse import DEFAULT_HOTKEY, hotkey_error
-from src.infra import setting_store
+from src.infra import fs_safe, setting_store
 from src.infra.setting_schema import OPTION_FIELDS
 from src.messages import CONFIG_SAVE_ERROR, invalid_commands_loaded_message
 
@@ -113,6 +113,9 @@ class SettingsMixin:
             )
             return None
         except OSError as exc:
+            reason = fs_safe.access_error_reason(exc)
+            if reason:
+                return f"{CONFIG_SAVE_ERROR}{reason}。（{exc}）"
             return f"{CONFIG_SAVE_ERROR} ({exc})"
 
     def set_command_interval_ms(self, value: int) -> None:
@@ -289,5 +292,13 @@ class SettingsMixin:
 
     def _autosave(self) -> None:
         err = self.try_save()
-        if err:
-            self.pending_error = err
+        if not err:
+            self._autosave_error_shown = None
+            return
+        # 保存できないフォルダ（アクセス権が無いなど）では編集のたびに失敗する。
+        # 同じ失敗は 1 回だけ画面で知らせ、あとはステータスバーに出す。
+        if err == getattr(self, "_autosave_error_shown", None):
+            self.state.status_message = err
+            return
+        self._autosave_error_shown = err
+        self.pending_error = err

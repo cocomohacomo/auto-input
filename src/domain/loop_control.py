@@ -8,10 +8,12 @@ from typing import Literal
 from src.domain.nav_parse import (
     current_row_token_action,
     is_current_row_token,
+    is_delay_token,
     is_loop_count_token,
     is_loop_end_token,
     is_loop_rows_token,
     is_loop_start_token,
+    is_unlimited_loop_token,
     parse_nav_line,
 )
 
@@ -29,7 +31,8 @@ class LoopFrame:
     kind: LoopKind
     body_start: int
     end: int
-    remaining: int = 0
+    remaining: int = 0  # 回数ループの残り周回。負なら上限なし（[Loop]）
+    laps: int = 0  # 回り終えた周回数
 
     @property
     def is_rows(self) -> bool:
@@ -64,13 +67,43 @@ def count_loop_wraps_rows_error(tokens_by_flow: list[list[str]]) -> tuple[int, s
             elif is_loop_rows_token(token):
                 if "count" in stack:
                     return index + 1, (
-                        "[Loop:N] の中に [LoopRows] は置けません"
+                        "[Loop] / [Loop:N] の中に [LoopRows] は置けません"
                         "（2 周目以降は最後の行から始まり、最後の行を二重に入力します）。"
                         "行ごとに N 回なら [LoopRows] の中に [Loop:N] を置いてください"
                     )
                 stack.append("rows")
             elif is_loop_end_token(token) and stack:
                 stack.pop()
+    return None
+
+
+def unlimited_loop_without_action_error(tokens_by_flow: list[list[str]]) -> tuple[int, str] | None:
+    """回数を書かない [Loop] の中に操作が 1 つも無ければ (フロー番号, 理由)。
+
+    待ち時間やループの印だけを回り続けると、何もせずに CPU を使い続けるため。
+    """
+    stack: list[list] = []  # [開始フロー番号, 上限なしか, 中に操作があったか]
+    for index, tokens in enumerate(tokens_by_flow):
+        for token in tokens:
+            if is_loop_start_token(token):
+                stack.append([index + 1, is_unlimited_loop_token(token), False])
+                continue
+            if is_loop_end_token(token):
+                if not stack:
+                    continue
+                start_flow, unlimited, has_action = stack.pop()
+                if unlimited and not has_action:
+                    return start_flow, (
+                        "[Loop]（上限なし）の中に操作がありません。"
+                        "キー入力などの操作を 1 つ以上入れてください"
+                    )
+                if has_action and stack:
+                    stack[-1][2] = True
+                continue
+            if is_delay_token(token):
+                continue
+            for frame in stack:
+                frame[2] = True
     return None
 
 

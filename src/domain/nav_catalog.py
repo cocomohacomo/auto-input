@@ -292,6 +292,12 @@ def _control_suggestions() -> list[NavCommandSuggestion]:
             keywords="loop repeat 繰り返し ループ for",
         ),
         NavCommandSuggestion(
+            token="[Loop]",
+            tip="上限なしループ開始（停止キーか、条件分岐でループの外へ飛ぶまで回る）",
+            category="制御",
+            keywords="loop 無限 上限なし ずっと 繰り返し ループ while",
+        ),
+        NavCommandSuggestion(
             token="[LoopRows]",
             tip="データ行ループ開始（最終行のあと [EndLoop] の次へ進む）",
             category="制御",

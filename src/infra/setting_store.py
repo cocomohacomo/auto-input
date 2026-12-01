@@ -84,18 +84,21 @@ def _atomic_write_text(path: Path, text: str) -> None:
     try:
         os.replace(temporary, path)
     except OSError:
-        if temporary.exists():
-            temporary.unlink()
+        try:
+            if temporary.exists():
+                temporary.unlink()
+        except OSError:
+            pass
         raise
 
 
 def _backup_unreadable_config(path: Path) -> str | None:
     """壊れた config を退避する。既存の .bak は上書きしない。"""
     backup = path.with_name(path.name + ".bak")
-    target = backup if not backup.exists() else path.with_name(
-        path.name + ".broken",
-    )
     try:
+        target = backup if not backup.exists() else path.with_name(
+            path.name + ".broken",
+        )
         shutil.copy2(path, target)
     except OSError:
         return None
@@ -131,9 +134,9 @@ def _load_from_disk() -> SettingFile:
     global _load_warning, _config_write_blocked
     _config_write_blocked = False
     json_path = config_path()
-    if not json_path.exists():
-        return SettingFile(commands=[""])
     try:
+        if not json_path.exists():
+            return SettingFile(commands=[""])
         text = json_path.read_text(encoding="utf-8-sig")
     except OSError as exc:
         _config_write_blocked = True

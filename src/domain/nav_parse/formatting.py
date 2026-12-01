@@ -48,7 +48,7 @@ from src.domain.nav_parse.tokens import (
     is_stop_token,
     is_text_token,
     is_wait_image_token,
-    loop_token_count,
+    loop_token_label,
     now_token_format,
     skip_token_flow,
     text_token_content,
@@ -245,7 +245,7 @@ def _format_token(token: str) -> str:
     if is_loop_rows_token(token):
         return "[LoopRows]"
     if is_loop_count_token(token):
-        return f"[Loop:{loop_token_count(token)}]"
+        return loop_token_label(token)
     if is_loop_end_token(token):
         return "[EndLoop]"
     if is_chord_token(token):

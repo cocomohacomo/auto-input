@@ -1,10 +1,10 @@
-﻿# Auto-Input v2.8.2 アーキテクチャ
+﻿# Auto-Input v2.8.3 アーキテクチャ
 
 ## 概要
 
 Auto-Input v2.6 は、Excel（xlsx / xls）/ CSV の表を参照しながら Windows アプリへキーボード操作を自動送信する Tkinter GUI アプリです。モード分岐は無く、全フローをコマンド列で統一します。
 
-- 製品／リリース版: **v2.8.2**（`src.paths.APP_VERSION`、ウィンドウタイトル）
+- 製品／リリース版: **v2.8.3**（`src.paths.APP_VERSION`、ウィンドウタイトル）
 - `config.json` スキーマ: **version 3**（`CONFIG_VERSION`。アプリ版とは別）
 - 右ペイン: **テーブル** / **シート**（`data_view_mode`: `table` / `sheet`。旧 `row` は `table`）
 - 列トークン: `[Table:N]`。セル: `[Data:シート,番地]`。`[CurrentSheet]` は GUI コンボ
@@ -40,6 +40,8 @@ infra/        Win32・永続化（setting_store, win_*）
 | `cell_value.py` | 値型 date / datetime / time / serial / text |
 | `scope.py` | 実行対象フロー数、`[Table:N]` / `[Data:sheet,A1]` 解決 |
 | `setting_store.py` | `config.json` スキーマ 3 の読書・v2 移行 |
+| `fs_safe.py` | ファイル・フォルダの有無の確認（アクセス権が無い・ネットワーク切断でも例外にしない）、中を見られるか、アクセス拒否・使用中のエラーの理由文（v2.8.3） |
+| `loop_control.py` | `[Loop:N]` / `[Loop]`（上限なし）/ `[LoopRows]` / `[EndLoop]` の枠と検証（入れ子の規則、上限なしの中の操作、途中開始） |
 | `win32_capture.py` | 仮想画面キャプチャ。DPI で user32↔画素を対応。オーバーレイ選択はウィンドウ領域内へ写像 |
 
 ## 実行フロー

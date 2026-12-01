@@ -22,6 +22,7 @@ from src.gui.sheet_viewer import (
 )
 from src.gui.tree_column_fit import fit_treeview_columns
 from src.gui.widgets import Tooltip
+from src.infra import fs_safe
 from src.infra.debug_log import debug_log
 
 DATA_FILE_TYPES: tuple[tuple[str, str], ...] = (
@@ -78,6 +79,7 @@ class DataPanel(ttk.Frame):
             Callable[[str, bool], None] | None
         ) = None,
         on_append_data_cell: Callable[[str], None] | None = None,
+        data_loaded: Callable[[], bool] | None = None,
     ) -> None:
         super().__init__(parent)
         self._on_load = on_load
@@ -97,6 +99,7 @@ class DataPanel(ttk.Frame):
         self._current_sheet = current_sheet
         self._set_current_sheet = set_current_sheet
         self._sheet_grid = sheet_grid
+        self._data_loaded = data_loaded
         self._on_insert_data_cell = on_insert_data_cell
         self._on_append_data_cell = on_append_data_cell
         self._data_folder = data_folder
@@ -198,11 +201,7 @@ class DataPanel(ttk.Frame):
         # データ未読込のとき、空の表の代わりに何をすればよいかを出す（クリックでファイル選択）。
         self.empty_hint = tk.Label(
             preview_frame,
-            text=(
-                "データファイル（Excel / CSV）を読み込むと、\n"
-                "カレント行の値がここに出ます。\n\n"
-                "［ファイル選択］またはここをクリック"
-            ),
+            text=self._empty_hint_text(""),
             fg="#5f6b7a",
             bg="#ffffff",
             justify=tk.CENTER,
@@ -288,9 +287,27 @@ class DataPanel(ttk.Frame):
     def set_data_folder(self, folder: str) -> None:
         self._data_folder = folder
 
-    def _browse(self) -> None:
-        if self._is_blocked():
-            return
+    def _initial_dir(self) -> str | None:
+        """ファイル選択の開始フォルダ。前回のフォルダが無ければ、残っている親フォルダ。
+
+        前回のファイルやフォルダが消えた・ネットワークが切れた・アクセスできないときも
+        例外にしない（ここで止まるとファイル選択が開かなくなる）。
+        """
+        candidates = [self._data_folder]
+        path = self._excel_path()
+        if path:
+            candidates.append(str(Path(path).parent))
+        for text in candidates:
+            if not text or not str(text).strip():
+                continue
+            current = Path(text)
+            for folder in (current, *current.parents):
+                # アクセス権の無いフォルダは「在る」と判定されても中を開けないので飛ばす。
+                if fs_safe.is_dir(folder) and fs_safe.can_list_dir(folder):
+                    return str(folder)
+        return None
+
+    def _ask_data_file(self) -> str:
         from src.gui.window_utils import shrink_open_file_dialog
 
         dialog_kwargs: dict = {
@@ -298,16 +315,47 @@ class DataPanel(ttk.Frame):
             "filetypes": list(DATA_FILE_TYPES),
             "parent": self.winfo_toplevel(),
         }
-        if self._data_folder and Path(self._data_folder).is_dir():
-            dialog_kwargs["initialdir"] = self._data_folder
+        initial = self._initial_dir()
+        if initial:
+            dialog_kwargs["initialdir"] = initial
         # OS 既定のファイル選択が過大になりがちなので、表示後に縮小する。
         shrink_open_file_dialog(title=str(dialog_kwargs["title"]))
-        path = filedialog.askopenfilename(**dialog_kwargs)
+        try:
+            return str(filedialog.askopenfilename(**dialog_kwargs) or "")
+        except tk.TclError as exc:
+            # 開始フォルダが原因で開けないときは、指定なしでもう一度開く。
+            debug_log("data_panel.browse.retry", error=repr(exc))
+            dialog_kwargs.pop("initialdir", None)
+            return str(filedialog.askopenfilename(**dialog_kwargs) or "")
+
+    def _browse(self) -> None:
+        if self._is_blocked():
+            return
+        try:
+            path = self._ask_data_file()
+        except Exception as exc:  # noqa: BLE001 - 黙って何も起きないより、理由を見せる
+            debug_log("data_panel.browse.failed", error=repr(exc))
+            messagebox.showerror("ファイル選択", f"ファイル選択を開けませんでした（{exc}）。", parent=self.winfo_toplevel())
+            return
         if not path:
             return
         err = self._on_load(path)
         if err:
             messagebox.showerror("エラー", err)
+
+    @staticmethod
+    def _empty_hint_text(missing_name: str) -> str:
+        if missing_name:
+            return (
+                f"前回のデータファイル「{missing_name}」が\n"
+                "見つからないか、読み込めません。\n\n"
+                "［ファイル選択］またはここをクリック"
+            )
+        return (
+            "データファイル（Excel / CSV）を読み込むと、\n"
+            "カレント行の値がここに出ます。\n\n"
+            "［ファイル選択］またはここをクリック"
+        )
 
     def _clear(self) -> None:
         if self._is_blocked():
@@ -541,12 +589,14 @@ class DataPanel(ttk.Frame):
         """表示を更新する。中身が同じときはボタン状態だけ変える。"""
         path = self._excel_path()
         row_label = self._row_label_text()
-        self.file_status_label.config(
-            text=Path(path).name if path else "（未選択）",
-        )
-        if path:
+        # 設定に残ったファイルが見つからない・読めないときは、未読込と分かるように出す。
+        missing = bool(path) and self._data_loaded is not None and not self._data_loaded()
+        name = Path(path).name if path else "（未選択）"
+        self.file_status_label.config(text=f"{name}（読み込めません）" if missing else name)
+        if path and not missing:
             self.empty_hint.place_forget()
         else:
+            self.empty_hint.config(text=self._empty_hint_text(name if missing else ""))
             self.empty_hint.place(relx=0.5, rely=0.4, anchor=tk.CENTER)
         self.row_label.config(text=row_label)
         mode = self._view_mode()
