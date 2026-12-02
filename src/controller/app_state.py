@@ -30,7 +30,7 @@ class AppState:
     flow_labels: list[str] = field(default_factory=list)
     flow_controls: list[FlowControl] = field(default_factory=list)
     migration_fields: list[str] = field(default_factory=list)
-    flow_sent_data: list[str] = field(default_factory=list)
+    flow_evaluated_values: list[str] = field(default_factory=list)
     image_templates: list[ImageTemplate] = field(default_factory=list)
     image_default_confidence: float = DEFAULT_CONFIDENCE
     execution_flow_count: int = 0

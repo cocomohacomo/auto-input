@@ -101,7 +101,7 @@ class DataSessionMixin(ControllerHost):
         self.state.current_row_index = 0
         self.state.current_sheet_name = ""
         self._sheet_grid_cache.clear()
-        self.state.flow_sent_data = [""] * len(self.state.commands)
+        self.state.flow_evaluated_values = [""] * len(self.state.commands)
         self._sync_nav_suggestions()
         self.state.status_message = DATA_CLEARED
         self._autosave()

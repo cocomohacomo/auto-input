@@ -32,7 +32,7 @@ def insert_at(
     *,
     flow_labels: list[str] | None = None,
     flow_controls: list[FlowControl] | None = None,
-    flow_sent_data: list[str] | None = None,
+    flow_evaluated_values: list[str] | None = None,
 ) -> None:
     """index に空フローを挿入する。"""
     commands.insert(index, "")
@@ -40,8 +40,8 @@ def insert_at(
         flow_labels.insert(index, "")
     if flow_controls is not None:
         flow_controls.insert(index, FlowControl())
-    if flow_sent_data is not None:
-        flow_sent_data.insert(index, "")
+    if flow_evaluated_values is not None:
+        flow_evaluated_values.insert(index, "")
 
 
 def remove_at(
@@ -50,7 +50,7 @@ def remove_at(
     *,
     flow_labels: list[str] | None = None,
     flow_controls: list[FlowControl] | None = None,
-    flow_sent_data: list[str] | None = None,
+    flow_evaluated_values: list[str] | None = None,
 ) -> None:
     """index のフローを削除する。"""
     del commands[index]
@@ -58,8 +58,8 @@ def remove_at(
         del flow_labels[index]
     if flow_controls is not None:
         del flow_controls[index]
-    if flow_sent_data is not None and index < len(flow_sent_data):
-        del flow_sent_data[index]
+    if flow_evaluated_values is not None and index < len(flow_evaluated_values):
+        del flow_evaluated_values[index]
 
 
 def swap_at(
@@ -69,7 +69,7 @@ def swap_at(
     *,
     flow_labels: list[str] | None = None,
     flow_controls: list[FlowControl] | None = None,
-    flow_sent_data: list[str] | None = None,
+    flow_evaluated_values: list[str] | None = None,
 ) -> None:
     """index_a と index_b のフローを入れ替える。"""
     commands[index_a], commands[index_b] = (
@@ -86,9 +86,9 @@ def swap_at(
             flow_controls[index_b],
             flow_controls[index_a],
         )
-    if flow_sent_data is not None:
-        ensure_length(flow_sent_data, max(index_a, index_b) + 1, "")
-        flow_sent_data[index_a], flow_sent_data[index_b] = (
-            flow_sent_data[index_b],
-            flow_sent_data[index_a],
+    if flow_evaluated_values is not None:
+        ensure_length(flow_evaluated_values, max(index_a, index_b) + 1, "")
+        flow_evaluated_values[index_a], flow_evaluated_values[index_b] = (
+            flow_evaluated_values[index_b],
+            flow_evaluated_values[index_a],
         )

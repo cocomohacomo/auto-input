@@ -216,7 +216,7 @@ class InputEngine(LoopMachineMixin):
         on_error: Callable[[str], None] | None = None,
         on_stopped: Callable[[str | None], None] | None = None,
         on_progress: Callable[[int], None] | None = None,
-        on_sent_data: Callable[[int, str], None] | None = None,
+        on_evaluated_value: Callable[[int, str], None] | None = None,
         on_notice: Callable[[str], None] | None = None,
         on_warning: Callable[[str], None] | None = None,
         on_current_row: Callable[[int], None] | None = None,
@@ -227,7 +227,7 @@ class InputEngine(LoopMachineMixin):
         self._on_error = on_error
         self._on_stopped = on_stopped
         self._on_progress = on_progress
-        self._on_sent_data = on_sent_data
+        self._on_evaluated_value = on_evaluated_value
         self._on_notice = on_notice
         self._on_warning = on_warning
         self._on_current_row = on_current_row
@@ -438,11 +438,11 @@ class InputEngine(LoopMachineMixin):
                 self._notice(target_switched_message(win_window.window_title(hwnd)))
         return hwnd
 
-    def _notify_sent_data(self, flow_order: int, text: str) -> None:
-        if self._on_sent_data is None:
+    def _notify_evaluated_value(self, flow_order: int, text: str) -> None:
+        if self._on_evaluated_value is None:
             return
         try:
-            self._on_sent_data(flow_order, text)
+            self._on_evaluated_value(flow_order, text)
         except Exception as exc:
             _log_fault(
                 "engine.sent_data_callback_failed",
@@ -577,7 +577,7 @@ class InputEngine(LoopMachineMixin):
         )
         if not updated:
             self._notice(CLIPBOARD_UNCHANGED)
-            self._notify_sent_data(flow_order, actual)
+            self._notify_evaluated_value(flow_order, actual)
             return self._evaluate_flow_control(
                 control,
                 clipboard_updated=False,
@@ -586,7 +586,7 @@ class InputEngine(LoopMachineMixin):
                 pc=pc,
                 clipboard_text=actual,
             )
-        self._notify_sent_data(flow_order, actual)
+        self._notify_evaluated_value(flow_order, actual)
         return self._evaluate_flow_control(
             control,
             clipboard_updated=True,
@@ -1143,7 +1143,7 @@ class InputEngine(LoopMachineMixin):
                     self._notice(empty_data_notice(flow_order))
                 action, skip_index, message = "continue", None, None
             else:
-                self._notify_sent_data(flow_order, pending)
+                self._notify_evaluated_value(flow_order, pending)
                 action, skip_index, message = self._evaluate_flow_control(
                     control,
                     clipboard_updated=True,

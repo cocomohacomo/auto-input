@@ -415,7 +415,7 @@ class RunControlMixin(ControllerHost):
             debug_log("controller.start_input.activate_failed", hwnd=int(hwnd), error=str(exc))
             return str(exc)
 
-        self.state.flow_sent_data = [""] * len(self.state.commands)
+        self.state.flow_evaluated_values = [""] * len(self.state.commands)
         # 行操作（[CurrentRow…]）を使うシナリオは、行の移動をシナリオ自身が
         # 受け持つ。完了時の自動行送りを重ねると、処理していない行を飛ばす。
         self._auto_advance_row = not flow_requires_current_row(
@@ -479,12 +479,12 @@ class RunControlMixin(ControllerHost):
 
         self._schedule_main(apply)
 
-    def _on_sent_data(self, flow_order: int, text: str) -> None:
+    def _on_evaluated_value(self, flow_order: int, text: str) -> None:
         def apply() -> None:
             idx = flow_order - 1
-            nav_lists.ensure_length(self.state.flow_sent_data, flow_order, "")
-            if idx < len(self.state.flow_sent_data):
-                self.state.flow_sent_data[idx] = text
+            nav_lists.ensure_length(self.state.flow_evaluated_values, flow_order, "")
+            if idx < len(self.state.flow_evaluated_values):
+                self.state.flow_evaluated_values[idx] = text
             self.notify_change()
 
         self._schedule_main(apply)
