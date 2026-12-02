@@ -480,9 +480,35 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
         self.root.destroy()
 
 
-def run_app() -> None:
-    """GUI を起動する。"""
-    set_app_user_model_id()
-    root = tk.Tk()
-    AutoInputApp(root)
-    root.mainloop()
+def run_app() -> int:
+    """GUI を起動する。終了コードを返す（起動に失敗したら 1）。
+
+    - 想定外のエラーはログへ残し、ログの場所を表示する（src/infra/crash_report.py）
+    - 2 つ目の起動は画面を開かず、先に開いている画面を前面に出す（src/infra/single_instance.py）
+    - 旧版が exe の隣に置いた config.json をデータフォルダへ写す（src/paths.py）
+    """
+    from src.infra import app_log, crash_report
+    from src.infra.single_instance import SingleInstance, bring_existing_to_front
+    from src.paths import data_dir, migrate_legacy_data
+
+    crash_report.install()
+    instance = SingleInstance()
+    if not instance.acquire():
+        app_log.write("info", "app.already_running")
+        if not bring_existing_to_front():
+            crash_report.show_error_box("Auto-Input はすでに起動しています。")
+        return 0
+    copied = migrate_legacy_data()
+    if copied:
+        app_log.write("info", "app.data_migrated", files=",".join(copied), folder=str(data_dir()))
+
+    def _start() -> None:
+        set_app_user_model_id()
+        root = tk.Tk()
+        AutoInputApp(root)
+        root.mainloop()
+
+    try:
+        return crash_report.run_guarded(_start)
+    finally:
+        instance.release()

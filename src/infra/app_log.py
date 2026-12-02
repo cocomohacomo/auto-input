@@ -1,4 +1,4 @@
-"""実行ファイルと同じフォルダへ出す実行ログ。"""
+"""データフォルダ（%APPDATA%\\Auto-Input など）へ出す実行ログ。"""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from src.paths import app_dir
+from src.paths import data_dir
 
 LOG_FILE_NAME = "Auto-Input.log"
 MAX_LOG_BYTES = 5 * 1024 * 1024
@@ -57,11 +57,11 @@ def configure(level: object) -> None:
 
 
 def log_path() -> Path:
-    """ログファイルのフルパス。未指定なら実行ファイルと同じフォルダ。"""
+    """ログファイルのフルパス。未指定ならデータフォルダ（src.paths.data_dir）。"""
     override = os.environ.get("AUTO_INPUT_LOG", "").strip()
     if override:
         return Path(override)
-    return app_dir() / LOG_FILE_NAME
+    return data_dir() / LOG_FILE_NAME
 
 
 def write(level: str, event: str, **fields: Any) -> None:

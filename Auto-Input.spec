@@ -1,8 +1,39 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+import os
+import re
+
 from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.win32 import versioninfo as vi
 
 block_cipher = None
+
+# exe のプロパティ（詳細タブ）に出す製品名・版・著作権。版は src/paths.py の APP_VERSION から取る。
+_APP_VERSION = re.search(
+    r'^APP_VERSION = "([0-9.]+)"', open(os.path.join('src', 'paths.py'), encoding='utf-8').read(), re.M
+).group(1)
+_numbers = tuple((list(map(int, _APP_VERSION.split('.'))) + [0, 0, 0, 0])[:4])
+_strings = [
+    vi.StringStruct('CompanyName', 'Auto-Input'),
+    vi.StringStruct('FileDescription', 'Auto-Input'),
+    vi.StringStruct('FileVersion', _APP_VERSION),
+    vi.StringStruct('InternalName', 'Auto-Input'),
+    vi.StringStruct('LegalCopyright', 'Copyright (c) 2026 cocomohacomo'),
+    vi.StringStruct('OriginalFilename', 'Auto-Input.exe'),
+    vi.StringStruct('ProductName', 'Auto-Input'),
+    vi.StringStruct('ProductVersion', _APP_VERSION),
+]
+_version_info = vi.VSVersionInfo(
+    ffi=vi.FixedFileInfo(filevers=_numbers, prodvers=_numbers),
+    kids=[
+        vi.StringFileInfo([vi.StringTable('041104B0', _strings)]),
+        vi.VarFileInfo([vi.VarStruct('Translation', [0x0411, 1200])]),
+    ],
+)
+os.makedirs('build', exist_ok=True)
+_VERSION_FILE = os.path.join('build', 'file_version_info.txt')
+with open(_VERSION_FILE, 'w', encoding='utf-8') as _handle:
+    _handle.write(str(_version_info))
 
 a = Analysis(
     ['main.py'],
@@ -94,6 +125,8 @@ exe = EXE(
     console=False,
     # exe ファイルのアイコン（エクスプローラー・タスクバー）。tools/make_icon.py で作る。
     icon='assets/app.ico',
+    # exe のプロパティに出す版情報（上で APP_VERSION から作る）。
+    version=_VERSION_FILE,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,

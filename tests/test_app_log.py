@@ -63,10 +63,10 @@ class TestAppLog(unittest.TestCase):
         self.assertIn("second", text)
         self.assertFalse((self.path.parent / "Auto-Input.log.tmp").exists())
 
-    def test_default_path_is_beside_app(self) -> None:
+    def test_default_path_is_in_data_folder(self) -> None:
         with patch.dict(os.environ, {"AUTO_INPUT_LOG": ""}, clear=False):
             with patch(
-                "src.infra.app_log.app_dir",
+                "src.infra.app_log.data_dir",
                 return_value=Path(self.tmp.name),
             ):
                 path = app_log.log_path()

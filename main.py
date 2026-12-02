@@ -11,7 +11,7 @@ def main() -> None:
         sys.exit(run_self_check())
     from src.gui.app import run_app
 
-    run_app()
+    sys.exit(run_app())
 
 
 if __name__ == "__main__":

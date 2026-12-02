@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Callable
-from pathlib import Path
 
 from PIL import Image
 
@@ -32,7 +31,7 @@ from src.infra.image_match.runner import (
     ImageMatchBusy,
     run_locate,
 )
-from src.paths import app_dir
+from src.paths import data_dir
 
 
 class ImageClickBlocked(Exception):
@@ -241,7 +240,7 @@ def _locate_image_token(
         message = str(last_error) if last_error else "画像が見つかりません"
         if os.environ.get("AUTO_INPUT_IMAGE_DEBUG", "").strip() == "1":
             try:
-                out_dir = Path(app_dir()) / "debug"
+                out_dir = data_dir() / "debug"
                 out_dir.mkdir(parents=True, exist_ok=True)
                 template_path = out_dir / f"template_{item.template_id}.png"
                 screen_path = out_dir / f"screen_{item.template_id}.png"

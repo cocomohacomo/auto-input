@@ -66,3 +66,8 @@ jobs:
           $p = Start-Process -FilePath dist\Auto-Input.exe -ArgumentList '--self-check' -Wait -PassThru
           Write-Host "self-check exit code: $($p.ExitCode)"
           if ($p.ExitCode -ne 0) { exit 1 }
+          # exe のプロパティに出す版（spec が src/paths.py の APP_VERSION から作る）。
+          $expected = (Select-String -Path src\paths.py -Pattern '^APP_VERSION = "([0-9.]+)"').Matches[0].Groups[1].Value
+          $actual = (Get-Item dist\Auto-Input.exe).VersionInfo.ProductVersion
+          Write-Host "exe ProductVersion: $actual (expected $expected)"
+          if ($actual -ne $expected) { exit 1 }
