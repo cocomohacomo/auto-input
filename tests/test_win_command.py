@@ -149,7 +149,8 @@ class TestWinCommandExecute(unittest.TestCase):
             token,
             WinCommandContext(restore_hwnd=0xBEEF, target_hwnd=0xBEEF),
         )
-        snap.assert_called_once()
+        # 入力先はスレッドごとの変数ではなく、引数で渡す（P2-17）。
+        snap.assert_called_once_with(["up"], 0xBEEF)
 
     @patch("src.infra.win_virtual_desktop.move_virtual_desktop", return_value=2)
     def test_vd_skips_foreground_restore(

@@ -164,26 +164,13 @@ def _execute_virtual_desktop(plan: WinCommandPlan) -> None:
 
 def _execute_window_snap(plan: WinCommandPlan, ctx: WinCommandContext) -> None:
     from src.infra.win_keyboard import KeyboardError
-    from src.infra.win_window_snap import (
-        apply_win_arrow_actions,
-        set_snap_target_hwnd,
-    )
+    from src.infra.win_window_snap import apply_win_arrow_actions
 
-    previous = None
-    if ctx.target_hwnd:
-        from src.infra.win_window_snap import get_snap_target_hwnd
-
-        previous = get_snap_target_hwnd()
-        set_snap_target_hwnd(ctx.target_hwnd)
-    try:
-        if not apply_win_arrow_actions(plan.action_keys):
-            raise KeyboardError(
-                "Win+矢印操作に失敗しました"
-                "（配置が変わらないか、対象ウィンドウが前面にありません）",
-            )
-    finally:
-        if ctx.target_hwnd is not None:
-            set_snap_target_hwnd(previous)
+    if not apply_win_arrow_actions(plan.action_keys, ctx.target_hwnd or None):
+        raise KeyboardError(
+            "Win+矢印操作に失敗しました"
+            "（配置が変わらないか、対象ウィンドウが前面にありません）",
+        )
 
 
 def _execute_keyboard_chord(plan: WinCommandPlan, ctx: WinCommandContext) -> None:

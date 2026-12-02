@@ -6,7 +6,6 @@ from unittest.mock import MagicMock, patch
 from src.infra import win_keyboard
 from src.infra.win_window_snap import (
     apply_win_arrow_actions,
-    set_snap_target_hwnd,
 )
 
 
@@ -176,9 +175,6 @@ class TestPressWinKey(unittest.TestCase):
 class TestSnapTargetHwnd(unittest.TestCase):
     """対象 HWND 指定での Win+矢印 API。"""
 
-    def tearDown(self) -> None:
-        set_snap_target_hwnd(None)
-
     @patch("src.infra.win_window_snap.user32.GetAncestor", return_value=12345)
     @patch("src.infra.win_window_snap.maximize_window", return_value=True)
     @patch("src.infra.win_window.activate")
@@ -200,8 +196,7 @@ class TestSnapTargetHwnd(unittest.TestCase):
         maximize: MagicMock,
         _ancestor: MagicMock,
     ) -> None:
-        set_snap_target_hwnd(12345)
-        self.assertTrue(apply_win_arrow_actions(["up"]))
+        self.assertTrue(apply_win_arrow_actions(["up"], 12345))
         activate.assert_called_once_with(12345)
         maximize.assert_called_once_with(12345)
 
@@ -221,8 +216,7 @@ class TestSnapTargetHwnd(unittest.TestCase):
         _maximize: MagicMock,
         _placement: MagicMock,
     ) -> None:
-        set_snap_target_hwnd(12345)
-        self.assertFalse(apply_win_arrow_actions(["up"]))
+        self.assertFalse(apply_win_arrow_actions(["up"], 12345))
 
 
 class TestWinSearchLaunchActivate(unittest.TestCase):

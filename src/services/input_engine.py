@@ -433,9 +433,6 @@ class InputEngine(LoopMachineMixin):
         if hwnd != self._current_hwnd:
             previous = self._current_hwnd
             self._current_hwnd = hwnd
-            from src.infra.win_window_snap import set_snap_target_hwnd
-
-            set_snap_target_hwnd(hwnd)
             debug_log("engine.target_switched", previous=previous, hwnd=hwnd)
             if previous:
                 self._notice(target_switched_message(win_window.window_title(hwnd)))
@@ -1266,14 +1263,11 @@ class InputEngine(LoopMachineMixin):
 
     def _prepare_run(self, target: WindowTarget, exec_context: ExecutionContext) -> str | None:
         """実行前の準備。終わったら戻すクリップボードの中身を返す（戻さないなら None）。"""
-        from src.infra.win_window_snap import set_snap_target_hwnd
-
         saved_clipboard: str | None = None
         win_keyboard.wait_for_physical_release(self._release_vks)
         if exec_context.restore_clipboard and not self._dry_run:
             saved_clipboard = win_clipboard.get_text()
         configure_step_delay_ms(exec_context.hardware_key_step_delay_ms)
-        set_snap_target_hwnd(target.hwnd)
         if not self._dry_run and not win_window.is_foreground(target.hwnd):
             win_window.activate(target.hwnd)
         self._current_hwnd = target.hwnd
@@ -1455,9 +1449,6 @@ class InputEngine(LoopMachineMixin):
                 win_clipboard.set_text(saved_clipboard)
             except Exception as exc:  # noqa: BLE001
                 _log_fault("engine.restore_clipboard", exc, level="warning")
-        from src.infra.win_window_snap import set_snap_target_hwnd
-
-        set_snap_target_hwnd(None)
         step_delay_reset()
         self._current_hwnd = 0
         self._stop_on_user_input = False
