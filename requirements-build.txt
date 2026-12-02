@@ -1,4 +1,5 @@
 # exe ビルド専用の依存（専用の仮想環境に入れる）。
 # python build_exe.py --clean-env で使う。
 -r requirements.lock
-pyinstaller==6.11.1
+# 6.11.1 は numpy 2.4 に対応しておらず、exe が起動時に numpy の import で落ちた（6.22.3 で解消）。
+pyinstaller==6.22.3

@@ -37,4 +37,6 @@ python -m pytest -q tests
 python build_exe.py --clean-env
 ```
 
-`dist/` に Auto-Input.exe と説明書が出力されます。
+`dist/` に Auto-Input.exe と説明書が出力されます。Windows ではビルドの後に `Auto-Input.exe --self-check` を自動で実行し、numpy・Pillow・画像マッチ・Excel/CSV の読み込み・画面の部品が exe の中で動くかを確かめます（画面は開きません。失敗するとビルドもエラーになります）。
+
+PyInstaller の版は `requirements-build.txt` で固定しています（6.22.3）。6.11.1 は numpy 2.4 に対応しておらず、ビルドは成功しても exe が起動時に落ちました。

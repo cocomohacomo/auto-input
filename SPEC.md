@@ -1,6 +1,6 @@
-﻿# Auto-Input 仕様書（v2.8.4）
+﻿# Auto-Input 仕様書（v2.8.5）
 
-> 本書は **現行実装** の仕様です。製品／リリース版は **v2.8.4**。  
+> 本書は **現行実装** の仕様です。製品／リリース版は **v2.8.5**。  
 > `config.json` の `version` はスキーマ番号 **3** であり、アプリ版とは別です。  
 > v1.x からの移行は §6.4・§12 に限定して記載します（現行 UI の説明ではありません）。
 
@@ -95,7 +95,7 @@ auto_input_2.0/
 │   │   ├── hotkey_listener.py
 │   │   └── image_match/
 │   └── gui/
-│       ├── app.py              # メインウィンドウ（タイトル v2.8.4）。部品の組み立てと更新
+│       ├── app.py              # メインウィンドウ（タイトル v2.8.5）。部品の組み立てと更新
 │       ├── flow_grid_view.py   # フロー表の表示（列幅・行の色・ツールチップ）
 │       ├── flow_actions.py     # フローの操作・ショートカット・ステータスバーからの操作
 │       ├── app_dialogs.py      # 画像登録・設定・シナリオ入出力を開く
@@ -569,7 +569,7 @@ Presentation（`gui`）→ Application（`app_controller`）→ Domain / Service
 
 | キー | 説明 |
 | --- | --- |
-| `version` | `3`（JSON スキーマ。アプリ版は v2.8.4） |
+| `version` | `3`（JSON スキーマ。アプリ版は v2.8.5） |
 | `data_folder` | ファイル選択ダイアログの初期フォルダ（消えている・中を見るアクセス権が無いときは、開ける一番近い親フォルダ） |
 | `data_file` | 最後に読込んだデータファイルのフルパス。空なら起動時は読込まない |
 | `trigger_command` | 開始ホットキー文字列 |
@@ -1126,7 +1126,7 @@ v1 の `wait_ms`（フロー別待機列）および「遷移後に必ず待機�
 | OS | Windows 10 以降 |
 | Python | 3.10+ |
 | 実行時依存 | **openpyxl**（xlsx）、**xlrd**（xls）、**numpy**、**Pillow**（画像テンプレ）、**tksheet**（シートビュー）。csv は標準ライブラリ |
-| 配布 | PyInstaller onefile。`python build_exe.py --clean-env`（推奨。`requirements-build.txt` だけを入れた `.venv-build` でビルド）または `python build_exe.py` が `Auto-Input.spec` で exe を生成し、`readme.txt` / `SPEC.md` / `user_guide_commands.txt` を `dist/` へコピーする。`config.json` は上書きしない。アイコンは `assets/app.ico`（16〜256px の 9 サイズ。`tools/make_icon.py` で作る。無ければ `build_exe.py` がビルド前に作る）を exe のアイコンにし、`assets/app.ico` / `app.png` / `app_32.png` を exe に同梱してウィンドウのアイコンにも使う（Windows は `.ico` を全ウィンドウの既定アイコン、ほかは PNG。`src/gui/app_icon.py`）。開発時もタスクバーに同じアイコンを出すため、AppUserModelID `AutoInput.App` を設定する |
+| 配布 | PyInstaller onefile。`python build_exe.py --clean-env`（推奨。`requirements-build.txt` だけを入れた `.venv-build` でビルド）または `python build_exe.py` が `Auto-Input.spec` で exe を生成し、`readme.txt` / `SPEC.md` / `user_guide_commands.txt` を `dist/` へコピーする。`config.json` は上書きしない。アイコンは `assets/app.ico`（16〜256px の 9 サイズ。`tools/make_icon.py` で作る。無ければ `build_exe.py` がビルド前に作る）を exe のアイコンにし、`assets/app.ico` / `app.png` / `app_32.png` を exe に同梱してウィンドウのアイコンにも使う。ビルドは `requirements-build.txt` の PyInstaller **6.22.3**（6.11.1 は numpy 2.4 に未対応で、exe が起動時に numpy の import で落ちた）。Windows ではビルド後に `Auto-Input.exe --self-check`（`src/self_check.py`。画面を開かずに numpy・Pillow・画像マッチ・Excel/CSV 読込・画面の部品を確かめ、終了コードで知らせる）を自動で実行する（Windows は `.ico` を全ウィンドウの既定アイコン、ほかは PNG。`src/gui/app_icon.py`）。開発時もタスクバーに同じアイコンを出すため、AppUserModelID `AutoInput.App` を設定する |
 | 応答性 | 実行はワーカースレッド。UI 更新は `root.after` |
 | エラー表示 | messagebox。文言は `messages.py`。実行中は出さず、実行が終わってから表示する。終了通知（§9.3）も同様 |
 | アクセス権・使用中 | データ・シナリオ・config.json の読み書きで、アクセス拒否は「アクセス権がありません。権限のある場所へコピーするか、管理者に確認してください」、ほかのアプリの使用中（WinError 32/33）は「ほかのアプリがファイルを使用中です」と理由を添える（`src/infra/fs_safe.py`）。有無の確認は例外にしない（v2.8.3） |
@@ -1191,9 +1191,9 @@ v1 の `wait_ms`（フロー別待機列）および「遷移後に必ず待機�
 
 ## 12. v1.x からの変更一覧（移行メモ）
 
-現行は v2.8.4。列の「現行」はいまの実装。v1 対比であり、現行 UI の操作手順ではない。
+現行は v2.8.5。列の「現行」はいまの実装。v1 対比であり、現行 UI の操作手順ではない。
 
-| 領域 | v1.x | 現行（v2.8.4） |
+| 領域 | v1.x | 現行（v2.8.5） |
 | --- | --- | --- |
 | 動作モード | `data_input` / `command_send` | **なし**（統一） |
 | データ送信 | 項目列バインド ＋ フロー末尾自動貼り付け | **`[Table:N]`**（列）。セルは **`[Data:シート,番地]`**。旧 `[Data:N]` は列として互換 |
@@ -1205,17 +1205,17 @@ v1 の `wait_ms`（フロー別待機列）および「遷移後に必ず待機�
 | 保存 | 設定保存ボタン＋終了時 | **オートセーブ**（§6.3） |
 | ホットキー・間隔 | メインウィンドウ | **設定ウィンドウ** |
 | データ選択・プレビュー | メイン上部 | **右ペイン**（左右分割・常時表示） |
-| config | version 2, `app_mode`, `field`, `wait_ms` | スキーマ version 3, `command` のみ（アプリ版は 2.8.4） |
+| config | version 2, `app_mode`, `field`, `wait_ms` | スキーマ version 3, `command` のみ（アプリ版は 2.8.5） |
 | 実行対象 | モードごとに異なる算出 | **コマンド空白で打ち切り** |
 | フロー順序 | 挿入・削除のみ | **↑↓ 入れ替え**（§4.2.4） |
 
 ---
 
-## 13. 現行の確定事項（v2.8.4）
+## 13. 現行の確定事項（v2.8.5）
 
 | 項目 | 内容 |
 | --- | --- |
-| 製品版 | **v2.8.4**（ウィンドウタイトル等）。JSON スキーマは **3** |
+| 製品版 | **v2.8.5**（ウィンドウタイトル等）。JSON スキーマは **3** |
 | モード | 無し。全フローコマンド実行 |
 | 列トークン | `[Table:N]`（1 始まり列 ID）。ラベルは表示用。旧 `[Data:N]` は正規化して `[Table:N]` |
 | セルトークン | `[Data:シート,番地]`。入れ子 `[Data:[Now:00],A2]` / `[Data:[CurrentSheet],B2]` |
