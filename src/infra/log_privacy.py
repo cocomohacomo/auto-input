@@ -22,10 +22,9 @@ def mask_paths(text: str) -> str:
 
 def loggable_token(token: str) -> str:
     """ログに書くトークン。送る文字列は中身の代わりに文字数を書く。"""
-    from src.domain.nav_parse.tokens import is_text_token, split_send_mode, text_token_content
+    from src.domain.nav_parse.command import CommandKind, to_command
 
-    inner, mode = split_send_mode(token)
-    if is_text_token(inner):
-        suffix = f",{mode}" if mode else ""
-        return f"text:<{len(text_token_content(inner))} chars>{suffix}"
+    command = to_command(token)
+    if command.kind is CommandKind.TEXT:
+        return f"text:<{len(command.text)} chars>"
     return token
