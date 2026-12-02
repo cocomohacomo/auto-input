@@ -254,6 +254,9 @@ class AppMenuMixin(AppHost):
         help_menu = _MenuEntries(tk.Menu(menubar, tearoff=False))
         help_menu.command("guide", label="コマンドの使い方", command=lambda: self._open_document("user_guide_commands.txt"))
         help_menu.command("readme", label="説明書（readme）", command=lambda: self._open_document("readme.txt"))
+        help_menu.command(
+            "licenses", label="第三者ライセンス", command=lambda: self._open_document("THIRD_PARTY_NOTICES.txt")
+        )
         help_menu.separator()
         help_menu.command("about", label="バージョン情報", command=self._show_about)
         menubar.add_cascade(label="ヘルプ", menu=help_menu.menu)
@@ -310,7 +313,11 @@ class AppMenuMixin(AppHost):
             messagebox.showinfo("ヘルプ", f"{path} を開けません（{exc}）。", parent=self.root)
 
     def _show_about(self) -> None:
-        messagebox.showinfo("バージョン情報", f"Auto-Input v{APP_VERSION}", parent=self.root)
+        messagebox.showinfo(
+            "バージョン情報",
+            f"Auto-Input v{APP_VERSION}\n\n第三者ソフトウェアのライセンスは、ヘルプ →「第三者ライセンス」で確認できます。",
+            parent=self.root,
+        )
 
     def _fill_recent_menu(self) -> None:
         menu = self._recent_menu
