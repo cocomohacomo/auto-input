@@ -107,6 +107,7 @@ from src.domain.nav_parse.parser import (
 )
 from src.domain.nav_parse.validation import (
     preview_normalize,
+    nav_line_error,
     validate_nav_line,
 )
 
@@ -206,6 +207,7 @@ __all__ = [
     "text_token_content",
     "upgrade_legacy_notation",
     "validate_nav_line",
+    "nav_line_error",
     "value_send_each",
     "value_send_mode",
 ]

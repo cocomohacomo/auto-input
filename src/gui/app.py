@@ -69,6 +69,7 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
         self.root.report_callback_exception = self._report_callback_exception
         self._image_manager: ImageTemplateManager | None = None
         self._grid_columns_applied = False
+        self._grid_rows_shown: list[tuple[tuple, tuple[str, ...]]] = []
         self._last_root_size = (0, 0)
         self._resize_sync_after_id: str | None = None
         self._refresh_pending = False

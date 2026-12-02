@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 from src.domain.flow_control import FlowControl
 from src.domain.cell_value import CellRaw, format_cell_value
 from src.domain.models import ExcelData, InputStep
@@ -20,7 +22,7 @@ from src.domain.nav_parse import (
     loop_token_label,
     parse_nav_line,
     split_send_mode,
-    validate_nav_line,
+    nav_line_error,
 )
 
 
@@ -249,7 +251,29 @@ def find_invalid_command(
 
     exec_count を渡すと、その範囲（実行対象）だけを調べる。
     省略時は空白行までの実行対象に合わせる。
+
+    画面を更新するたびに呼ばれるので、同じフロー一式の結果は覚えておく。画像コマンドは
+    登録済みの画像のラベルで解釈が変わる（書き間違いの見分け）ので、含むときは毎回調べる。
     """
+    key = tuple(commands)
+    if any("image" in line.casefold() for line in key):
+        return _find_invalid_command(key, exec_count)
+    return _find_invalid_command_cached(key, exec_count)
+
+
+@lru_cache(maxsize=64)
+def _find_invalid_command_cached(
+    commands: tuple[str, ...],
+    exec_count: int | None,
+) -> tuple[int, NavValidationResult] | None:
+    return _find_invalid_command(commands, exec_count)
+
+
+def _find_invalid_command(
+    commands_in: tuple[str, ...],
+    exec_count: int | None,
+) -> tuple[int, NavValidationResult] | None:
+    commands = list(commands_in)
     # 空白行で切る実行範囲を超えて構造検査しない（exec_count 指定時も同様）
     natural = calc_execution_flow_count(commands)
     if exec_count is None:
@@ -260,9 +284,9 @@ def find_invalid_command(
         line = commands[index]
         if is_blank_command(line):
             continue
-        result = validate_nav_line(line)
-        if not result.ok:
-            return index + 1, result
+        error = nav_line_error(line)
+        if error is not None:
+            return index + 1, error
     structure = _loop_structure_error(commands, limit)
     if structure is not None:
         order, message = structure
@@ -311,7 +335,7 @@ def invalid_command_orders(commands: list[str]) -> list[int]:
     for index, line in enumerate(commands):
         if is_blank_command(line):
             continue
-        if not validate_nav_line(line).ok and (index + 1) not in orders:
+        if nav_line_error(line) is not None and (index + 1) not in orders:
             orders.append(index + 1)
     return sorted(orders)
 

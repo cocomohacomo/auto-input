@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
 from src.domain.nav_validation import NavValidationResult
 from src.domain.now_format import is_valid_now_format
@@ -346,6 +347,34 @@ def validate_nav_line(line: str) -> NavValidationResult:
     text = line.strip()
     if not text:
         return NavValidationResult(ok=True, normalized="")
+    error = nav_line_error(text)
+    if error is not None:
+        return error
+    # 正規化した表記は列名・画像のラベル（読み込んだデータ）で変わるので、覚えておかない。
+    return NavValidationResult(ok=True, normalized=format_nav_line(parse_nav_line(text)))
+
+
+def nav_line_error(line: str) -> NavValidationResult | None:
+    """書き方の誤りだけを調べる。誤りが無ければ None（正規化した表記は作らない）。
+
+    誤りかどうかは文字列だけで決まるので、同じ文字列の結果は覚えておく
+    （画面を更新するたびに全フローを調べるため）。画像コマンドは登録済みの画像のラベルで
+    解釈が変わるので、毎回調べる。
+    """
+    text = line.strip()
+    if not text:
+        return None
+    if "image" in text.casefold():
+        return _line_error(text)
+    return _line_error_cached(text)
+
+
+@lru_cache(maxsize=4096)
+def _line_error_cached(text: str) -> NavValidationResult | None:
+    return _line_error(text)
+
+
+def _line_error(text: str) -> NavValidationResult | None:
     tokens = parse_nav_line(text)
     if tokens:
         balance = _loop_balance_error(tokens)
@@ -366,7 +395,7 @@ def validate_nav_line(line: str) -> NavValidationResult:
                 error_index=0,
                 error_message=row_op,
             )
-        return NavValidationResult(ok=True, normalized=format_nav_line(tokens))
+        return None
     if "[" in text:
         error_index, error_message = _locate_bracket_error(text)
     else:

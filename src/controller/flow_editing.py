@@ -12,7 +12,7 @@ from src.controller import nav_lists
 from src.domain.image_template import ImageTemplate, MAX_IMAGE_TEMPLATES
 from src.domain.flow_control import FlowControl, format_flow_control_summary
 from src.domain.loop_control import is_loop_marker_command
-from src.domain.nav_parse import normalize_nav_line, validate_nav_line
+from src.domain.nav_parse import nav_line_error, normalize_nav_line
 from src.domain.scope import header_name_to_data_id, is_blank_command
 from src.messages import NAV_PARSE_WARNING
 
@@ -348,9 +348,9 @@ class FlowEditingMixin(ControllerHost):
         for index, line in enumerate(self.state.commands):
             if is_blank_command(line):
                 continue
-            result = validate_nav_line(line)
-            if not result.ok:
-                errors[index] = result.error_message or NAV_PARSE_WARNING
+            error = nav_line_error(line)
+            if error is not None:
+                errors[index] = error.error_message or NAV_PARSE_WARNING
         return errors
 
     def _planned_values(self, line: str, context) -> str:

@@ -219,25 +219,25 @@ class FlowGridViewMixin(AppHost):
                 return (PLACEHOLDER_TAG,)
             return row_tags_for_index(row_index, highlight, invalid)
 
+        shown = [(tuple(row), tags(row_index)) for row_index, row in enumerate(rows)]
         items = self.tree.get_children()
-        if (
-            self.controller.state.is_inputting
-            and len(items) == len(rows)
-        ):
-            for row_index, (item, row) in enumerate(zip(items, rows)):
-                self.tree.item(
-                    item,
-                    values=row,
-                    tags=tags(row_index),
-                )
-            return False
+        if len(items) == len(shown):
+            # 行数が同じなら、前回と違う行だけ書き換える（全行の作り直しは、フローが多いと重い）。
+            # 実行中は文字が変わっても列幅を合わせ直さない（ちらつかせない）。
+            previous: list = self._grid_rows_shown
+            if len(previous) != len(shown):
+                previous = [None] * len(shown)
+            values_changed = False
+            for item, now, before in zip(items, shown, previous):
+                if now == before:
+                    continue
+                values_changed = values_changed or before is None or now[0] != before[0]
+                self.tree.item(item, values=now[0], tags=now[1])
+            self._grid_rows_shown = shown
+            return values_changed and not self.controller.state.is_inputting
         for item in items:
             self.tree.delete(item)
-        for row_index, row in enumerate(rows):
-            self.tree.insert(
-                "",
-                tk.END,
-                values=row,
-                tags=tags(row_index),
-            )
+        for values, row_tags in shown:
+            self.tree.insert("", tk.END, values=values, tags=row_tags)
+        self._grid_rows_shown = shown
         return True
