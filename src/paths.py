@@ -22,7 +22,7 @@ PORTABLE_MARKER = "portable.txt"
 LEGACY_DATA_FILES = ("config.json",)
 
 # 製品／リリース版。config.json のスキーマ version（3）とは別。
-APP_VERSION = "2.8.6"
+APP_VERSION = "2.9.0"
 
 
 def app_dir() -> Path:

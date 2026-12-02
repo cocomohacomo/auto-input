@@ -1,6 +1,6 @@
-﻿# Auto-Input 仕様書（v2.8.6）
+﻿# Auto-Input 仕様書（v2.9.0）
 
-> 本書は **現行実装** の仕様です。製品／リリース版は **v2.8.6**。  
+> 本書は **現行実装** の仕様です。製品／リリース版は **v2.9.0**。  
 > `config.json` の `version` はスキーマ番号 **3** であり、アプリ版とは別です。  
 > v1.x からの移行は §6.4・§12 に限定して記載します（現行 UI の説明ではありません）。
 
@@ -95,7 +95,7 @@ auto_input_2.0/
 │   │   ├── hotkey_listener.py
 │   │   └── image_match/
 │   └── gui/
-│       ├── app.py              # メインウィンドウ（タイトル v2.8.6）。部品の組み立てと更新
+│       ├── app.py              # メインウィンドウ（タイトル v2.9.0）。部品の組み立てと更新
 │       ├── flow_grid_view.py   # フロー表の表示（列幅・行の色・ツールチップ）
 │       ├── flow_actions.py     # フローの操作・ショートカット・ステータスバーからの操作
 │       ├── app_dialogs.py      # 画像登録・設定・シナリオ入出力を開く
@@ -384,7 +384,7 @@ Presentation（`gui`）→ Application（`app_controller`）→ Domain / Service
 | シナリオ名 | テキストボックス。既定 `Scenario`。ファイル名に使えない文字は不可。OK で他の設定と一緒に保存する |
 | インポート | JSON の妥当性確認後に `config.json` を上書きし、設定ウィンドウの表示も読み込み結果へ置き換える |
 | エクスポート | 画面上の未適用変更を先に反映してから、シナリオ名を初期ファイル名にした圧縮しない JSON を保存する（既存ファイルは上書き確認）。書き出しは一時ファイル経由で置換する |
-| ログレベル | 出力しない / エラー / 警告 / 情報 / デバッグ。既定は情報。実行ファイルと同じフォルダの `Auto-Input.log` に追記し、5MB を超える分は古い行から捨てる。未設定の config は情報として読む |
+| ログレベル | 出力しない / エラー / 警告 / 情報 / デバッグ。既定は情報。データフォルダ（§6.1）の `Auto-Input.log` に追記し、5MB を超える分は古い行から捨てる。未設定の config は情報として読む |
 | OK | 値（シナリオ名を含む）をメモリに反映し、ホットキー監視を再登録。**オートセーブ**（§6.3） |
 | キャンセル | ダイアログ表示時点の値に戻す（ディスクには書込まない）。インポート済み、またはエクスポートで確定したシナリオ名は戻さない |
 
@@ -515,12 +515,16 @@ Presentation（`gui`）→ Application（`app_controller`）→ Domain / Service
 
 ### 6.1 ファイル位置
 
-アプリ本体と同一フォルダ。
+**データフォルダ**（`src.paths.data_dir()`）。`Auto-Input.log` と `errors/`（エラー時の画面）も同じフォルダ（v2.9.0）。
 
 | 実行形態 | 基準パス |
 | --- | --- |
-| exe（PyInstaller） | `Path(sys.executable).parent` |
+| exe（PyInstaller） | `%APPDATA%\Auto-Input`（`APPDATA` が無いときは exe のフォルダ） |
+| exe ＋ exe の隣に `portable.txt`（ポータブルモード） | `Path(sys.executable).parent` |
 | 開発時 | `main.py` があるディレクトリ |
+| 環境変数 `AUTO_INPUT_DATA_DIR` | その値（テスト・検証用） |
+
+**旧版からの移行**: 起動時、データフォルダに `config.json` が無く exe の隣にあれば写す（元は残す。`migrate_legacy_data`）。写せなくても起動は続ける。同梱ドキュメント（readme 等）は従来どおり exe の隣から開く。
 
 文字コード: **UTF-8**（BOM なし）。v1 より前の `setting.txt` / `recent_nav.json` からの移行には対応しない（v2 系の `config.json` からは §6.4 のとおり移行する）。
 
@@ -569,7 +573,7 @@ Presentation（`gui`）→ Application（`app_controller`）→ Domain / Service
 
 | キー | 説明 |
 | --- | --- |
-| `version` | `3`（JSON スキーマ。アプリ版は v2.8.6） |
+| `version` | `3`（JSON スキーマ。アプリ版は v2.9.0） |
 | `data_folder` | ファイル選択ダイアログの初期フォルダ（消えている・中を見るアクセス権が無いときは、開ける一番近い親フォルダ） |
 | `data_file` | 最後に読込んだデータファイルのフルパス。空なら起動時は読込まない |
 | `trigger_command` | 開始ホットキー文字列 |
@@ -1087,6 +1091,8 @@ v1 の `wait_ms`（フロー別待機列）および「遷移後に必ず待機�
 | 実行対象フローのいずれかに行操作 `[CurrentRow…]` を含む → データ行が 1 行以上 | ホットキー無効。ステータス「データ未準備」 |
 | 前面に有効な入力先ウィンドウがある（実行直前判定） | エラー messagebox |
 | 実行中でない | 二重起動防止 |
+| 前面ウィンドウがある（ロック画面・UAC の確認画面では無い） | 「入力先のウィンドウを取得できません…」（`NO_INPUT_DESKTOP`。v2.9.0） |
+| 入力先が管理者として動き、Auto-Input がそうでない、と確かに分かるときは開始しない（UIPI で入力が捨てられる） | 「入力先のアプリは管理者として実行されています…」（`TARGET_ELEVATED`。分からないときは止めない。`src/infra/process_elevation.py`。v2.9.0） |
 
 `[Table:…]` / `[Data:…]` を **一切含まない** フローのみの構成では、データファイルなしでも実行可能。
 
@@ -1126,11 +1132,15 @@ v1 の `wait_ms`（フロー別待機列）および「遷移後に必ず待機�
 | OS | Windows 10 以降 |
 | Python | 3.10+ |
 | 実行時依存 | **openpyxl**（xlsx）、**xlrd**（xls）、**numpy**、**Pillow**（画像テンプレ）、**tksheet**（シートビュー）。csv は標準ライブラリ |
-| 配布 | PyInstaller onefile。`python build_exe.py --clean-env`（推奨。`requirements-build.txt` だけを入れた `.venv-build` でビルド）または `python build_exe.py` が `Auto-Input.spec` で exe を生成し、`readme.txt` / `SPEC.md` / `user_guide_commands.txt` を `dist/` へコピーする。`config.json` は上書きしない。アイコンは `assets/app.ico`（16〜256px の 9 サイズ。`tools/make_icon.py` で作る。無ければ `build_exe.py` がビルド前に作る）を exe のアイコンにし、`assets/app.ico` / `app.png` / `app_32.png` を exe に同梱してウィンドウのアイコンにも使う。ビルドは `requirements-build.txt` の PyInstaller **6.22.3**（6.11.1 は numpy 2.4 に未対応で、exe が起動時に numpy の import で落ちた）。Windows ではビルド後に `Auto-Input.exe --self-check`（`src/self_check.py`。画面を開かずに numpy・Pillow・画像マッチ・Excel/CSV 読込・画面の部品を確かめ、終了コードで知らせる）を自動で実行する（Windows は `.ico` を全ウィンドウの既定アイコン、ほかは PNG。`src/gui/app_icon.py`）。開発時もタスクバーに同じアイコンを出すため、AppUserModelID `AutoInput.App` を設定する |
+| 配布 | PyInstaller onefile。`python build_exe.py --clean-env`（推奨。`requirements-build.txt` だけを入れた `.venv-build` でビルド）または `python build_exe.py` が `Auto-Input.spec` で exe を生成し、`readme.txt` / `SPEC.md` / `user_guide_commands.txt` / `THIRD_PARTY_NOTICES.txt` を `dist/` へコピーする。`config.json` は上書きしない。アイコンは `assets/app.ico`（16〜256px の 9 サイズ。`tools/make_icon.py` で作る。無ければ `build_exe.py` がビルド前に作る）を exe のアイコンにし、`assets/app.ico` / `app.png` / `app_32.png` を exe に同梱してウィンドウのアイコンにも使う。ビルドは `requirements-build.txt` の PyInstaller **6.22.3**（6.11.1 は numpy 2.4 に未対応で、exe が起動時に numpy の import で落ちた）。Windows ではビルド後に `Auto-Input.exe --self-check`（`src/self_check.py`。画面を開かずに numpy・Pillow・画像マッチ・Excel/CSV 読込・画面の部品を確かめ、終了コードで知らせる）を自動で実行する（Windows は `.ico` を全ウィンドウの既定アイコン、ほかは PNG。`src/gui/app_icon.py`）。開発時もタスクバーに同じアイコンを出すため、AppUserModelID `AutoInput.App` を設定する |
 | 応答性 | 実行はワーカースレッド。UI 更新は `root.after` |
 | エラー表示 | messagebox。文言は `messages.py`。実行中は出さず、実行が終わってから表示する。終了通知（§9.3）も同様 |
 | アクセス権・使用中 | データ・シナリオ・config.json の読み書きで、アクセス拒否は「アクセス権がありません。権限のある場所へコピーするか、管理者に確認してください」、ほかのアプリの使用中（WinError 32/33）は「ほかのアプリがファイルを使用中です」と理由を添える（`src/infra/fs_safe.py`）。有無の確認は例外にしない（v2.8.3） |
-| 想定外のエラー | ボタン・メニューなど画面の操作中の例外は `report_callback_exception` で受け、`Auto-Input.log`（error）に記録し、ステータスバーに「操作中にエラーが起きました」と出す（exe には標準エラーが無いため。v2.8.3） |
+| 想定外のエラー | ボタン・メニューなど画面の操作中の例外は `report_callback_exception` で受け、`Auto-Input.log`（error）に記録し、ステータスバーに「操作中にエラーが起きました」と出す（exe には標準エラーが無いため。v2.8.3）。起動時・別スレッドの例外は `sys.excepthook` / `threading.excepthook` で受け、ログの段階が「出力しない」でも記録し、起動時はログの場所を示すダイアログを出す（`src/infra/crash_report.py`。v2.9.0）。広い `except Exception` は必ずログに書くか投げ直す（`tests/test_exception_policy.py`） |
+| 二重起動 | 名前付きミューテックス `Local\Auto-Input.SingleInstance`。2 つ目は画面を開かず、先の画面を前面に出す（`src/infra/single_instance.py`。v2.9.0） |
+| ログの個人情報 | 送った値は書かない（文字列は文字数だけ）。ファイルの場所はフォルダを伏せる（`src/infra/log_privacy.py`、docs/LOGGING_POLICY.md。v2.9.0） |
+| シナリオの読込確認 | `[Run]` / `[Window]` を含むシナリオを初めて読み込むとき、一覧を出して確認する（最近使ったシナリオは聞かない。`src/domain/scenario_review.py`。v2.9.0） |
+| ライセンス表示 | `THIRD_PARTY_NOTICES.txt`（`tools/make_notices.py` が各パッケージの配布物から写す）を dist に同梱し、ヘルプ →「第三者ライセンス」で開く。exe には製品名・版・著作権の版情報を入れる（spec が `APP_VERSION` から作る。v2.9.0） |
 
 ---
 
@@ -1191,9 +1201,9 @@ v1 の `wait_ms`（フロー別待機列）および「遷移後に必ず待機�
 
 ## 12. v1.x からの変更一覧（移行メモ）
 
-現行は v2.8.6。列の「現行」はいまの実装。v1 対比であり、現行 UI の操作手順ではない。
+現行は v2.9.0。列の「現行」はいまの実装。v1 対比であり、現行 UI の操作手順ではない。
 
-| 領域 | v1.x | 現行（v2.8.6） |
+| 領域 | v1.x | 現行（v2.9.0） |
 | --- | --- | --- |
 | 動作モード | `data_input` / `command_send` | **なし**（統一） |
 | データ送信 | 項目列バインド ＋ フロー末尾自動貼り付け | **`[Table:N]`**（列）。セルは **`[Data:シート,番地]`**。旧 `[Data:N]` は列として互換 |
@@ -1205,17 +1215,17 @@ v1 の `wait_ms`（フロー別待機列）および「遷移後に必ず待機�
 | 保存 | 設定保存ボタン＋終了時 | **オートセーブ**（§6.3） |
 | ホットキー・間隔 | メインウィンドウ | **設定ウィンドウ** |
 | データ選択・プレビュー | メイン上部 | **右ペイン**（左右分割・常時表示） |
-| config | version 2, `app_mode`, `field`, `wait_ms` | スキーマ version 3, `command` のみ（アプリ版は 2.8.6） |
+| config | version 2, `app_mode`, `field`, `wait_ms` | スキーマ version 3, `command` のみ（アプリ版は 2.9.0） |
 | 実行対象 | モードごとに異なる算出 | **コマンド空白で打ち切り** |
 | フロー順序 | 挿入・削除のみ | **↑↓ 入れ替え**（§4.2.4） |
 
 ---
 
-## 13. 現行の確定事項（v2.8.6）
+## 13. 現行の確定事項（v2.9.0）
 
 | 項目 | 内容 |
 | --- | --- |
-| 製品版 | **v2.8.6**（ウィンドウタイトル等）。JSON スキーマは **3** |
+| 製品版 | **v2.9.0**（ウィンドウタイトル等）。JSON スキーマは **3** |
 | モード | 無し。全フローコマンド実行 |
 | 列トークン | `[Table:N]`（1 始まり列 ID）。ラベルは表示用。旧 `[Data:N]` は正規化して `[Table:N]` |
 | セルトークン | `[Data:シート,番地]`。入れ子 `[Data:[Now:00],A2]` / `[Data:[CurrentSheet],B2]` |
