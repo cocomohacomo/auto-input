@@ -17,9 +17,11 @@ from src.messages import (
     invalid_sheet_name_message,
 )
 from src.domain.nav_parse.actions import action_bracket_error
-from src.domain.nav_parse.constants import DATA_PREFIX_BODY_RE
+from src.domain.nav_parse.constants import DATA_BRACKET_RE, DATA_PREFIX_BODY_RE, TABLE_BRACKET_RE
 from src.domain.nav_parse.cell_ref import is_valid_sheet_name, normalize_cell_address
 from src.domain.nav_parse.tokens import (
+    _take_each,
+    pick_column_qualifiers,
     _each_key_name,
     _split_mode_and_kind,
     is_loop_end_token,
@@ -189,6 +191,25 @@ def _sheet_field_error(sheet_raw: str) -> str | None:
     return None
 
 
+QUALIFIER_CONFLICT = (
+    "送信方法（paste / type / key）と値の型（date / datetime / time / serial / text）は、"
+    "それぞれ 1 つだけ書いてください"
+)
+
+
+def _qualifier_conflict_error(inner: str) -> str | None:
+    """[Table:N,…] / [Data:N,…] に、送信方法や値の型が 2 つずつ書かれているときの説明。"""
+    stripped = inner.strip()
+    match = TABLE_BRACKET_RE.match(stripped) or DATA_BRACKET_RE.match(stripped)
+    if not match:
+        return None
+    tail = (match.group(2) or "").strip()
+    parts = [part.strip() for part in tail.split(",") if part.strip()]
+    parts, _each, _ok = _take_each(parts)
+    _remaining, _mode, _kind, conflict = pick_column_qualifiers(parts)
+    return QUALIFIER_CONFLICT if conflict else None
+
+
 def _data_bracket_error(inner: str) -> str | None:
     """セル参照の入れ子が不正なときの説明。対象外は None。"""
     stripped = inner.strip()
@@ -294,6 +315,7 @@ def _locate_bracket_error(text: str) -> tuple[int, str]:
         ):
             detail = (
                 action_bracket_error(inner)
+                or _qualifier_conflict_error(inner)
                 or _data_bracket_error(inner)
                 or _now_bracket_error(inner)
                 or _image_bracket_error(inner)

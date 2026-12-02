@@ -36,6 +36,7 @@ from src.domain.nav_parse.tokens import (
     _build_table_token,
     _each_key_name,
     _split_mode_and_kind,
+    pick_column_qualifiers,
     _take_each,
     is_bare_now_token,
     now_token_format,
@@ -72,8 +73,8 @@ def _parse_table_bracket_inner(inner: str) -> str | None:
         return _build_table_token(data_id)
     parts = [part.strip() for part in tail.split(",") if part.strip()]
     parts, each, each_ok = _take_each(parts)
-    _remaining, mode, kind = _split_mode_and_kind(parts)
-    if not each_ok or (each is not None and mode not in EACH_MODES):
+    _remaining, mode, kind, conflict = pick_column_qualifiers(parts)
+    if conflict or not each_ok or (each is not None and mode not in EACH_MODES):
         return None
     return _build_table_token(data_id, mode=mode, kind=kind, each=each)
 
@@ -91,8 +92,8 @@ def _parse_data_column_bracket(inner: str) -> str | None:
         return _build_data_token(data_id)
     parts = [part.strip() for part in tail.split(",") if part.strip()]
     parts, each, each_ok = _take_each(parts)
-    remaining, mode, kind = _split_mode_and_kind(parts)
-    if not each_ok or (each is not None and mode not in EACH_MODES):
+    remaining, mode, kind, conflict = pick_column_qualifiers(parts)
+    if conflict or not each_ok or (each is not None and mode not in EACH_MODES):
         return None
     if not remaining:
         return _build_data_token(data_id, mode=mode, kind=kind, each=each)

@@ -289,17 +289,48 @@ def data_token_index(token: str) -> int:
 def _split_mode_and_kind(
     parts: list[str],
 ) -> tuple[list[str], str, str]:
-    """末尾の送信モード・値型を剥がす。"""
+    """末尾の送信モード・値型を剥がす（どちらが先でもよい。それぞれ 1 つまで）。
+
+    以前は「値型, 送信モード」の順しか見ず、[Table:1,type,date] の type が
+    表示用の項目名として黙って捨てられ、キー入力のつもりが貼り付けになっていた。
+    同じ種類が 2 つあるとき（type と key など）は剥がさずに残す（呼び出し側で誤りにする）。
+    """
     remaining = list(parts)
-    mode = "paste"
-    kind = DATA_VALUE_KIND_DISPLAY
-    if remaining and remaining[-1].casefold() in DATA_MODES:
-        mode = remaining[-1].casefold()
-        remaining = remaining[:-1]
-    if remaining and remaining[-1].casefold() in DATA_VALUE_KINDS:
-        kind = remaining[-1].casefold()
-        remaining = remaining[:-1]
-    return remaining, mode, kind
+    mode: str | None = None
+    kind: str | None = None
+    while remaining:
+        word = remaining[-1].casefold()
+        if mode is None and word in DATA_MODES:
+            mode = word
+        elif kind is None and word in DATA_VALUE_KINDS:
+            kind = word
+        else:
+            break
+        remaining.pop()
+    return remaining, mode or "paste", kind or DATA_VALUE_KIND_DISPLAY
+
+
+def pick_column_qualifiers(parts: list[str]) -> tuple[list[str], str, str, bool]:
+    """列参照（[Table:N,…] / [Data:N,…]）の欄から、送信方法と値の型をどの位置からでも拾う。
+
+    項目名は表示用で読み捨てるので、[Table:1,date,氏名] の date も拾う（以前は黙って捨てていた）。
+    （残りの欄, 送信方法, 値の型, 同じ種類が 2 つあったか）を返す。
+    """
+    remaining: list[str] = []
+    mode: str | None = None
+    kind: str | None = None
+    conflict = False
+    for part in parts:
+        word = part.casefold()
+        if word in DATA_MODES:
+            conflict = conflict or mode is not None
+            mode = mode or word
+        elif word in DATA_VALUE_KINDS:
+            conflict = conflict or kind is not None
+            kind = kind or word
+        else:
+            remaining.append(part)
+    return remaining, mode or "paste", kind or DATA_VALUE_KIND_DISPLAY, conflict
 
 
 def data_cell_parts(token: str) -> tuple[str, str, str]:
