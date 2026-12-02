@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 import re
 
 from src.domain.key_chord import chord_token, repeated_chord_token
@@ -657,10 +659,26 @@ def _parse_caret_stream(text: str) -> list[str]:
 
 
 def parse_nav_line(line: str) -> list[str]:
-    """1 行分の遷移コマンドをトークン名リストで返す。"""
+    """1 行分の遷移コマンドをトークン名リストで返す。
+
+    画面を更新するたびに全フローを何度も解析するので、同じ文字列の結果は覚えておく。
+    画像コマンドは登録済みの画像のラベルで解釈が変わる（書き間違いの見分け）ので、毎回解析する。
+    呼び出し元が書き換えてもよいよう、毎回新しいリストを返す。
+    """
     text = line.strip()
     if not text:
         return []
+    if "image" in text.casefold():
+        return _parse_text(text)
+    return list(_parse_text_cached(text))
+
+
+@lru_cache(maxsize=4096)
+def _parse_text_cached(text: str) -> tuple[str, ...]:
+    return tuple(_parse_text(text))
+
+
+def _parse_text(text: str) -> list[str]:
     if "[" in text:
         return _parse_bracketed_line(text)
     return _parse_caret_stream(text)

@@ -42,6 +42,8 @@ class AppHost:
         _invalid_rows: dict[int, str]
         _resize_sync_after_id: str | None
         _grid_columns_applied: bool
+        # 表に今出している行（値, タグ）。変わった行だけ書き換えるため。
+        _grid_rows_shown: list[tuple[tuple, tuple[str, ...]]]
         _image_manager: ImageTemplateManager | None
 
         # AutoInputApp
