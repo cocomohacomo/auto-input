@@ -42,13 +42,15 @@ UPX 圧縮（`upx=True`）でさらに 3〜4 割小さくできるが、ウイ�
 
 ## 2. バグ
 
+状態の印: ✅ 対応済み（どの段階・番号で）／🔍 計測・確認したうえで見送り／⏸ 未対応。番号は「4.5 進捗」の行。
+
 | ID | 区分 | 内容 | 影響 | 対応案 |
 | --- | --- | --- | --- | --- |
-| R-10 | 🐛 | 「最近使ったコマンド」を、確定した行をカンマで区切って記録している（`setting_store.record_recent_nav_tokens`）。コマンド自体にカンマが入るため断片になる。実測: `[Table:1,氏名,key]` → `[Table:1` / `氏名` / `key]` | 候補一覧に壊れた候補が出る。`config.json` に保存される | 解析して 1 トークンずつ正式表記で記録する |
-| R-11 | 🐛 | ログが上限 5 MB に達した後は、1 行書くたびに 5 MB 全体を読み直して書き直す（`app_log._append`） | デバッグ記録時、操作ごとに数 MB の I/O が発生し、実行が遅くなる | 上限を超えたら 8 割まで一度に削る（ヒステリシス） |
-| R-12 | 🐛 | ワーカー・ホットキー監視のスレッドから Tk を直接呼んでいる（`app._call_on_main` が `root.after` と `winfo_exists` を実行） | Tk はスレッド安全ではない。終了前後の固まり・`RuntimeError: main thread is not in main loop` の原因になりうる | スレッド安全なキュー＋画面スレッドでの定期取り出しに置き換える |
-| R-13 | 🐛 | xlsx を通常モード（`read_only=False`）で全体読み込み | 大きいブックで読込が遅く、メモリを多く使う | テーブル部分は `read_only=True` で読み、セル参照用の遅延読込と分ける（要計測） |
-| R-14 | 🐛（軽微） | CSV の区切りを `csv.Sniffer` に任せている | 1 列だけの CSV や、値に `;` を含む CSV で区切りを誤判定しうる | ヘッダー行での出現数を優先し、Sniffer は補助にする |
+| R-10（✅ 段階 1）| 🐛 | 「最近使ったコマンド」を、確定した行をカンマで区切って記録している（`setting_store.record_recent_nav_tokens`）。コマンド自体にカンマが入るため断片になる。実測: `[Table:1,氏名,key]` → `[Table:1` / `氏名` / `key]` | 候補一覧に壊れた候補が出る。`config.json` に保存される | 解析して 1 トークンずつ正式表記で記録する |
+| R-11（✅ 段階 1）| 🐛 | ログが上限 5 MB に達した後は、1 行書くたびに 5 MB 全体を読み直して書き直す（`app_log._append`） | デバッグ記録時、操作ごとに数 MB の I/O が発生し、実行が遅くなる | 上限を超えたら 8 割まで一度に削る（ヒステリシス） |
+| R-12（✅ 段階 1）| 🐛 | ワーカー・ホットキー監視のスレッドから Tk を直接呼んでいる（`app._call_on_main` が `root.after` と `winfo_exists` を実行） | Tk はスレッド安全ではない。終了前後の固まり・`RuntimeError: main thread is not in main loop` の原因になりうる | スレッド安全なキュー＋画面スレッドでの定期取り出しに置き換える |
+| R-13（🔍 計測して見送り（#24））| 🐛 | xlsx を通常モード（`read_only=False`）で全体読み込み | 大きいブックで読込が遅く、メモリを多く使う | テーブル部分は `read_only=True` で読み、セル参照用の遅延読込と分ける（要計測） |
+| R-14（🔍 確認して対応不要（#24））| 🐛（軽微） | CSV の区切りを `csv.Sniffer` に任せている | 1 列だけの CSV や、値に `;` を含む CSV で区切りを誤判定しうる | ヘッダー行での出現数を優先し、Sniffer は補助にする |
 
 ---
 
@@ -58,11 +60,11 @@ UPX 圧縮（`upx=True`）でさらに 3〜4 割小さくできるが、ウイ�
 
 | ID | 内容 | 規模 |
 | --- | --- | --- |
-| R-20 | **ウィンドウ検索機能の一式**（`win_window.find_windows` → `search_windows` → 本文スナップショット → `win_accessible` / `win_java_bridge`、`WindowMatch`）。入口の `find_windows` がどこからも呼ばれていない（v1 の名残） | **約 1,300 行**（`win_accessible.py` 375 行、`win_java_bridge.py` 466 行、`win_window.py` の約半分）＋専用テスト 3 ファイル |
-| R-21 | Pillow 版画像マッチエンジン（`PillowImageMatchEngine`）。実行時は未使用（型 `MatchResult` / 例外だけ使われている） | 約 270 行。型と例外は残して別モジュールへ |
-| R-22 | 旧ホットキー API（`press_system_hotkey_token`・`_prepare_system_hotkey_focus`・`_restore_foreground`・`is_system_hotkey_*`・`virtual_desktop_from_chord_token`・`press_tokens`・`press_nav_token`）、`win_command.execute_win_command` / `execute_token_with_focus_restore` / `is_win_command_token` | 約 150 行 |
-| R-23 | 使われていない VK 定数（`key_names` へ移した後の残り）、`trigger_parse` の旧名エイリアス、`now_format.DEFAULT_NOW_FORMAT`、`paths.legacy_*`、`data_reader.write_sample_test_data`、`nav_lists.trim_*`、`flow_label.validate_flow_label` など | 約 150 行 |
-| R-24 | ✅（#15 で削除。`insert_flow_before` はテストで使うため残す）コントローラの未使用メソッド（`set_trigger_command`・`set_command_interval_ms`・`insert_flow_before`・`add_image_template`・`remove_image_template`・`is_engine_running`・`set_current_row_index`）。テストからだけ呼ばれているものは、テストを公開 API 経由に直す | 約 100 行 |
+| R-20（✅ 段階 2）| **ウィンドウ検索機能の一式**（`win_window.find_windows` → `search_windows` → 本文スナップショット → `win_accessible` / `win_java_bridge`、`WindowMatch`）。入口の `find_windows` がどこからも呼ばれていない（v1 の名残） | **約 1,300 行**（`win_accessible.py` 375 行、`win_java_bridge.py` 466 行、`win_window.py` の約半分）＋専用テスト 3 ファイル |
+| R-21（✅ 段階 2）| Pillow 版画像マッチエンジン（`PillowImageMatchEngine`）。実行時は未使用（型 `MatchResult` / 例外だけ使われている） | 約 270 行。型と例外は残して別モジュールへ |
+| R-22（✅ 段階 2）| 旧ホットキー API（`press_system_hotkey_token`・`_prepare_system_hotkey_focus`・`_restore_foreground`・`is_system_hotkey_*`・`virtual_desktop_from_chord_token`・`press_tokens`・`press_nav_token`）、`win_command.execute_win_command` / `execute_token_with_focus_restore` / `is_win_command_token` | 約 150 行 |
+| R-23（✅ 段階 2）| 使われていない VK 定数（`key_names` へ移した後の残り）、`trigger_parse` の旧名エイリアス、`now_format.DEFAULT_NOW_FORMAT`、`paths.legacy_*`、`data_reader.write_sample_test_data`、`nav_lists.trim_*`、`flow_label.validate_flow_label` など | 約 150 行 |
+| R-24（✅ #15）| （#15 で削除。`insert_flow_before` はテストで使うため残す）コントローラの未使用メソッド（`set_trigger_command`・`set_command_interval_ms`・`insert_flow_before`・`add_image_template`・`remove_image_template`・`is_engine_running`・`set_current_row_index`）。テストからだけ呼ばれているものは、テストを公開 API 経由に直す | 約 100 行 |
 
 合計で src の **約 1 割（2,000 行前後）** を削れる見込み。exe サイズへの影響は小さいが、読む量・テスト量・誤って触る範囲が減る。
 
@@ -76,32 +78,32 @@ UPX 圧縮（`upx=True`）でさらに 3〜4 割小さくできるが、ウイ�
 
 | ID | 内容 | 対応案 |
 | --- | --- | --- |
-| R-30 | `domain/recent_nav.py` が `infra.setting_store` を import（domain → infra の逆流） | 保存はコントローラが行い、domain は純粋な関数にする |
+| R-30（✅ 層の整理）| `domain/recent_nav.py` が `infra.setting_store` を import（domain → infra の逆流） | 保存はコントローラが行い、domain は純粋な関数にする |
 
 ### 4.2 モジュールの大きさと責務
 
 | ID | モジュール | 行数 | 問題 | 対応案 |
 | --- | --- | --- | --- | --- |
-| R-31 | `app_controller.py` | 1,527 | 設定・フロー編集・データ読込・実行・終了通知・ホットキー・画像テンプレートを 1 クラスで持つ | 「フロー編集」「データ」「実行」「設定・保存」の 4 つに分け、`AppController` は窓口だけにする（UI リファクタの前提） |
-| R-32 | `nav_parse/__init__.py` | 2,313 | 全コマンドの解析・書き出し・検証が 1 ファイル | コマンドの種類ごと（キー・値・画像・制御）に分割。公開 API は `nav_parse` に残す |
-| R-33 | `input_engine.py` | 1,166 | 実行ループ・待機・データ解決・画像・フロー制御・クリップボード | 「値の解決」と「フロー制御の評価」を外へ出す |
-| R-34 | `setting_store.py` | 846 | 読込・移行・検証・保存・インポート・最近使ったコマンド | 移行（v1/v2 → v3）と検証を分ける |
+| R-31（✅ 段階 5）| `app_controller.py` | 1,527 | 設定・フロー編集・データ読込・実行・終了通知・ホットキー・画像テンプレートを 1 クラスで持つ | 「フロー編集」「データ」「実行」「設定・保存」の 4 つに分け、`AppController` は窓口だけにする（UI リファクタの前提） |
+| R-32（✅ 段階 5）| `nav_parse/__init__.py` | 2,313 | 全コマンドの解析・書き出し・検証が 1 ファイル | コマンドの種類ごと（キー・値・画像・制御）に分割。公開 API は `nav_parse` に残す |
+| R-33（✅ 段階 5・#17・#22）| `input_engine.py` | 1,166 | 実行ループ・待機・データ解決・画像・フロー制御・クリップボード | 「値の解決」と「フロー制御の評価」を外へ出す |
+| R-34（✅ 段階 5・#18）| `setting_store.py` | 846 | 読込・移行・検証・保存・インポート・最近使ったコマンド | 移行（v1/v2 → v3）と検証を分ける |
 
 ### 4.3 拡張性
 
 | ID | 内容 | 対応案 |
 | --- | --- | --- |
-| R-35 | コマンドは解析後も文字列（`chord:ctrl|c`、`table:1:key:each=tab`）のまま扱われ、実行・書き出し・検証のたびに接頭辞で分岐・再分解している | 解析結果を型付きのデータ（dataclass）にする。新しいコマンドの追加が「型 1 つ＋解析＋実行」で済むようになる（大きい変更。段階的に） |
-| R-36 | 状態がモジュール全体の変数に分散（`nav_parse` のラベル提供元、キー打鍵間隔、`setting_store._active`、Win 配置の対象、候補の提供元） | 実行時の設定は `ExecutionContext` 経由で渡す。テストが前のテストの状態に左右される問題（実際に Q-02 で発生）も減る |
-| R-37 | 画像マッチのエンジンは `factory` で切り替える形だが、実際は OpenCV 固定 | R-01 の numpy 版に一本化し、切り替えの仕組みは削る |
+| R-35（⏸ 未対応（設計の大きな変更））| コマンドは解析後も文字列（`chord:ctrl|c`、`table:1:key:each=tab`）のまま扱われ、実行・書き出し・検証のたびに接頭辞で分岐・再分解している | 解析結果を型付きのデータ（dataclass）にする。新しいコマンドの追加が「型 1 つ＋解析＋実行」で済むようになる（大きい変更。段階的に） |
+| R-36（✅ 一部（ラベル提供元・キー打鍵間隔はテストごとに戻す。残りは R-35 と同時））| 状態がモジュール全体の変数に分散（`nav_parse` のラベル提供元、キー打鍵間隔、`setting_store._active`、Win 配置の対象、候補の提供元） | 実行時の設定は `ExecutionContext` 経由で渡す。テストが前のテストの状態に左右される問題（実際に Q-02 で発生）も減る |
+| R-37（✅ 段階 4）| 画像マッチのエンジンは `factory` で切り替える形だが、実際は OpenCV 固定 | R-01 の numpy 版に一本化し、切り替えの仕組みは削る |
 
 ### 4.4 堅牢性
 
 | ID | 内容 | 対応案 |
 | --- | --- | --- |
-| R-38 | 画面まわりのテスト（7 ファイル）は tkinter が無い環境で実行されていない | ビルド・テスト環境に tkinter と仮想ディスプレイ（Xvfb）を用意し、UI リファクタ前に画面テストを動かす |
-| R-40 | 画面テストが残した Tk の部品を別スレッドの GC が回収すると、Tcl が強制終了する（テスト環境で発生）。アプリは Tk の親ウィンドウを最後まで保持するので同じ形では起きないが、Tk の部品を別スレッドで手放さないこと | テストの共通設定で、各テストの後に画面スレッドで GC する |
-| R-39 | 依存は `requirements.lock` で固定しているが、ビルド環境の余分なパッケージが exe に入っている（R-02） | ビルド専用の仮想環境と、それを作るスクリプトを用意 |
+| R-38（✅ Xvfb・CI）| 画面まわりのテスト（7 ファイル）は tkinter が無い環境で実行されていない | ビルド・テスト環境に tkinter と仮想ディスプレイ（Xvfb）を用意し、UI リファクタ前に画面テストを動かす |
+| R-40（✅ テスト共通の後始末）| 画面テストが残した Tk の部品を別スレッドの GC が回収すると、Tcl が強制終了する（テスト環境で発生）。アプリは Tk の親ウィンドウを最後まで保持するので同じ形では起きないが、Tk の部品を別スレッドで手放さないこと | テストの共通設定で、各テストの後に画面スレッドで GC する |
+| R-39（✅ --clean-env・#23）| 依存は `requirements.lock` で固定しているが、ビルド環境の余分なパッケージが exe に入っている（R-02） | ビルド専用の仮想環境と、それを作るスクリプトを用意 |
 
 ---
 
@@ -135,6 +137,7 @@ UPX 圧縮（`upx=True`）でさらに 3〜4 割小さくできるが、ウイ�
 | 21 | ✅ | UI の速度。画面の更新 1 回ごとにコマンド行の解析が約 2,200 回（フロー 200 行）走り、更新の 8 割以上を占めていた。(1) `parse_nav_line` は同じ文字列の結果を覚える（画像コマンドは登録済みのラベルで解釈が変わるので毎回解析。毎回新しいリストを返す）。(2) 検査を「誤りだけ」（`nav_line_error`、覚えておける）と「正規化した表記つき」（`validate_nav_line`、列名・ラベルで変わるので覚えない）に分け、実行可否・誤りの行の表示は前者を使う。(3) `find_invalid_command` はフロー一式ごとに結果を覚える（画像コマンドを含むときを除く）。(4) フローの表は、行数が同じなら変わった行だけ書き換える（全行の作り直しをやめる）。計測（データ 1 万行、更新 1 回）: フロー 50 行 34→7 ms、200 行 115→8 ms、500 行 285→13 ms。自動生成シナリオ・事例の結果は変更前と一致 |
 | 22 | ✅ | 長い関数の分割（続き）。`InputEngine._run`（246 行）を準備 `_prepare_run`・フローの繰り返し `_run_flows`・ループの印 `_step_loop_marker`・フロー 1 つ `_run_flow`・結果に応じた次の位置 `_follow_flow_result` / `_jump`・後片付け `_finish_run` に分け、実行位置などの状態を `_RunPosition` にまとめた。`SettingsDialog._commit_form`（整数欄 3 つの同じ処理を `_read_non_negative_int` に）、`_build_data_section`、`ImageTemplateFormDialog.__init__` も分割。自動生成シナリオ約 800 件・事例 28 件・ジャンプの事例の結果、設定画面と登録ダイアログの部品が変更前と一致 |
 | 23 | ✅ | v2.8.5: `build_exe.py --clean-env` で作った exe が起動時に `ImportError: No module named numpy._core._exceptions` で落ちる件。v2.8.1 で numpy 2.4.2 に上げた一方、`requirements-build.txt` の PyInstaller は 6.11.1（2024-11）のままで、numpy 2.4 の構成に対応していなかった。クリーンな環境で同じ spec を使って再現し、除外設定（excludes）を外しても失敗、PyInstaller 6.22.3 では成功することを確認。PyInstaller を 6.22.3 に。再発防止として `Auto-Input.exe --self-check`（`src/self_check.py`）を追加し、`build_exe.py` は Windows でビルド後に自動実行、CI の windows ジョブも exe をビルドして確認する |
+| 24 | ✅ | v2.8.6: リファクタ項目の精査（複雑度・カバレッジ・重複・関数内 import・未対応項目を計測）。(1) Q-05 修正: `[Table]` / `[Data:N]` の送信方法・値の型を順不同・どの位置でも受け付ける（以前は `[Table:1,type,date]` の type、`[Table:1,date,氏名]` の date が黙って捨てられ、キー入力のつもりが貼り付けになった）。同じ種類の重複は検証エラー。(2) 画面テスト 16 件（画像管理・フロー操作・セル編集・シナリオの読み書き）でカバレッジ 78%→82%（画像管理 12%→84%）。(3) 複雑な関数の分割: 画像コマンドの解析 47→18、操作の記録の変換 33→11、シナリオの検査 32→分割、ステータス表示 26→12。新旧比較（画像 12 万・記録 2 万・シナリオ 2 万・状態 5 万通り）で結果一致。(4) R-13 xlsx: 1 万行で 1.0 秒（openpyxl 0.63 秒、読み取り専用でも 0.52 秒）。結合セル・任意セルの参照を失うわりに効果が小さいので見送り。(5) R-14 CSV: 区切り・値の組み合わせ 3,000 通りで Sniffer の誤判定 0 件。対応不要。(6) 関数内 import 71 か所のうち、テストで差し替える・循環回避・起動時の負担のものは残し、`input_engine` の 7 か所を先頭へ。(7) この表の状態の印を実態に合わせた |
 
 ## 5. 進め方（提案）
 

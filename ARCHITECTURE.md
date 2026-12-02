@@ -1,10 +1,10 @@
-﻿# Auto-Input v2.8.5 アーキテクチャ
+﻿# Auto-Input v2.8.6 アーキテクチャ
 
 ## 概要
 
 Auto-Input は、Excel（xlsx / xls）/ CSV の表を参照しながら Windows アプリへキーボード操作を自動送信する Tkinter GUI アプリです。モード分岐は無く、全フローをコマンド列で統一します。
 
-- 製品／リリース版: **v2.8.5**（`src.paths.APP_VERSION`、ウィンドウタイトル）
+- 製品／リリース版: **v2.8.6**（`src.paths.APP_VERSION`、ウィンドウタイトル）
 - `config.json` スキーマ: **version 3**（`CONFIG_VERSION`。アプリ版とは別）
 - 右ペイン: **テーブル** / **シート**（`data_view_mode`: `table` / `sheet`。旧 `row` は `table`）
 - 列トークン: `[Table:N]`。セル: `[Data:シート,番地]`。`[CurrentSheet]` は GUI コンボ
@@ -172,4 +172,14 @@ input_router.execute_token
 | `src/gui/app_host.py` の `AppHost` | FlowGridView / FlowActions / AppDialogs / AppMenu | `root`・`controller`・`tree` などの部品と、ほかの mixin・本体のメソッドの型 |
 
 宣言は `if TYPE_CHECKING:` の中だけに書くので、実行時には何も足さない。mixin にメソッドを足して別の mixin から呼ぶときは、ここにも型を書く（定義と食い違うと mypy が知らせる）。
+
+## 関数の中の import
+
+ファイルの先頭ではなく関数の中で import している箇所がある。次のどれかに当たるものは、意図して残している。
+
+- テストが部品側の名前を差し替える（`app_log.write`・`set_snap_target_hwnd`・`user_key_down_count`・`send_text` など）。先頭で `from 部品 import 名前` にすると、差し替えが効かなくなる
+- 循環 import を避ける（コントローラの mixin どうし、`scope` と `loop_control` など）
+- 使うときだけ読み込み、起動を軽くする（設定画面・画像の取り込みなど）
+
+それ以外はファイルの先頭に置く。テストで差し替えるときは、使う側の名前（例: `src.services.input_engine.win_actions`）を差し替える。
 

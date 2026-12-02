@@ -18,6 +18,7 @@ from src.domain.nav_parse.actions import (
     ACTION_CLICK,
     ACTION_SCROLL,
     ACTION_WINDOW,
+    action_parts,
     action_token,
 )
 
@@ -74,105 +75,131 @@ def _typable_char(name: str) -> str | None:
 
 def recording_to_tokens(events: list[RecordedEvent]) -> list[str]:
     """記録した操作 → 内部トークン列。"""
-    tokens: list[str] = []
-    held: list[str] = []
-    used_with_modifier = False
-    text: list[str] = []
-    window = ""
-    last_time: float | None = None
-    last_click: tuple[float, int, int] | None = None
-
-    def flush_text() -> None:
-        if text:
-            content = "".join(text).replace('"', '""')
-            tokens.extend(_parse_one(f'["{content}",key]'))
-            text.clear()
-
-    def add_gap(at: float) -> None:
-        nonlocal last_time
-        if last_time is not None:
-            gap = int((at - last_time) * 1000)
-            if gap >= GAP_MIN_MS:
-                flush_text()
-                tokens.append(f"delay:{min(GAP_MAX_MS, round(gap / GAP_STEP_MS) * GAP_STEP_MS)}")
-        last_time = at
-
-    def switch_window(title: str) -> None:
-        nonlocal window
-        title = stable_title(title)
-        if title and title != window:
-            flush_text()
-            tokens.append(action_token(ACTION_WINDOW, title))
-            window = title
-
+    builder = _TokenBuilder()
     for event in events:
         if event.kind == "key":
-            modifier = _modifier_of(event.vk)
-            if event.up:
-                if modifier and modifier in held:
-                    if not used_with_modifier and held == [modifier]:
-                        add_gap(event.time)
-                        tokens.append(_format_key(modifier))
-                    held.remove(modifier)
-                    if not held:
-                        used_with_modifier = False
-                continue
-            if modifier:
-                if modifier not in held:
-                    held.append(modifier)
-                continue
-            name = _key_name(event.vk)
-            if name is None:
-                continue
-            switch_window(event.window_title)
-            add_gap(event.time)
-            char = _typable_char(name)
-            if char is not None and (not held or held == ["shift"]):
-                text.append(char.upper() if held == ["shift"] and char.isalpha() else char)
-                used_with_modifier = bool(held)
-                continue
-            flush_text()
-            if held:
-                used_with_modifier = True
-                tokens.append(chord_token(list(held), [name]))
-            else:
-                tokens.append(name)
+            builder.key(event)
         elif event.kind == "click":
-            switch_window(event.window_title)
-            flush_text()
-            if (
-                event.button == "left"
-                and last_click is not None
-                and event.time - last_click[0] <= DOUBLE_CLICK_SEC
-                and abs(event.x - last_click[1]) <= DOUBLE_CLICK_PX
-                and abs(event.y - last_click[2]) <= DOUBLE_CLICK_PX
-                and tokens
-                and tokens[-1] == action_token(ACTION_CLICK, str(last_click[1]), str(last_click[2]))
-            ):
-                tokens[-1] = action_token(ACTION_CLICK, str(last_click[1]), str(last_click[2]), "double")
-                last_click = None
-                last_time = event.time
-                continue
-            add_gap(event.time)
-            args = [str(event.x), str(event.y)] + (["right"] if event.button == "right" else [])
-            tokens.append(action_token(ACTION_CLICK, *args))
-            last_click = (event.time, event.x, event.y) if event.button == "left" else None
+            builder.click(event)
         elif event.kind == "wheel" and event.delta:
-            flush_text()
-            previous = tokens[-1] if tokens else ""
-            if previous.startswith('act:["scroll"'):
-                from src.domain.nav_parse.actions import action_parts
+            builder.wheel(event)
+    builder.flush_text()
+    return _merge_repeats(builder.tokens)
 
-                total = int(action_parts(previous)[1][0]) + event.delta
-                tokens.pop()
-                if total:
-                    tokens.append(action_token(ACTION_SCROLL, str(total)))
-            else:
-                add_gap(event.time)
-                tokens.append(action_token(ACTION_SCROLL, str(event.delta)))
-            last_time = event.time
-    flush_text()
-    return _merge_repeats(tokens)
+
+class _TokenBuilder:
+    """記録した操作を 1 つずつ受け取り、トークン列を組み立てる。"""
+
+    def __init__(self) -> None:
+        self.tokens: list[str] = []
+        self.held: list[str] = []  # 押している修飾キー（押した順）
+        self.used_with_modifier = False  # 押している修飾キーと一緒に別のキーを押したか
+        self.text: list[str] = []  # まだトークンにしていない、続けて打った文字
+        self.window = ""
+        self.last_time: float | None = None
+        self.last_click: tuple[float, int, int] | None = None
+
+    # --- 共通 ---
+
+    def flush_text(self) -> None:
+        if self.text:
+            content = "".join(self.text).replace('"', '""')
+            self.tokens.extend(_parse_one(f'["{content}",key]'))
+            self.text.clear()
+
+    def add_gap(self, at: float) -> None:
+        if self.last_time is not None:
+            gap = int((at - self.last_time) * 1000)
+            if gap >= GAP_MIN_MS:
+                self.flush_text()
+                self.tokens.append(f"delay:{min(GAP_MAX_MS, round(gap / GAP_STEP_MS) * GAP_STEP_MS)}")
+        self.last_time = at
+
+    def switch_window(self, title: str) -> None:
+        title = stable_title(title)
+        if title and title != self.window:
+            self.flush_text()
+            self.tokens.append(action_token(ACTION_WINDOW, title))
+            self.window = title
+
+    # --- 操作の種類ごと ---
+
+    def key(self, event: RecordedEvent) -> None:
+        modifier = _modifier_of(event.vk)
+        if event.up:
+            self._release(modifier, event.time)
+            return
+        if modifier:
+            if modifier not in self.held:
+                self.held.append(modifier)
+            return
+        name = _key_name(event.vk)
+        if name is None:
+            return
+        self.switch_window(event.window_title)
+        self.add_gap(event.time)
+        char = _typable_char(name)
+        if char is not None and (not self.held or self.held == ["shift"]):
+            self.text.append(char.upper() if self.held == ["shift"] and char.isalpha() else char)
+            self.used_with_modifier = bool(self.held)
+            return
+        self.flush_text()
+        if self.held:
+            self.used_with_modifier = True
+            self.tokens.append(chord_token(list(self.held), [name]))
+        else:
+            self.tokens.append(name)
+
+    def _release(self, modifier: str | None, at: float) -> None:
+        """キーを離した。修飾キーだけを押して離したら、その修飾キー単体（[Alt] など）。"""
+        if not modifier or modifier not in self.held:
+            return
+        if not self.used_with_modifier and self.held == [modifier]:
+            self.add_gap(at)
+            self.tokens.append(_format_key(modifier))
+        self.held.remove(modifier)
+        if not self.held:
+            self.used_with_modifier = False
+
+    def click(self, event: RecordedEvent) -> None:
+        self.switch_window(event.window_title)
+        self.flush_text()
+        last = self.last_click
+        if last is not None and self._is_second_click(event, last):
+            _at, x, y = last
+            self.tokens[-1] = action_token(ACTION_CLICK, str(x), str(y), "double")
+            self.last_click = None
+            self.last_time = event.time
+            return
+        self.add_gap(event.time)
+        args = [str(event.x), str(event.y)] + (["right"] if event.button == "right" else [])
+        self.tokens.append(action_token(ACTION_CLICK, *args))
+        self.last_click = (event.time, event.x, event.y) if event.button == "left" else None
+
+    def _is_second_click(self, event: RecordedEvent, last: tuple[float, int, int]) -> bool:
+        """同じ位置で続けた左クリック（直前のトークンがその 1 回目のクリック）か。"""
+        return (
+            event.button == "left"
+            and event.time - last[0] <= DOUBLE_CLICK_SEC
+            and abs(event.x - last[1]) <= DOUBLE_CLICK_PX
+            and abs(event.y - last[2]) <= DOUBLE_CLICK_PX
+            and bool(self.tokens)
+            and self.tokens[-1] == action_token(ACTION_CLICK, str(last[1]), str(last[2]))
+        )
+
+    def wheel(self, event: RecordedEvent) -> None:
+        """ホイール。続けて回した分は 1 つにまとめる（打ち消し合えば消す）。"""
+        self.flush_text()
+        previous = self.tokens[-1] if self.tokens else ""
+        if previous.startswith('act:["scroll"'):
+            total = int(action_parts(previous)[1][0]) + event.delta
+            self.tokens.pop()
+            if total:
+                self.tokens.append(action_token(ACTION_SCROLL, str(total)))
+        else:
+            self.add_gap(event.time)
+            self.tokens.append(action_token(ACTION_SCROLL, str(event.delta)))
+        self.last_time = event.time
 
 
 def _format_key(name: str) -> str:

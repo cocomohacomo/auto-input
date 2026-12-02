@@ -47,6 +47,8 @@ from src.domain.loop_control import (
     tokens_contain_loop_rows,
 )
 from src.domain.nav_parse import (
+    action_parts,
+    parse_nav_line,
     current_row_token_action,
     current_row_token_amount,
     is_current_row_token,
@@ -66,7 +68,7 @@ from src.domain.nav_parse import (
     loop_token_count,
     skip_token_flow,
 )
-from src.infra import win_clipboard, win_keyboard, win_window
+from src.infra import win_actions, win_clipboard, win_keyboard, win_window
 from src.infra.image_click import (
     ImageClickBlocked,
     ImageMatchInterrupted,
@@ -746,9 +748,6 @@ class InputEngine:
         target: WindowTarget,
         context: ExecutionContext,
     ) -> None:
-        from src.domain.nav_parse import action_parts
-        from src.infra import win_actions
-
         name, args = action_parts(token)
         if self._dry_run:
             line = format_nav_line([token])
@@ -809,8 +808,6 @@ class InputEngine:
         context: ExecutionContext,
     ) -> None:
         """画像が見えなくなるまで待つ（読込中の表示が消えるのを待つ用途）。"""
-        from src.domain.nav_parse import parse_nav_line
-        from src.infra import win_actions
         from src.infra.image_click import locate_image_token
 
         template_id = args[0]
@@ -875,8 +872,6 @@ class InputEngine:
         from datetime import datetime
         from pathlib import Path
 
-        from src.infra import win_actions
-
         stem = datetime.now().strftime("error_%Y%m%d_%H%M%S")
         path = win_actions.save_screenshot(Path(context.error_screenshot_dir), stem)
         return f"{message}\n（エラー時の画面: {path}）" if path else message
@@ -888,8 +883,6 @@ class InputEngine:
         target: WindowTarget,
         context: ExecutionContext,
     ) -> str | None:
-        from src.domain.nav_parse import image_token_parts
-
         templates: dict[str, ImageTemplate] = context.image_templates
         match_rect = self._match_rect(target, context)
         full_desktop = context.image_match_full_desktop
@@ -1419,8 +1412,6 @@ class InputEngine:
             win_window.activate(target.hwnd)
         self._current_hwnd = target.hwnd
         if exec_context.ime_off_on_start and not self._dry_run:
-            from src.infra import win_actions
-
             if not win_actions.set_ime_open(target.hwnd, False):
                 self._notice("開始時に日本語入力をオフにできませんでした")
         self._stop_on_user_input = bool(

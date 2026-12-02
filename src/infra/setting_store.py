@@ -319,50 +319,78 @@ def scenario_json_text(settings: SettingFile | None = None) -> str:
 
 
 def validate_scenario_text(text: str) -> tuple[SettingFile | None, str | None]:
-    """シナリオ JSON を検証する。失敗時は設定を返さない。"""
+    """シナリオ JSON を検証する。失敗時は設定を返さない。
+
+    形式 → 版番号 → シナリオ名 → フロー → 画像テンプレート の順に確かめ、最初の誤りを返す。
+    """
     try:
         data = json.loads(text)
     except json.JSONDecodeError:
         return None, "JSON として読み取れません。"
     if not isinstance(data, dict):
         return None, "シナリオファイルの形式ではありません。"
-    if not any(
-        key in data
-        for key in (
-            "version",
-            "flows",
-            "trigger_command",
-            "image_templates",
-            "scenario_name",
-        )
+    for check in (
+        _scenario_shape_error,
+        _scenario_version_error,
+        _scenario_name_field_error,
+        _scenario_flows_error,
+        _scenario_templates_error,
     ):
+        error = check(data)
+        if error:
+            return None, error
+    try:
+        settings = _settings_from_data(data)
+    except (TypeError, ValueError):
         return None, "シナリオファイルの形式ではありません。"
-    if "version" in data and data["version"] is not None:
-        raw_version = data["version"]
-        if isinstance(raw_version, bool):
-            return None, "未対応のシナリオです。"
-        try:
-            version = int(raw_version)
-        except (TypeError, ValueError):
-            return None, "version が不正です。"
-        if version < 1 or version > CONFIG_VERSION:
-            return None, "未対応のシナリオです。"
-    if "scenario_name" in data:
-        raw_name = data["scenario_name"]
-        if not isinstance(raw_name, str) or scenario_name_error(raw_name):
-            detail = (
-                scenario_name_error(raw_name)
-                if isinstance(raw_name, str)
-                else "シナリオ名が不正です。"
-            )
-            return None, detail or "シナリオ名が不正です。"
+    return settings, None
+
+
+_SCENARIO_KEYS = ("version", "flows", "trigger_command", "image_templates", "scenario_name")
+
+
+def _scenario_shape_error(data: dict) -> str | None:
+    """シナリオらしい項目が 1 つも無ければ誤り。"""
+    if not any(key in data for key in _SCENARIO_KEYS):
+        return "シナリオファイルの形式ではありません。"
+    return None
+
+
+def _scenario_version_error(data: dict) -> str | None:
+    if "version" not in data or data["version"] is None:
+        return None
+    raw_version = data["version"]
+    if isinstance(raw_version, bool):
+        return "未対応のシナリオです。"
+    try:
+        version = int(raw_version)
+    except (TypeError, ValueError):
+        return "version が不正です。"
+    if version < 1 or version > CONFIG_VERSION:
+        return "未対応のシナリオです。"
+    return None
+
+
+def _scenario_name_field_error(data: dict) -> str | None:
+    if "scenario_name" not in data:
+        return None
+    raw_name = data["scenario_name"]
+    if not isinstance(raw_name, str):
+        return "シナリオ名が不正です。"
+    if scenario_name_error(raw_name):
+        return scenario_name_error(raw_name) or "シナリオ名が不正です。"
+    return None
+
+
+def _scenario_flows_error(data: dict) -> str | None:
+    """各フローの形式と書き方、フローをまたぐ構造（ループの対応など）。"""
     flows = data.get("flows", [])
     if not isinstance(flows, list):
-        return None, "flows の形式が不正です。"
+        return "flows の形式が不正です。"
     commands_for_structure: list[str] = []
     for index, flow in enumerate(flows, start=1):
         if not isinstance(flow, dict):
-            return None, f"フロー {index} の形式が不正です。"
+            return f"フロー {index} の形式が不正です。"
         command = str(flow.get("command", ""))
         commands_for_structure.append(upgrade_legacy_notation(command))
         if not command.strip():
@@ -370,37 +398,38 @@ def validate_scenario_text(text: str) -> tuple[SettingFile | None, str | None]:
         result = validate_nav_line(commands_for_structure[-1])
         if not result.ok:
             detail = result.error_message or "形式が不正です。"
-            return None, f"フロー {index}: {detail}"
+            return f"フロー {index}: {detail}"
     from src.domain.scope import find_invalid_command
 
     structure = find_invalid_command(commands_for_structure)
     if structure is not None:
         order, result = structure
         detail = result.error_message or "形式が不正です。"
-        return None, f"フロー {order}: {detail}"
+        return f"フロー {order}: {detail}"
+    return None
+
+
+def _scenario_templates_error(data: dict) -> str | None:
+    """画像テンプレートの数・ID（重複を含む）・画像データ。"""
     templates = data.get("image_templates", [])
     if not isinstance(templates, list):
-        return None, "image_templates の形式が不正です。"
+        return "image_templates の形式が不正です。"
     if len(templates) > MAX_IMAGE_TEMPLATES:
-        return None, f"画像テンプレートは最大{MAX_IMAGE_TEMPLATES}件です。"
+        return f"画像テンプレートは最大{MAX_IMAGE_TEMPLATES}件です。"
     seen_ids: set[str] = set()
     for index, item in enumerate(templates, start=1):
         if not isinstance(item, dict):
-            return None, f"画像テンプレート {index} の形式が不正です。"
+            return f"画像テンプレート {index} の形式が不正です。"
         template_id = str(item.get("id", "")).strip()
         ok, message = validate_template_id(template_id)
         if not ok:
-            return None, f"画像テンプレート {index}: {message}"
+            return f"画像テンプレート {index}: {message}"
         if template_id in seen_ids:
-            return None, f"画像テンプレート ID {template_id} が重複しています。"
+            return f"画像テンプレート ID {template_id} が重複しています。"
         seen_ids.add(template_id)
         if not isinstance(item.get("data"), str):
-            return None, f"画像テンプレート {index} の画像データが不正です。"
-    try:
-        settings = _settings_from_data(data)
-    except (TypeError, ValueError):
-        return None, "シナリオファイルの形式ではありません。"
-    return settings, None
+            return f"画像テンプレート {index} の画像データが不正です。"
+    return None
 
 
 def replace_settings(settings: SettingFile) -> None:
