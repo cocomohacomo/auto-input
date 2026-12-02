@@ -40,10 +40,12 @@ from src.infra import process_elevation, win_keyboard, win_window
 from src.infra.hotkey_listener import HotkeyListener
 from src.controller.status_view import StatusView, build_status_view
 from src.messages import (
+    BATCH_RUN_FINISHED,
     CELL_REF_NO_SHEET,
     COMMAND_NOT_SET,
     CURRENT_SHEET_NOT_SELECTED,
     DATA_NOT_READY,
+    DRY_RUN_FINISHED,
     ENGINE_BUSY,
     FAILSAFE_STOPPED,
     FINISH_NOTIFY_COMPLETE_DEFAULT,
@@ -55,10 +57,18 @@ from src.messages import (
     HOTKEY_PREVIOUS_STILL_RUNNING,
     HOTKEY_REGISTER_FAILED,
     INPUT_COMPLETE_LAST_ROW,
+    NOT_INPUT_READY,
     NO_EXECUTION_TARGET,
     NO_FOREGROUND_TARGET,
     NO_INPUT_DESKTOP,
-    NOT_INPUT_READY,
+    RECORD_BLOCKED_RUNNING,
+    RECORD_EMPTY,
+    RECORD_START_FAILED,
+    RUN_BLOCKED_RECORDING,
+    STATUS_PAUSED,
+    STATUS_RUNNING,
+    STATUS_STOPPED,
+    STATUS_WAITING,
     TARGET_ELEVATED,
     TARGET_NOT_FOUND,
     invalid_command_message,
@@ -168,13 +178,13 @@ class RunControlMixin(ControllerHost):
             pass
         paused = self._engine.toggle_pause(release_vks=release)
         self.state.is_paused = paused
-        self.state.status_message = "一時停止中" if paused else "実行中..."
+        self.state.status_message = STATUS_PAUSED if paused else STATUS_RUNNING
         self.notify_change()
 
     def start_recording(self) -> str | None:
         """操作の記録を始める（C1）。始められないときは説明。"""
         if self.state.is_inputting:
-            return "実行中は記録できません"
+            return RECORD_BLOCKED_RUNNING
         if self.state.is_recording:
             return None
         from src.infra.input_recorder import InputRecorder
@@ -188,7 +198,7 @@ class RunControlMixin(ControllerHost):
         recorder = InputRecorder(ignore_vks=ignore)
         if not recorder.start():
             recorder.stop()
-            return "操作の記録を始められませんでした"
+            return RECORD_START_FAILED
         self._recorder = recorder
         self.state.is_recording = True
         self.notify_change()
@@ -208,7 +218,7 @@ class RunControlMixin(ControllerHost):
 
         line = recording_to_line(recorder.stop())
         if not line:
-            self.state.status_message = "記録した操作はありません"
+            self.state.status_message = RECORD_EMPTY
             self.notify_change()
             return None
         commands = self.state.commands
@@ -470,7 +480,7 @@ class RunControlMixin(ControllerHost):
         if self.state.is_inputting:
             return NOT_INPUT_READY
         if self.state.is_recording:
-            return "記録中は実行できません"
+            return RUN_BLOCKED_RECORDING
         commands = self._active_commands()
         if not commands:
             return COMMAND_NOT_SET
@@ -580,7 +590,7 @@ class RunControlMixin(ControllerHost):
         self.state.is_paused = False
         self.state.is_inputting = True
         self.state.processing_flow_order = steps[min(context.start_flow_index, len(steps) - 1)].order
-        self.state.status_message = "実行中..."
+        self.state.status_message = STATUS_RUNNING
         from src.infra.app_log import write, write_exception
 
         try:
@@ -651,7 +661,7 @@ class RunControlMixin(ControllerHost):
         """ステータスバーの表示（状態・開始/停止の方法・対象範囲）。"""
         state = self.state
         message = state.status_message.strip()
-        routine = {"", "待機中", "実行中", self._waiting_status_message()}
+        routine = {"", STATUS_WAITING, "実行中", self._waiting_status_message()}
         invalid = [] if state.is_inputting else [index + 1 for index in sorted(self.invalid_flow_errors())]
         reason = None if state.is_inputting else self.input_block_reason()
         row_text = self.data_row_label_text()
@@ -698,7 +708,7 @@ class RunControlMixin(ControllerHost):
             return reason
         if self.state.is_trigger_armed:
             return self._waiting_status_message()
-        return "停止中"
+        return STATUS_STOPPED
 
     def _queue_finish_notice(
         self,
@@ -733,7 +743,7 @@ class RunControlMixin(ControllerHost):
             self._record_row_result("complete", "")
             if self._dry_running:
                 self._dry_running = False
-                self.state.status_message = "送らずに試しました（行は進めていません）"
+                self.state.status_message = DRY_RUN_FINISHED
                 self.pending_finish_notice = ("送らずに試す", self._engine.last_dry_run_summary, "info")
                 self.notify_change()
                 return
@@ -762,7 +772,7 @@ class RunControlMixin(ControllerHost):
                     return
             if self.state.batch_mode:
                 self.state.batch_mode = False
-                self.state.status_message = "連続実行が終わりました"
+                self.state.status_message = BATCH_RUN_FINISHED
             self._queue_finish_notice(
                 FINISH_NOTIFY_COMPLETE_TITLE,
                 notice,

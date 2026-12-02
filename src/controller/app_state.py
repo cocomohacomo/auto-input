@@ -11,6 +11,9 @@ from src.domain.models import DATA_VIEW_TABLE, ExcelData
 from src.domain.trigger_parse import DEFAULT_HOTKEY, DEFAULT_PAUSE_HOTKEY, DEFAULT_STOP_HOTKEY
 from src.infra.app_log import DEFAULT_LOG_LEVEL
 from src.infra.hardware_keyboard import DEFAULT_STEP_DELAY_MS
+from src.messages import (
+    STATUS_WAITING,
+)
 
 MIN_FLOWS = 1
 
@@ -67,4 +70,4 @@ class AppState:
     is_inputting: bool = False
     processing_flow_order: int = 0
     is_trigger_armed: bool = False
-    status_message: str = "待機中"
+    status_message: str = STATUS_WAITING
