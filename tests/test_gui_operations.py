@@ -292,6 +292,36 @@ class TestScenarioFiles(_AppCase):
             self.assertIsNone(self.app._import_scenario(self.root))
         error.assert_called_once()
 
+    def _export_with_run(self) -> pathlib.Path:
+        self.controller.set_command(0, '[Run:"notepad.exe"],[Enter]')
+        self.pump()
+        path = pathlib.Path(tempfile.mkdtemp()) / "launch.json"
+        with patch("src.gui.app_dialogs.filedialog.asksaveasfilename", return_value=str(path)), patch(
+            "src.gui.app_dialogs.messagebox.showinfo"
+        ):
+            self.app._export_scenario(self.root, "起動あり")
+        self.controller.set_command(0, "[Esc]")
+        # 自分で書き出したものは「最近使ったシナリオ」に入り確認を省くので、人から受け取った想定で外す。
+        self.controller.state.recent_scenarios.clear()
+        return path
+
+    def test_scenario_that_launches_apps_asks_first(self) -> None:
+        path = self._export_with_run()
+        with patch("src.gui.app_dialogs.messagebox.askyesno", return_value=False) as ask:
+            self.assertIsNone(self.app._open_scenario_path(str(path), self.root))
+        self.assertIn('[Run:"notepad.exe"]', ask.call_args.args[1])
+        self.assertEqual(self.commands()[0], "[Esc]", "断ったら読み込まない")
+        with patch("src.gui.app_dialogs.messagebox.askyesno", return_value=True), patch(
+            "src.gui.app_dialogs.messagebox.showinfo"
+        ):
+            self.app._open_scenario_path(str(path), self.root)
+        self.assertTrue(self.commands()[0].startswith("[Run:"))
+        with patch("src.gui.app_dialogs.messagebox.askyesno") as again, patch(
+            "src.gui.app_dialogs.messagebox.showinfo"
+        ):
+            self.app._open_scenario_path(str(path), self.root)
+        again.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

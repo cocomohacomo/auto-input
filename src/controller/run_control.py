@@ -36,7 +36,7 @@ from src.domain.trigger_parse import (
     parse_hotkey,
     parse_hotkey_strict,
 )
-from src.infra import win_keyboard, win_window
+from src.infra import process_elevation, win_keyboard, win_window
 from src.infra.hotkey_listener import HotkeyListener
 from src.controller.status_view import StatusView, build_status_view
 from src.messages import (
@@ -57,7 +57,9 @@ from src.messages import (
     INPUT_COMPLETE_LAST_ROW,
     NO_EXECUTION_TARGET,
     NO_FOREGROUND_TARGET,
+    NO_INPUT_DESKTOP,
     NOT_INPUT_READY,
+    TARGET_ELEVATED,
     TARGET_NOT_FOUND,
     invalid_command_message,
     invalid_sheet_name_message,
@@ -521,6 +523,9 @@ class RunControlMixin(ControllerHost):
         hwnd = self._resolve_target_hwnd()
         if hwnd is None:
             debug_log("controller.start_input.no_target")
+            if not win_window.get_foreground_hwnd():
+                # 前面が何も無い = ロック画面・UAC の確認画面など、別のデスクトップが出ている。
+                return NO_INPUT_DESKTOP
             return NO_FOREGROUND_TARGET
         debug_log(
             "controller.start_input.target",
@@ -533,6 +538,11 @@ class RunControlMixin(ControllerHost):
         ):
             debug_log("controller.start_input.invalid_target", hwnd=int(hwnd))
             return TARGET_NOT_FOUND
+        if process_elevation.input_blocked_by_elevation(hwnd):
+            from src.infra.app_log import write
+
+            write("warning", "scenario.target_elevated")
+            return TARGET_ELEVATED
 
         try:
             steps = build_flow_steps(
@@ -571,7 +581,7 @@ class RunControlMixin(ControllerHost):
         self.state.is_inputting = True
         self.state.processing_flow_order = steps[min(context.start_flow_index, len(steps) - 1)].order
         self.state.status_message = "実行中..."
-        from src.infra.app_log import write
+        from src.infra.app_log import write, write_exception
 
         try:
             write("info", "scenario.start", flows=len(steps))
@@ -588,7 +598,8 @@ class RunControlMixin(ControllerHost):
                 ),
                 max_skip_count=self.state.max_skip_count,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - 開始の失敗は画面に出し、ログにも残す
+            write_exception("error", "scenario.start_failed", exc, with_traceback=True)
             self.state.is_inputting = False
             self.state.processing_flow_order = 0
             self.notify_change()

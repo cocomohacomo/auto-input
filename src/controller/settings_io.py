@@ -132,6 +132,15 @@ class SettingsMixin(ControllerHost):
         self.notify_change()
         return None
 
+    def scenario_launch_commands(self, text: str) -> list[tuple[int, str]]:
+        """読み込む前の確認用: シナリオ内の [Run] / [Window]。形式が不正なら空（読み込みで誤りを出す）。"""
+        from src.domain.scenario_review import launch_commands
+
+        settings, error = setting_store.validate_scenario_text(text)
+        if error or settings is None:
+            return []
+        return launch_commands(settings.commands)
+
     def import_scenario_text(
         self,
         text: str,

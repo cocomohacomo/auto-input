@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from src.infra.log_privacy import mask_paths
 from src.paths import data_dir
 
 LOG_FILE_NAME = "Auto-Input.log"
@@ -78,12 +79,25 @@ def write(level: str, event: str, **fields: Any) -> None:
         return
 
 
+def write_exception(level: str, event: str, exc: BaseException, *, with_traceback: bool = False) -> None:
+    """握りつぶさずに残す: 例外の種類と文言（と、必要なら呼び出し位置）を書く。
+
+    文言には入力値を入れない（例外は呼び出し側で値を含めずに作る。docs/LOGGING_POLICY.md）。
+    """
+    fields: dict[str, Any] = {"error_type": type(exc).__name__, "error": str(exc)}
+    if with_traceback:
+        import traceback
+
+        fields["traceback"] = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    write(level, event, **fields)
+
+
 def _format_line(level: str, event: str, fields: dict[str, Any]) -> str:
     """1 行の本文を組み立てる。"""
     stamp = time.strftime("%Y-%m-%d %H:%M:%S")
     parts = [f"[{stamp}] {level.upper()} {event}"]
     for key, value in fields.items():
-        parts.append(f"{key}={value!r}")
+        parts.append(f"{key}={mask_paths(repr(value))}")
     return " ".join(parts)
 
 

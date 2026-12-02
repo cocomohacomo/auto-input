@@ -139,8 +139,8 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
         try:
             self.controller.state.status_message = f"操作中にエラーが起きました: {exc}（ログに記録しました）"
             self.controller.notify_change()
-        except Exception:  # noqa: BLE001 - 報告の失敗で二重に落とさない
-            pass
+        except Exception as report_exc:  # noqa: BLE001 - 報告の失敗で二重に落とさない
+            write("warning", "gui.callback_exception_report_failed", error=repr(report_exc))
 
     def _ui_alive(self) -> bool:
         """ウィンドウが破棄されたあとの更新を止める。画面スレッドからだけ呼ぶ。"""
@@ -489,7 +489,7 @@ def run_app() -> int:
     """
     from src.infra import app_log, crash_report
     from src.infra.single_instance import SingleInstance, bring_existing_to_front
-    from src.paths import data_dir, migrate_legacy_data
+    from src.paths import migrate_legacy_data
 
     crash_report.install()
     instance = SingleInstance()
@@ -500,7 +500,7 @@ def run_app() -> int:
         return 0
     copied = migrate_legacy_data()
     if copied:
-        app_log.write("info", "app.data_migrated", files=",".join(copied), folder=str(data_dir()))
+        app_log.write("info", "app.data_migrated", files=",".join(copied))
 
     def _start() -> None:
         set_app_user_model_id()

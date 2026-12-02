@@ -96,6 +96,7 @@ from src.messages import (
     ended_by_stop_message,
 )
 from src.infra.debug_log import debug_log
+from src.infra.log_privacy import loggable_token
 from src.services.data_values import resolve_data_token_value
 from src.services.flow_decision import (
     FlowAction,
@@ -196,7 +197,7 @@ def _clear_start_search_session() -> None:
 
         clear_win_search_session()
     except Exception as exc:  # noqa: BLE001 - 後始末の失敗で実行を止めない
-        debug_log("engine.clear_start_search_failed", error=repr(exc))
+        _log_fault("engine.clear_start_search_failed", exc, level="warning")
 DRY_RUN_SUMMARY_LINES = 12
 # 送らずに試すとき、回数を書かない [Loop] を何周で打ち切るか。
 DRY_RUN_UNLIMITED_LAPS = 3
@@ -923,7 +924,7 @@ class InputEngine:
         """トークンを実行する。画像マッチ時は template_id を返す。"""
         debug_log(
             "engine.press_token",
-            token=token,
+            token=loggable_token(token),
             target_hwnd=getattr(target, "hwnd", None),
             thread=threading.current_thread().name,
         )
@@ -980,10 +981,7 @@ class InputEngine:
         try:
             self._on_current_row(row_index)
         except Exception as exc:
-            debug_log(
-                "engine.current_row_callback_failed",
-                error=repr(exc),
-            )
+            _log_fault("engine.current_row_callback_failed", exc, level="warning")
 
     def _try_advance_row(self, context: ExecutionContext) -> bool:
         """LoopRows 用に次の行へ進む。最終行の次は False。"""

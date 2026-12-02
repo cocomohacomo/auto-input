@@ -23,6 +23,7 @@ from src.gui.sheet_viewer import (
 from src.gui.tree_column_fit import ColumnSpec, fit_treeview_columns
 from src.gui.widgets import Tooltip
 from src.infra import fs_safe
+from src.infra.app_log import write_exception
 from src.infra.debug_log import debug_log
 
 DATA_FILE_TYPES: tuple[tuple[str, str], ...] = (
@@ -344,7 +345,7 @@ class DataPanel(ttk.Frame):
         try:
             path = self._ask_data_file()
         except Exception as exc:  # noqa: BLE001 - 黙って何も起きないより、理由を見せる
-            debug_log("data_panel.browse.failed", error=repr(exc))
+            write_exception("error", "data_panel.browse.failed", exc, with_traceback=True)
             messagebox.showerror("ファイル選択", f"ファイル選択を開けませんでした（{exc}）。", parent=self.winfo_toplevel())
             return
         if not path:

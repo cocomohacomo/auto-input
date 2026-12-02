@@ -14,6 +14,7 @@ from ctypes import wintypes
 
 from src.domain.recording import RecordedEvent
 from src.infra import win_window
+from src.infra.app_log import write_exception
 from src.infra.debug_log import debug_log
 from src.infra.win32_api import HOOKPROC, kernel32, user32
 
@@ -118,7 +119,7 @@ class InputRecorder:
                             )
                         )
         except Exception as exc:  # noqa: BLE001 - フックで例外を出さない
-            debug_log("recorder.key_failed", error=repr(exc))
+            write_exception("warning", "recorder.key_failed", exc)
         return int(user32.CallNextHookEx(None, n_code, w_param, l_param))
 
     def _on_mouse(self, n_code: int, w_param: int, l_param: int) -> int:
@@ -128,7 +129,7 @@ class InputRecorder:
                 if not info.flags & LLMHF_INJECTED:
                     self._add_mouse(w_param, info)
         except Exception as exc:  # noqa: BLE001
-            debug_log("recorder.mouse_failed", error=repr(exc))
+            write_exception("warning", "recorder.mouse_failed", exc)
         return int(user32.CallNextHookEx(None, n_code, w_param, l_param))
 
     def _add_mouse(self, w_param: int, info: MSLLHOOKSTRUCT) -> None:

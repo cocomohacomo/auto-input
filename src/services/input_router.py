@@ -8,6 +8,7 @@ from enum import Enum, auto
 from typing import Any
 
 from src.infra.debug_log import debug_log
+from src.infra.log_privacy import loggable_token
 
 
 class TokenRoute(Enum):
@@ -77,7 +78,7 @@ def execute_token(
     plan = plan_token(token)
     debug_log(
         "router.execute",
-        token=token,
+        token=loggable_token(token),
         route=plan.route.name,
         ui_thread=plan.run_on_ui_thread,
         target_hwnd=int(exec_ctx.target_hwnd or 0),

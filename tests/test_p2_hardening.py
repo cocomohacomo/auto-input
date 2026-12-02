@@ -52,15 +52,13 @@ class TestResourceFailureLogging(unittest.TestCase):
                 "HOOKPROC",
                 side_effect=OSError("hook failed"),
             ),
-            patch.object(physical_keys, "debug_log") as log,
+            patch.object(physical_keys, "write_exception") as log,
         ):
             self.assertFalse(physical_keys.install_hook())
 
+        # 既定のログ段階（情報）でも残るよう、警告として書く。
         log.assert_called_once()
-        self.assertEqual(
-            log.call_args.args[0],
-            "physical_keys.install_hook_failed",
-        )
+        self.assertEqual(log.call_args.args[:2], ("warning", "physical_keys.install_hook_failed"))
 
 
 class TestDebugLogSinkFailures(unittest.TestCase):

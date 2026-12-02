@@ -7,6 +7,7 @@ from ctypes import wintypes
 
 from src.domain.models import WindowTarget
 from src.infra.win32_api import WNDENUMPROC as EnumWindowsProc, POINT, RECT, user32
+from src.infra.debug_log import debug_log
 
 
 SW_RESTORE = 9
@@ -131,7 +132,8 @@ def window_title(hwnd: int) -> str:
         return ""
     try:
         return _get_window_text(int(hwnd))
-    except Exception:
+    except Exception as exc:  # noqa: BLE001 - タイトルは表示用。取れなくても続ける
+        debug_log("win_window.title_failed", error=repr(exc))
         return ""
 
 

@@ -10,7 +10,7 @@ from __future__ import annotations
 import queue
 from collections.abc import Callable
 
-from src.infra.debug_log import debug_log
+from src.infra.app_log import write_exception
 
 POLL_INTERVAL_MS = 20
 MAX_TASKS_PER_TICK = 200
@@ -73,7 +73,7 @@ class MainThreadDispatcher:
             try:
                 fn()
             except Exception as exc:  # 1 件の失敗で画面の更新を止めない
-                debug_log("gui.main_thread.task_failed", error=repr(exc))
+                write_exception("error", "gui.main_thread.task_failed", exc, with_traceback=True)
         return done
 
     def _drain(self) -> None:
@@ -83,5 +83,5 @@ class MainThreadDispatcher:
         try:
             self._schedule(self._interval_ms, self._drain)
         except Exception as exc:  # ウィンドウ破棄後など
-            debug_log("gui.main_thread.reschedule_failed", error=repr(exc))
+            write_exception("warning", "gui.main_thread.reschedule_failed", exc)
             self._closed = True

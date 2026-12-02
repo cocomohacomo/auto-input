@@ -6,6 +6,7 @@ import ctypes
 import threading
 from ctypes import wintypes
 
+from src.infra.app_log import write_exception
 from src.infra.debug_log import debug_log
 from src.infra.win32_api import HOOKPROC, user32
 
@@ -105,17 +106,11 @@ def _on_hook(n_code: int, w_param: int, l_param: int) -> int:
             if not is_up and not info.flags & LLKHF_INJECTED:
                 note_user_key_down()
         except Exception as exc:
-            debug_log(
-                "physical_keys.hook_callback_failed",
-                error=repr(exc),
-            )
+            write_exception("warning", "physical_keys.hook_callback_failed", exc)
     try:
         return int(user32.CallNextHookEx(_hook or 0, n_code, w_param, l_param))
     except Exception as exc:
-        debug_log(
-            "physical_keys.call_next_hook_failed",
-            error=repr(exc),
-        )
+        write_exception("warning", "physical_keys.call_next_hook_failed", exc)
         return 0
 
 
@@ -128,10 +123,7 @@ def install_hook() -> bool:
         _proc = HOOKPROC(_on_hook)
         handle = user32.SetWindowsHookExW(WH_KEYBOARD_LL, _proc, None, 0)
     except Exception as exc:
-        debug_log(
-            "physical_keys.install_hook_failed",
-            error=repr(exc),
-        )
+        write_exception("warning", "physical_keys.install_hook_failed", exc)
         _proc = None
         return False
     if not handle:
@@ -155,10 +147,7 @@ def uninstall_hook() -> None:
         try:
             removed = bool(user32.UnhookWindowsHookEx(handle))
         except Exception as exc:
-            debug_log(
-                "physical_keys.uninstall_hook_failed",
-                error=repr(exc),
-            )
+            write_exception("warning", "physical_keys.uninstall_hook_failed", exc)
         else:
             if not removed:
                 debug_log(

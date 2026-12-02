@@ -11,6 +11,7 @@ from PIL import Image
 from src.domain.image_template import ImageTemplate
 from src.domain.nav_parse import image_token_parts, image_token_skip_on_miss
 from src.infra import win_keyboard
+from src.infra.app_log import write_exception
 from src.infra.debug_log import debug_log
 from src.infra.dpi_context import physical_screen
 from src.infra.image_codec import ImageDataError, decode_png
@@ -51,7 +52,7 @@ def _own_window_boxes(scale) -> list[tuple[int, int, int, int]]:
     try:
         rects = win_window.own_process_window_rects()
     except Exception as exc:  # 取得できなくても検索は続ける
-        debug_log("image_click.own_rects_failed", error=repr(exc))
+        write_exception("warning", "image_click.own_rects_failed", exc)
         return []
     return [scale.screen_to_image_bbox(rect) for rect in rects]
 
