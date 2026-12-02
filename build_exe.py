@@ -135,6 +135,27 @@ def build(python: Path | str) -> int:
     else:
         print("警告: Auto-Input.exe が見つかりません", file=sys.stderr)
         return 1
+    return self_check(exe)
+
+
+def self_check(exe: Path) -> int:
+    """できた exe で主要な部品が動くかを確かめる（Windows だけ）。
+
+    ビルドは成功しても、PyInstaller と numpy などの組み合わせが合わないと起動時に import で落ちる
+    （PyInstaller 6.11.1 と numpy 2.4 で発生）。画面は開かない。
+    """
+    if sys.platform != "win32":
+        return 0
+    print(f"{exe.name} --self-check")
+    completed = subprocess.run([str(exe), "--self-check"], cwd=ROOT, check=False, timeout=120)
+    if completed.returncode != 0:
+        print(
+            "エラー: できた exe で部品の確認に失敗しました（numpy・Pillow などを読み込めない）。"
+            "requirements-build.txt の PyInstaller の版と、依存の組み合わせを確かめてください。",
+            file=sys.stderr,
+        )
+        return completed.returncode
+    print("部品の確認: OK")
     return 0
 
 

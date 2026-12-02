@@ -24,3 +24,27 @@ class TestInstalledUnwanted(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSelfCheckAfterBuild(unittest.TestCase):
+    """Windows ではビルドの後に exe --self-check を走らせ、失敗ならビルドも失敗にする。"""
+
+    def test_failure_is_reported(self) -> None:
+        from pathlib import Path
+
+        failed = subprocess.CompletedProcess(args=[], returncode=1)
+        with patch.object(build_exe.sys, "platform", "win32"), patch(
+            "build_exe.subprocess.run", return_value=failed
+        ) as run:
+            self.assertEqual(build_exe.self_check(Path("Auto-Input.exe")), 1)
+        self.assertIn("--self-check", run.call_args.args[0])
+
+    def test_success_and_non_windows(self) -> None:
+        from pathlib import Path
+
+        ok = subprocess.CompletedProcess(args=[], returncode=0)
+        with patch.object(build_exe.sys, "platform", "win32"), patch("build_exe.subprocess.run", return_value=ok):
+            self.assertEqual(build_exe.self_check(Path("Auto-Input.exe")), 0)
+        with patch.object(build_exe.sys, "platform", "linux"), patch("build_exe.subprocess.run") as run:
+            self.assertEqual(build_exe.self_check(Path("Auto-Input.exe")), 0)
+        run.assert_not_called()

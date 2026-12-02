@@ -1,10 +1,10 @@
-﻿# Auto-Input v2.8.4 アーキテクチャ
+﻿# Auto-Input v2.8.5 アーキテクチャ
 
 ## 概要
 
 Auto-Input は、Excel（xlsx / xls）/ CSV の表を参照しながら Windows アプリへキーボード操作を自動送信する Tkinter GUI アプリです。モード分岐は無く、全フローをコマンド列で統一します。
 
-- 製品／リリース版: **v2.8.4**（`src.paths.APP_VERSION`、ウィンドウタイトル）
+- 製品／リリース版: **v2.8.5**（`src.paths.APP_VERSION`、ウィンドウタイトル）
 - `config.json` スキーマ: **version 3**（`CONFIG_VERSION`。アプリ版とは別）
 - 右ペイン: **テーブル** / **シート**（`data_view_mode`: `table` / `sheet`。旧 `row` は `table`）
 - 列トークン: `[Table:N]`。セル: `[Data:シート,番地]`。`[CurrentSheet]` は GUI コンボ
@@ -159,7 +159,7 @@ input_router.execute_token
 - Windows の型の大きさ・ウィンドウマネージャの最前面に頼るテストは、Windows 以外では理由を付けて飛ばす。
 - GitHub Actions（`.github/workflows/tests.yml`）
   - `linux`（判定用）: `requirements.lock`（pyvda を除く）＋ pytest ＋ xlwt を入れ、`pyflakes src tests`（使っていない import・未定義の名前を 0 件に保つ）、`mypy`（`mypy.ini`。Windows として型を検査し、エラー 0 件を保つ）、`xvfb-run pytest`。続けて `pip-audit` で固定した依存の既知の脆弱性を確かめる。
-  - `windows`（判定用）: 実際の Win32 API でテストする。テスト名を 1 件ずつ出し、60 秒止まったら全スレッドの呼び出し位置を出力、120 秒で打ち切る（止まったテストを特定するため）。Actions の Windows はサーバー版で仮想デスクトップが無いので、pyvda は代用品を使う。
+  - `windows`（判定用）: `requirements-build.txt` で入れ、実際の Win32 API でテストする。続けて exe をビルドし、`Auto-Input.exe --self-check`（`src/self_check.py`）で主要な部品が exe の中で動くかを確かめる（ビルドは成功しても起動時に import で落ちる組み合わせを捕まえる）。テスト名を 1 件ずつ出し、60 秒止まったら全スレッドの呼び出し位置を出力、120 秒で打ち切る（止まったテストを特定するため）。Actions の Windows はサーバー版で仮想デスクトップが無いので、pyvda は代用品を使う。
 - テストの共通の決まり（`tests/conftest.py`）: メッセージボックスは表示せず記録し、テストが差し替えていないものが出たらその文言で失敗にする（CI で押す人がいないダイアログを永久に待たないため）。テストが止め忘れたホットキー監視はテストの後に止める（OS に登録したキーが残り、後のテストの登録が失敗するため）。
 
 ## mixin の型（host クラス）

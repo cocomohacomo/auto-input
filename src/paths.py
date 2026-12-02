@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 # 製品／リリース版。config.json のスキーマ version（3）とは別。
-APP_VERSION = "2.8.4"
+APP_VERSION = "2.8.5"
 
 
 def app_dir() -> Path:
