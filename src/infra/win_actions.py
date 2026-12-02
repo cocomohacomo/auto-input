@@ -10,6 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from src.infra import win_keyboard, win_window
+from src.infra.app_log import write_exception
 from src.infra.debug_log import debug_log
 from src.infra.win32_api import WNDENUMPROC as EnumWindowsProc, imm32, user32
 
@@ -183,5 +184,5 @@ def save_screenshot(folder: Path, stem: str) -> Path | None:
         image.save(path, "PNG")
         return path
     except Exception as exc:  # noqa: BLE001 - 失敗しても本来のエラー表示を優先する
-        debug_log("actions.screenshot_failed", error=repr(exc))
+        write_exception("warning", "actions.screenshot_failed", exc)
         return None

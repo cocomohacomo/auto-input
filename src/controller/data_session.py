@@ -13,7 +13,14 @@ from src.domain.models import DATA_VIEW_SHEET, DATA_VIEW_TABLE, SheetGrid
 from src.domain.scope import flow_requires_cell_data, flow_requires_column_data
 from src.infra import fs_safe
 from src.infra.setting_schema import normalize_data_file_path
-from src.messages import NO_HEADER
+from src.messages import (
+    DATA_CLEARED,
+    DATA_FILE_NOT_FOUND,
+    DATA_LOADED,
+    DATA_LOAD_BLOCKED_RUNNING,
+    DATA_NO_SHEET,
+    NO_HEADER,
+)
 from src.services.data_reader import read_data, sheet_grid_from_table
 
 
@@ -46,11 +53,11 @@ class DataSessionMixin(ControllerHost):
     def load_data(self, path: str) -> str | None:
         """データファイルを読込む。エラー時はメッセージ、成功時 None。"""
         if self.state.is_inputting:
-            return "実行中はデータを読み込めません。"
+            return DATA_LOAD_BLOCKED_RUNNING
         try:
             excel = read_data(path)
         except FileNotFoundError:
-            return "ファイルが見つかりません。"
+            return DATA_FILE_NOT_FOUND
         except ValueError as exc:
             return str(exc)
         except OSError as exc:
@@ -65,7 +72,7 @@ class DataSessionMixin(ControllerHost):
                 return NO_HEADER
             if not workbook.sheet_names:
                 workbook.close()
-                return "シートがありません。"
+                return DATA_NO_SHEET
         self._release_excel()
         resolved = normalize_data_file_path(path)
         self.state.excel = excel
@@ -79,7 +86,7 @@ class DataSessionMixin(ControllerHost):
         self._apply_field_migration()
         self._recalc_scope()
         self._sync_nav_suggestions()
-        self.state.status_message = "データ読込完了"
+        self.state.status_message = DATA_LOADED
         self._autosave()
         self.notify_change()
         return None
@@ -94,9 +101,9 @@ class DataSessionMixin(ControllerHost):
         self.state.current_row_index = 0
         self.state.current_sheet_name = ""
         self._sheet_grid_cache.clear()
-        self.state.flow_sent_data = [""] * len(self.state.commands)
+        self.state.flow_evaluated_values = [""] * len(self.state.commands)
         self._sync_nav_suggestions()
-        self.state.status_message = "データをクリアしました"
+        self.state.status_message = DATA_CLEARED
         self._autosave()
         self.notify_change()
 

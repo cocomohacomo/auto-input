@@ -198,7 +198,7 @@ class TestCurrentSheetExecution(unittest.TestCase):
 
         done = MagicMock()
         sent = MagicMock()
-        engine = InputEngine(on_complete=done, on_sent_data=sent)
+        engine = InputEngine(on_complete=done, on_evaluated_value=sent)
         steps = [
             InputStep(
                 order=1,

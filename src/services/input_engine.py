@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Callable
 
 from src.domain.flow_control import (
@@ -40,10 +40,8 @@ from src.domain.nav_parse.actions import (
 from src.domain.scope import resolve_data_value
 from src.domain.loop_control import (
     LoopFrame,
-    find_token_loop_end,
     keep_loops_containing,
     loop_rows_forbidden_row_token_error,
-    marker_kind,
     tokens_contain_loop_rows,
 )
 from src.domain.nav_parse import (
@@ -65,7 +63,6 @@ from src.domain.nav_parse import (
     is_wait_image_token,
     key_token_base,
     key_token_repeat,
-    loop_token_count,
     skip_token_flow,
 )
 from src.infra import win_actions, win_clipboard, win_keyboard, win_window
@@ -96,6 +93,8 @@ from src.messages import (
     ended_by_stop_message,
 )
 from src.infra.debug_log import debug_log
+from src.services.engine_loops import LoopMachineMixin, _RunPosition
+from src.infra.log_privacy import loggable_token
 from src.services.data_values import resolve_data_token_value
 from src.services.flow_decision import (
     FlowAction,
@@ -196,10 +195,8 @@ def _clear_start_search_session() -> None:
 
         clear_win_search_session()
     except Exception as exc:  # noqa: BLE001 - 後始末の失敗で実行を止めない
-        debug_log("engine.clear_start_search_failed", error=repr(exc))
+        _log_fault("engine.clear_start_search_failed", exc, level="warning")
 DRY_RUN_SUMMARY_LINES = 12
-# 送らずに試すとき、回数を書かない [Loop] を何周で打ち切るか。
-DRY_RUN_UNLIMITED_LAPS = 3
 
 
 def dry_run_summary(lines: list[str]) -> str:
@@ -209,21 +206,7 @@ def dry_run_summary(lines: list[str]) -> str:
     return f"送らずに試しました（{len(lines)} 操作。入力・クリックはしていません）\n{head}{more}"
 
 
-@dataclass
-class _RunPosition:
-    """フローを順に実行するあいだの状態。"""
-
-    pc: int
-    skip_count: int = 0
-    first_flow: bool = True
-    loops: list[LoopFrame] = field(default_factory=list)
-    # ジャンプしたことがあるか（ループに途中から入った [EndLoop] を通過させるため）。
-    jumped: bool = False
-    # Skip で捨てた EndLoop 位置。本体内着地後に枠なし EndLoop を踏んでも進める。
-    abandoned_ends: set[int] = field(default_factory=set)
-
-
-class InputEngine:
+class InputEngine(LoopMachineMixin):
     """カレント行を Win32 API で順次入力する。"""
 
     def __init__(
@@ -233,7 +216,7 @@ class InputEngine:
         on_error: Callable[[str], None] | None = None,
         on_stopped: Callable[[str | None], None] | None = None,
         on_progress: Callable[[int], None] | None = None,
-        on_sent_data: Callable[[int, str], None] | None = None,
+        on_evaluated_value: Callable[[int, str], None] | None = None,
         on_notice: Callable[[str], None] | None = None,
         on_warning: Callable[[str], None] | None = None,
         on_current_row: Callable[[int], None] | None = None,
@@ -244,7 +227,7 @@ class InputEngine:
         self._on_error = on_error
         self._on_stopped = on_stopped
         self._on_progress = on_progress
-        self._on_sent_data = on_sent_data
+        self._on_evaluated_value = on_evaluated_value
         self._on_notice = on_notice
         self._on_warning = on_warning
         self._on_current_row = on_current_row
@@ -450,103 +433,22 @@ class InputEngine:
         if hwnd != self._current_hwnd:
             previous = self._current_hwnd
             self._current_hwnd = hwnd
-            from src.infra.win_window_snap import set_snap_target_hwnd
-
-            set_snap_target_hwnd(hwnd)
             debug_log("engine.target_switched", previous=previous, hwnd=hwnd)
             if previous:
                 self._notice(target_switched_message(win_window.window_title(hwnd)))
         return hwnd
 
-    def _notify_sent_data(self, flow_order: int, text: str) -> None:
-        if self._on_sent_data is None:
+    def _notify_evaluated_value(self, flow_order: int, text: str) -> None:
+        if self._on_evaluated_value is None:
             return
         try:
-            self._on_sent_data(flow_order, text)
+            self._on_evaluated_value(flow_order, text)
         except Exception as exc:
             _log_fault(
                 "engine.sent_data_callback_failed",
                 exc,
                 level="warning",
             )
-
-    def _start_loop(self, token: str, body_start: int, end: int, frames: list[LoopFrame]) -> int:
-        """ループ開始の印。枠を積み、次に実行する位置を返す。
-
-        1 つのフロー内（トークン位置）とフローをまたぐループ（フロー位置）で共通。
-        回数 0 の [Loop:0] は枠を積まず、[EndLoop] の次へ進む。
-        """
-        if is_loop_rows_token(token):
-            frames.append(LoopFrame("rows", body_start, end))
-            return body_start
-        count = loop_token_count(token)
-        if count == 0:
-            return end + 1
-        frames.append(LoopFrame("count", body_start, end, count))
-        return body_start
-
-    def _finish_loop_lap(self, frames: list[LoopFrame], context: ExecutionContext) -> tuple[int, bool]:
-        """いちばん内側の枠の [EndLoop]。（次に実行する位置, もう 1 周するか）を返す。
-
-        行ループは次の行へ進めれば、回数ループは残り回数があれば（上限なしなら止めるまで）本体の先頭へ戻る。
-        終わったら枠を降ろして [EndLoop] の次へ。
-        """
-        frame = frames[-1]
-        again = self._try_advance_row(context) if frame.is_rows else self._count_loop_again(frame)
-        if again:
-            return frame.body_start, True
-        frames.pop()
-        return frame.end + 1, False
-
-    def _rows_lap_control(
-        self,
-        frames: list[LoopFrame],
-        *,
-        context: ExecutionContext,
-        steps: list[InputStep],
-        pc: int,
-    ) -> tuple[int | None, tuple[FlowAction, int | None, str | None] | None]:
-        """1 つのフロー内の行ループの各周の始めに、データ列の条件分岐を評価する。
-
-        （続ける位置, 呼び出し元へ返す結果）。どちらも None なら、そのまま続ける。
-        「この行を飛ばす」などでループ内の別の位置から続けるときは続ける位置を、
-        ループを抜けてフロー全体の動きになるときは結果を返す。
-        """
-        action, skip_index, message = self._check_data_column_control(steps[pc], context, steps, pc)
-        if action == "continue":
-            return None, None
-        action, skip_index, message, resume = self._handle_token_block_control(
-            action,
-            skip_index,
-            message,
-            frames=frames,
-            context=context,
-            steps=steps,
-            pc=pc,
-        )
-        if resume is not None:
-            if message:
-                self._notice(message)
-            return resume, None
-        return None, (action, skip_index, message)
-
-    def _count_loop_again(self, frame: LoopFrame) -> bool:
-        """回数ループの [EndLoop] で、もう 1 周するか。
-
-        回数を書かない [Loop]（remaining が負）は止めるまで回る。周ごとに停止キーなどを確かめ、
-        送らずに試すときは DRY_RUN_UNLIMITED_LAPS 周で打ち切る（試行は待たないので、すぐ終わらせる）。
-        """
-        frame.laps += 1
-        if frame.remaining < 0:
-            if self._dry_run and frame.laps >= DRY_RUN_UNLIMITED_LAPS:
-                self._notice(
-                    f"[Loop]（上限なし）は、送らずに試すときは {DRY_RUN_UNLIMITED_LAPS} 周で打ち切ります",
-                )
-                return False
-            self._abort_check()
-            return True
-        frame.remaining -= 1
-        return frame.remaining > 0
 
     def _notice(self, message: str) -> None:
         debug_log("engine.notice", message=message)
@@ -675,7 +577,7 @@ class InputEngine:
         )
         if not updated:
             self._notice(CLIPBOARD_UNCHANGED)
-            self._notify_sent_data(flow_order, actual)
+            self._notify_evaluated_value(flow_order, actual)
             return self._evaluate_flow_control(
                 control,
                 clipboard_updated=False,
@@ -684,7 +586,7 @@ class InputEngine:
                 pc=pc,
                 clipboard_text=actual,
             )
-        self._notify_sent_data(flow_order, actual)
+        self._notify_evaluated_value(flow_order, actual)
         return self._evaluate_flow_control(
             control,
             clipboard_updated=True,
@@ -923,7 +825,7 @@ class InputEngine:
         """トークンを実行する。画像マッチ時は template_id を返す。"""
         debug_log(
             "engine.press_token",
-            token=token,
+            token=loggable_token(token),
             target_hwnd=getattr(target, "hwnd", None),
             thread=threading.current_thread().name,
         )
@@ -980,10 +882,7 @@ class InputEngine:
         try:
             self._on_current_row(row_index)
         except Exception as exc:
-            debug_log(
-                "engine.current_row_callback_failed",
-                error=repr(exc),
-            )
+            _log_fault("engine.current_row_callback_failed", exc, level="warning")
 
     def _try_advance_row(self, context: ExecutionContext) -> bool:
         """LoopRows 用に次の行へ進む。最終行の次は False。"""
@@ -1031,18 +930,6 @@ class InputEngine:
         context.current_row_index = next_index
         self._notify_current_row(next_index)
         return True
-
-    def _find_loop_end(self, tokens: list[str], start: int) -> int | None:
-        """対応する [EndLoop] の位置を返す。"""
-        return find_token_loop_end(tokens, start)
-
-    @staticmethod
-    def _innermost_rows_frame(frames: list[LoopFrame]) -> int | None:
-        """行ループ枠のインデックス。無ければ None。"""
-        for index in range(len(frames) - 1, -1, -1):
-            if frames[index].is_rows:
-                return index
-        return None
 
     def _handle_token_block_control(
         self,
@@ -1256,7 +1143,7 @@ class InputEngine:
                     self._notice(empty_data_notice(flow_order))
                 action, skip_index, message = "continue", None, None
             else:
-                self._notify_sent_data(flow_order, pending)
+                self._notify_evaluated_value(flow_order, pending)
                 action, skip_index, message = self._evaluate_flow_control(
                     control,
                     clipboard_updated=True,
@@ -1331,30 +1218,6 @@ class InputEngine:
             control=step.flow_control,
         )
 
-    @staticmethod
-    def _scenario_marker_kind(tokens: list[str]) -> str | None:
-        """単独フローのループマーカー種別。rows / count / end / None。"""
-        return marker_kind(tokens)
-
-    def _find_scenario_loop_end(
-        self,
-        steps: list[InputStep],
-        start_pc: int,
-    ) -> int | None:
-        """フローまたぎループの対応 EndLoop フロー位置。"""
-        depth = 1
-        for pc in range(start_pc + 1, len(steps)):
-            for token in steps[pc].tokens:
-                if is_loop_start_token(token):
-                    depth += 1
-                elif is_loop_end_token(token):
-                    depth -= 1
-                    if depth == 0:
-                        if self._scenario_marker_kind(steps[pc].tokens) == "end":
-                            return pc
-                        return None
-        return None
-
     def _run(
         self,
         steps: list[InputStep],
@@ -1400,14 +1263,11 @@ class InputEngine:
 
     def _prepare_run(self, target: WindowTarget, exec_context: ExecutionContext) -> str | None:
         """実行前の準備。終わったら戻すクリップボードの中身を返す（戻さないなら None）。"""
-        from src.infra.win_window_snap import set_snap_target_hwnd
-
         saved_clipboard: str | None = None
         win_keyboard.wait_for_physical_release(self._release_vks)
         if exec_context.restore_clipboard and not self._dry_run:
             saved_clipboard = win_clipboard.get_text()
         configure_step_delay_ms(exec_context.hardware_key_step_delay_ms)
-        set_snap_target_hwnd(target.hwnd)
         if not self._dry_run and not win_window.is_foreground(target.hwnd):
             win_window.activate(target.hwnd)
         self._current_hwnd = target.hwnd
@@ -1475,39 +1335,6 @@ class InputEngine:
                 continue
             if not self._follow_flow_result(action, skip_index, message, run, steps, exec_context, max_skip_count):
                 return False
-        return True
-
-    def _step_loop_marker(self, run: _RunPosition, steps: list[InputStep], exec_context: ExecutionContext) -> bool:
-        """フローまたぎのループの印（開始・[EndLoop]）なら処理して True。"""
-        step = steps[run.pc]
-        marker = self._scenario_marker_kind(step.tokens)
-        if marker in ("rows", "count"):
-            end_pc = self._find_scenario_loop_end(steps, run.pc)
-            if end_pc is None:
-                raise ValueError(
-                    "[Loop] / [LoopRows] に対応する [EndLoop] がありません",
-                )
-            run.abandoned_ends.discard(end_pc)
-            run.pc = self._start_loop(step.tokens[0], run.pc + 1, end_pc, run.loops)
-            return True
-        if marker != "end":
-            return False
-        if not run.loops:
-            # ジャンプでループの外から本体に入った／枠を捨てたあとの孤立 EndLoop。
-            if run.jumped or run.pc in run.abandoned_ends:
-                if run.jumped:
-                    self._notice(
-                        f"フロー{step.order}: 対応するループが動いていないため"
-                        " [EndLoop] を通過しました"
-                        "（ジャンプでループに途中から入った）",
-                    )
-                run.abandoned_ends.discard(run.pc)
-                run.pc += 1
-                return True
-            raise ValueError(
-                "[EndLoop] に対応する [Loop] / [LoopRows] がありません",
-            )
-        run.pc, _again = self._finish_loop_lap(run.loops, exec_context)
         return True
 
     def _run_flow(
@@ -1622,9 +1449,6 @@ class InputEngine:
                 win_clipboard.set_text(saved_clipboard)
             except Exception as exc:  # noqa: BLE001
                 _log_fault("engine.restore_clipboard", exc, level="warning")
-        from src.infra.win_window_snap import set_snap_target_hwnd
-
-        set_snap_target_hwnd(None)
         step_delay_reset()
         self._current_hwnd = 0
         self._stop_on_user_input = False

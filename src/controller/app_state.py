@@ -11,6 +11,9 @@ from src.domain.models import DATA_VIEW_TABLE, ExcelData
 from src.domain.trigger_parse import DEFAULT_HOTKEY, DEFAULT_PAUSE_HOTKEY, DEFAULT_STOP_HOTKEY
 from src.infra.app_log import DEFAULT_LOG_LEVEL
 from src.infra.hardware_keyboard import DEFAULT_STEP_DELAY_MS
+from src.messages import (
+    STATUS_WAITING,
+)
 
 MIN_FLOWS = 1
 
@@ -27,7 +30,7 @@ class AppState:
     flow_labels: list[str] = field(default_factory=list)
     flow_controls: list[FlowControl] = field(default_factory=list)
     migration_fields: list[str] = field(default_factory=list)
-    flow_sent_data: list[str] = field(default_factory=list)
+    flow_evaluated_values: list[str] = field(default_factory=list)
     image_templates: list[ImageTemplate] = field(default_factory=list)
     image_default_confidence: float = DEFAULT_CONFIDENCE
     execution_flow_count: int = 0
@@ -67,4 +70,4 @@ class AppState:
     is_inputting: bool = False
     processing_flow_order: int = 0
     is_trigger_armed: bool = False
-    status_message: str = "待機中"
+    status_message: str = STATUS_WAITING

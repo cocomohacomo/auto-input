@@ -55,7 +55,7 @@ class TestInputEngine(unittest.TestCase):
     ) -> None:
         done = MagicMock()
         sent = MagicMock()
-        engine = InputEngine(on_complete=done, on_sent_data=sent)
+        engine = InputEngine(on_complete=done, on_evaluated_value=sent)
         steps = [
             InputStep(order=1, tokens=["data:1"]),
         ]
@@ -121,7 +121,7 @@ class TestInputEngine(unittest.TestCase):
     ) -> None:
         done = MagicMock()
         sent = MagicMock()
-        engine = InputEngine(on_complete=done, on_sent_data=sent)
+        engine = InputEngine(on_complete=done, on_evaluated_value=sent)
         steps = [
             InputStep(order=1, tokens=parse_nav_line("[Now]")),
             InputStep(order=2, tokens=parse_nav_line("[CurrentSheet]")),
@@ -149,7 +149,7 @@ class TestInputEngine(unittest.TestCase):
     ) -> None:
         err = MagicMock()
         sent = MagicMock()
-        engine = InputEngine(on_error=err, on_sent_data=sent)
+        engine = InputEngine(on_error=err, on_evaluated_value=sent)
         steps = [
             InputStep(order=1, tokens=parse_nav_line("[Data:sheet1,A1]")),
         ]
@@ -172,7 +172,7 @@ class TestInputEngine(unittest.TestCase):
     ) -> None:
         err = MagicMock()
         sent = MagicMock()
-        engine = InputEngine(on_error=err, on_sent_data=sent)
+        engine = InputEngine(on_error=err, on_evaluated_value=sent)
         steps = [InputStep(order=1, tokens=["table:1"])]
         context = ExecutionContext(
             image_templates={},
@@ -245,7 +245,7 @@ class TestInputEngine(unittest.TestCase):
 
         done = MagicMock()
         sent = MagicMock()
-        engine = InputEngine(on_complete=done, on_sent_data=sent)
+        engine = InputEngine(on_complete=done, on_evaluated_value=sent)
         steps = [
             InputStep(order=1, tokens=parse_nav_line("[Data:sheet1,A2]")),
         ]
@@ -290,7 +290,7 @@ class TestInputEngine(unittest.TestCase):
 
         done = MagicMock()
         sent = MagicMock()
-        engine = InputEngine(on_complete=done, on_sent_data=sent)
+        engine = InputEngine(on_complete=done, on_evaluated_value=sent)
         steps = [
             InputStep(order=1, tokens=parse_nav_line("[Data:sample,B2]")),
         ]
@@ -568,7 +568,7 @@ class TestInputEngine(unittest.TestCase):
     ) -> None:
         done = MagicMock()
         sent = MagicMock()
-        engine = InputEngine(on_complete=done, on_sent_data=sent)
+        engine = InputEngine(on_complete=done, on_evaluated_value=sent)
         control = FlowControl(
             enabled=True,
             operator="equals",
@@ -660,7 +660,7 @@ class TestInputEngine(unittest.TestCase):
     ) -> None:
         done = MagicMock()
         sent = MagicMock()
-        engine = InputEngine(on_complete=done, on_sent_data=sent)
+        engine = InputEngine(on_complete=done, on_evaluated_value=sent)
         control = FlowControl(
             enabled=True,
             operator="equals",
@@ -1112,7 +1112,7 @@ class TestInputEngineSkip(unittest.TestCase):
     ) -> None:
         done = MagicMock()
         sent = MagicMock()
-        engine = InputEngine(on_complete=done, on_sent_data=sent)
+        engine = InputEngine(on_complete=done, on_evaluated_value=sent)
         control = FlowControl(
             enabled=True,
             operator="equals",

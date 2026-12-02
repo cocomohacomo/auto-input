@@ -79,7 +79,7 @@ class FlowEditingMixin(ControllerHost):
         count = len(self.state.commands)
         insert_at = max(0, min(insert_at, count))
         nav_lists.ensure_length(
-            self.state.flow_sent_data,
+            self.state.flow_evaluated_values,
             count,
             "",
         )
@@ -88,7 +88,7 @@ class FlowEditingMixin(ControllerHost):
             insert_at,
             flow_labels=self.state.flow_labels,
             flow_controls=self.state.flow_controls,
-            flow_sent_data=self.state.flow_sent_data,
+            flow_evaluated_values=self.state.flow_evaluated_values,
         )
         self.state.migration_fields.insert(insert_at, "")
         text = command.strip()
@@ -116,7 +116,7 @@ class FlowEditingMixin(ControllerHost):
         if len(self.state.commands) <= MIN_FLOWS:
             return None
         nav_lists.ensure_length(
-            self.state.flow_sent_data,
+            self.state.flow_evaluated_values,
             len(self.state.commands),
             "",
         )
@@ -125,7 +125,7 @@ class FlowEditingMixin(ControllerHost):
             row_index,
             flow_labels=self.state.flow_labels,
             flow_controls=self.state.flow_controls,
-            flow_sent_data=self.state.flow_sent_data,
+            flow_evaluated_values=self.state.flow_evaluated_values,
         )
         if row_index < len(self.state.migration_fields):
             del self.state.migration_fields[row_index]
@@ -155,7 +155,7 @@ class FlowEditingMixin(ControllerHost):
             len(self.state.commands),
         )
         nav_lists.ensure_length(
-            self.state.flow_sent_data,
+            self.state.flow_evaluated_values,
             len(self.state.commands),
             "",
         )
@@ -165,7 +165,7 @@ class FlowEditingMixin(ControllerHost):
             row_index,
             flow_labels=self.state.flow_labels,
             flow_controls=self.state.flow_controls,
-            flow_sent_data=self.state.flow_sent_data,
+            flow_evaluated_values=self.state.flow_evaluated_values,
         )
         if row_index < len(self.state.migration_fields):
             fields = self.state.migration_fields
@@ -199,7 +199,7 @@ class FlowEditingMixin(ControllerHost):
             len(self.state.commands),
         )
         nav_lists.ensure_length(
-            self.state.flow_sent_data,
+            self.state.flow_evaluated_values,
             len(self.state.commands),
             "",
         )
@@ -209,7 +209,7 @@ class FlowEditingMixin(ControllerHost):
             row_index + 1,
             flow_labels=self.state.flow_labels,
             flow_controls=self.state.flow_controls,
-            flow_sent_data=self.state.flow_sent_data,
+            flow_evaluated_values=self.state.flow_evaluated_values,
         )
         if row_index + 1 < len(self.state.migration_fields):
             fields = self.state.migration_fields
@@ -396,8 +396,8 @@ class FlowEditingMixin(ControllerHost):
                 else ""
             )
             sent = (
-                self.state.flow_sent_data[idx]
-                if idx < len(self.state.flow_sent_data)
+                self.state.flow_evaluated_values[idx]
+                if idx < len(self.state.flow_evaluated_values)
                 else ""
             )
             if not sent and preview_context is not None and command.strip():

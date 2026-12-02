@@ -173,14 +173,14 @@ class TestControllerRestart(unittest.TestCase):
         stuck = FakeListener(running=True, stops=False)
         self.controller._hotkey_listener = stuck  # type: ignore[assignment]
         new_listener = FakeListener(running=False, stops=True, starts=False)
-        with patch("src.controller.run_control.HotkeyListener", return_value=new_listener):
+        with patch("src.controller.hotkeys.HotkeyListener", return_value=new_listener):
             error = self.controller._restart_hotkey_listener()
         self.assertEqual(error, HOTKEY_PREVIOUS_STILL_RUNNING)
         self.assertIn(stuck, self.controller._stale_hotkey_listeners)
 
         # 古い監視が終われば、次の再登録で片付き、通常のエラー文に戻る。
         stuck.stops = True
-        with patch("src.controller.run_control.HotkeyListener", return_value=new_listener):
+        with patch("src.controller.hotkeys.HotkeyListener", return_value=new_listener):
             error = self.controller._restart_hotkey_listener()
         self.assertEqual(error, HOTKEY_REGISTER_FAILED)
         self.assertEqual(self.controller._stale_hotkey_listeners, [])
@@ -189,7 +189,7 @@ class TestControllerRestart(unittest.TestCase):
         old = FakeListener(running=True, stops=True)
         self.controller._hotkey_listener = old  # type: ignore[assignment]
         new_listener = FakeListener(running=False, stops=True, starts=True)
-        with patch("src.controller.run_control.HotkeyListener", return_value=new_listener):
+        with patch("src.controller.hotkeys.HotkeyListener", return_value=new_listener):
             self.assertIsNone(self.controller._restart_hotkey_listener())
         self.assertEqual(self.controller._stale_hotkey_listeners, [])
         self.assertEqual(old.stop_calls, 1)

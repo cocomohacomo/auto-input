@@ -1,4 +1,4 @@
-"""実行ファイルと同じフォルダへ出す実行ログ。"""
+"""データフォルダ（%APPDATA%\\Auto-Input など）へ出す実行ログ。"""
 
 from __future__ import annotations
 
@@ -8,7 +8,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from src.paths import app_dir
+from src.infra.log_privacy import mask_paths
+from src.paths import data_dir
 
 LOG_FILE_NAME = "Auto-Input.log"
 MAX_LOG_BYTES = 5 * 1024 * 1024
@@ -57,11 +58,11 @@ def configure(level: object) -> None:
 
 
 def log_path() -> Path:
-    """ログファイルのフルパス。未指定なら実行ファイルと同じフォルダ。"""
+    """ログファイルのフルパス。未指定ならデータフォルダ（src.paths.data_dir）。"""
     override = os.environ.get("AUTO_INPUT_LOG", "").strip()
     if override:
         return Path(override)
-    return app_dir() / LOG_FILE_NAME
+    return data_dir() / LOG_FILE_NAME
 
 
 def write(level: str, event: str, **fields: Any) -> None:
@@ -78,12 +79,25 @@ def write(level: str, event: str, **fields: Any) -> None:
         return
 
 
+def write_exception(level: str, event: str, exc: BaseException, *, with_traceback: bool = False) -> None:
+    """握りつぶさずに残す: 例外の種類と文言（と、必要なら呼び出し位置）を書く。
+
+    文言には入力値を入れない（例外は呼び出し側で値を含めずに作る。docs/LOGGING_POLICY.md）。
+    """
+    fields: dict[str, Any] = {"error_type": type(exc).__name__, "error": str(exc)}
+    if with_traceback:
+        import traceback
+
+        fields["traceback"] = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    write(level, event, **fields)
+
+
 def _format_line(level: str, event: str, fields: dict[str, Any]) -> str:
     """1 行の本文を組み立てる。"""
     stamp = time.strftime("%Y-%m-%d %H:%M:%S")
     parts = [f"[{stamp}] {level.upper()} {event}"]
     for key, value in fields.items():
-        parts.append(f"{key}={value!r}")
+        parts.append(f"{key}={mask_paths(repr(value))}")
     return " ".join(parts)
 
 

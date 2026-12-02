@@ -13,7 +13,16 @@ from src.domain.scope import invalid_command_orders
 from src.domain.trigger_parse import DEFAULT_HOTKEY, hotkey_error
 from src.infra import fs_safe, setting_store
 from src.infra.setting_schema import OPTION_FIELDS
-from src.messages import CONFIG_SAVE_ERROR, invalid_commands_loaded_message
+from src.messages import (
+    CONFIG_SAVE_ERROR,
+    SCENARIO_EXPORT_BLOCKED_RUNNING,
+    SCENARIO_IMPORTED,
+    SCENARIO_IMPORT_BLOCKED_RUNNING,
+    SCENARIO_NOT_A_SCENARIO_FILE,
+    SCENARIO_RENAME_BLOCKED_RUNNING,
+    SETTINGS_BLOCKED_RUNNING,
+    invalid_commands_loaded_message,
+)
 
 
 class SettingsMixin(ControllerHost):
@@ -123,7 +132,7 @@ class SettingsMixin(ControllerHost):
     def set_scenario_name(self, name: str) -> str | None:
         """シナリオ名を更新する。不正ならメッセージ。"""
         if self.state.is_inputting:
-            return "実行中はシナリオ名を変更できません。"
+            return SCENARIO_RENAME_BLOCKED_RUNNING
         error = setting_store.scenario_name_error(name)
         if error:
             return error
@@ -131,6 +140,15 @@ class SettingsMixin(ControllerHost):
         self._autosave()
         self.notify_change()
         return None
+
+    def scenario_launch_commands(self, text: str) -> list[tuple[int, str]]:
+        """読み込む前の確認用: シナリオ内の [Run] / [Window]。形式が不正なら空（読み込みで誤りを出す）。"""
+        from src.domain.scenario_review import launch_commands
+
+        settings, error = setting_store.validate_scenario_text(text)
+        if error or settings is None:
+            return []
+        return launch_commands(settings.commands)
 
     def import_scenario_text(
         self,
@@ -140,10 +158,10 @@ class SettingsMixin(ControllerHost):
     ) -> str | None:
         """検証後に config.json を上書きし、画面状態へ反映する。"""
         if self.state.is_inputting:
-            return "実行中はシナリオを読み込めません。"
+            return SCENARIO_IMPORT_BLOCKED_RUNNING
         settings, error = setting_store.validate_scenario_text(text)
         if error or settings is None:
-            return error or "シナリオファイルの形式ではありません。"
+            return error or SCENARIO_NOT_A_SCENARIO_FILE
         if source_path and settings.data_file.strip():
             from pathlib import Path
 
@@ -172,7 +190,7 @@ class SettingsMixin(ControllerHost):
         if self.state.excel_path.strip():
             self._restore_data_file()
         else:
-            self.state.status_message = "シナリオを読み込みました。"
+            self.state.status_message = SCENARIO_IMPORTED
             self.notify_change()
         return None
 
@@ -198,7 +216,7 @@ class SettingsMixin(ControllerHost):
     def export_scenario_text(self) -> tuple[str | None, str | None]:
         """現在の config.json と同じ JSON を返す。"""
         if self.state.is_inputting:
-            return None, "実行中はシナリオを書き出せません。"
+            return None, SCENARIO_EXPORT_BLOCKED_RUNNING
         error = self.try_save()
         if error:
             return None, error
@@ -227,7 +245,7 @@ class SettingsMixin(ControllerHost):
         from src.infra.hardware_keyboard import normalize_step_delay_ms
 
         if self.state.is_inputting:
-            return "実行中は設定を変更できません。"
+            return SETTINGS_BLOCKED_RUNNING
         trigger_error = hotkey_error(trigger_command.strip() or DEFAULT_HOTKEY)
         if trigger_error:
             return trigger_error

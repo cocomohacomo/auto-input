@@ -15,6 +15,8 @@ from src.infra.hotkey_listener import HotkeyListener
 from src.services.input_engine import UI_INVOKE_TIMEOUT_SEC, InputEngine
 from src.controller.data_session import DataSessionMixin
 from src.controller.flow_editing import FlowEditingMixin
+from src.controller.hotkeys import HotkeyMixin
+from src.controller.recording import RecordingMixin
 from src.controller.run_control import RunControlMixin
 from src.controller.settings_io import SettingsMixin
 
@@ -23,6 +25,8 @@ class AppController(
     FlowEditingMixin,
     DataSessionMixin,
     RunControlMixin,
+    HotkeyMixin,
+    RecordingMixin,
     SettingsMixin,
 ):
     """GUI とサービス層を仲介する。"""
@@ -39,7 +43,7 @@ class AppController(
             on_error=self._on_input_error,
             on_stopped=self._on_input_stopped,
             on_progress=self._on_input_progress,
-            on_sent_data=self._on_sent_data,
+            on_evaluated_value=self._on_evaluated_value,
             on_notice=self._on_execution_notice,
             on_warning=self._on_execution_warning,
             on_current_row=self._on_engine_current_row,

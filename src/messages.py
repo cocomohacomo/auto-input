@@ -105,6 +105,16 @@ NESTED_SHEET_UNSUPPORTED = (
     "シート欄に使える入れ子は [Now:…] と [CurrentSheet] だけです。"
 )
 NO_FOREGROUND_TARGET = "対象ウィンドウを前面にしてください。"
+# 前面ウィンドウが取れない: ロック画面・UAC の確認画面（セキュリティで保護されたデスクトップ）など。
+NO_INPUT_DESKTOP = (
+    "入力先のウィンドウを取得できません。画面がロックされているか、"
+    "ユーザーアカウント制御（UAC）の確認画面が出ている可能性があります。"
+    "画面を戻して入力先のアプリを前面にしてから実行してください。"
+)
+TARGET_ELEVATED = (
+    "入力先のアプリは管理者として実行されています。Windows の制限により、"
+    "Auto-Input からの入力は届きません。Auto-Input も管理者として起動してから実行してください。"
+)
 TARGET_NOT_FOUND = "対象ウィンドウが見つかりません。"
 TARGET_IS_SELF = (
     "前面が Auto-Input のウィンドウになったため停止しました。"
@@ -151,3 +161,27 @@ FINISH_NOTIFY_STOPPED_TITLE = "実行中断"
 FINISH_NOTIFY_ERROR_TITLE = "実行エラー"
 FINISH_NOTIFY_COMPLETE_DEFAULT = "シナリオの実行が完了しました。"
 FINISH_NOTIFY_STOPPED_DEFAULT = "シナリオの実行を中断しました。"
+
+
+# --- 画面の状態・コントローラーの案内（P1-10 で集約） ---
+DATA_LOAD_BLOCKED_RUNNING = "実行中はデータを読み込めません。"
+DATA_FILE_NOT_FOUND = "ファイルが見つかりません。"
+DATA_NO_SHEET = "シートがありません。"
+DATA_LOADED = "データ読込完了"
+DATA_CLEARED = "データをクリアしました"
+RECORD_BLOCKED_RUNNING = "実行中は記録できません"
+RECORD_START_FAILED = "操作の記録を始められませんでした"
+RECORD_EMPTY = "記録した操作はありません"
+RUN_BLOCKED_RECORDING = "記録中は実行できません"
+DRY_RUN_FINISHED = "送らずに試しました（行は進めていません）"
+BATCH_RUN_FINISHED = "連続実行が終わりました"
+STATUS_RUNNING = "実行中..."
+STATUS_STOPPED = "停止中"
+STATUS_PAUSED = "一時停止中"
+STATUS_WAITING = "待機中"
+SCENARIO_RENAME_BLOCKED_RUNNING = "実行中はシナリオ名を変更できません。"
+SCENARIO_IMPORT_BLOCKED_RUNNING = "実行中はシナリオを読み込めません。"
+SCENARIO_IMPORTED = "シナリオを読み込みました。"
+SETTINGS_BLOCKED_RUNNING = "実行中は設定を変更できません。"
+SCENARIO_NOT_A_SCENARIO_FILE = "シナリオファイルの形式ではありません。"
+SCENARIO_EXPORT_BLOCKED_RUNNING = "実行中はシナリオを書き出せません。"

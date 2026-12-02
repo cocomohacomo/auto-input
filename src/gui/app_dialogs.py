@@ -72,6 +72,8 @@ class AppDialogsMixin(AppHost):
             if not fs_safe.exists(path) and isinstance(exc, FileNotFoundError):
                 self.controller.forget_scenario(path)
             return None
+        if not self._confirm_launch_commands(text, path, parent):
+            return None
         error = self.controller.import_scenario_text(text, source_path=path)
         if error:
             messagebox.showerror(
@@ -91,6 +93,24 @@ class AppDialogsMixin(AppHost):
             parent=parent,
         )
         return self._settings_form()
+
+    def _confirm_launch_commands(self, text: str, path: str, parent: tk.Misc) -> bool:
+        """アプリの起動・ウィンドウ切り替えを含むシナリオは、読み込む前に確認する。
+
+        一度読み込んだシナリオ（最近使ったシナリオにあるもの）は、毎回は聞かない。
+        """
+        if path in self.controller.state.recent_scenarios:
+            return True
+        from src.domain.scenario_review import launch_confirmation_text
+
+        found = self.controller.scenario_launch_commands(text)
+        if not found:
+            return True
+        return bool(
+            messagebox.askyesno(
+                "シナリオのインポート", launch_confirmation_text(found), icon=messagebox.WARNING, parent=parent
+            )
+        )
 
     def _apply_imported_view(self) -> None:
         """インポート後の最前面と列幅を画面へ反映する。"""

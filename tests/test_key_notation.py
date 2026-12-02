@@ -184,7 +184,6 @@ class TestClickGuard(unittest.TestCase):
         with (
             patch("src.services.input_engine.win_window") as window,
             patch("src.services.input_engine.win_keyboard") as keyboard,
-            patch("src.infra.win_window_snap.set_snap_target_hwnd"),
             patch(
                 "src.infra.hardware_keyboard.release_stuck_modifiers",
                 return_value=[],

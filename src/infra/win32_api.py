@@ -17,6 +17,7 @@ from ctypes import wintypes
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 imm32 = ctypes.WinDLL("imm32", use_last_error=True)
+advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
 
 # --- 型 ---
 
@@ -132,6 +133,8 @@ _USER32: list[tuple[str, list | None, object]] = [
     ("UnhookWindowsHookEx", [ctypes.c_void_p], wintypes.BOOL),
     ("PostThreadMessageW", [wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM], wintypes.BOOL),
     ("PeekMessageW", [ctypes.c_void_p, HWND, wintypes.UINT, wintypes.UINT, wintypes.UINT], wintypes.BOOL),
+    # 画面が出る前のエラー表示
+    ("MessageBoxW", [HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT], ctypes.c_int),
 ]
 _KERNEL32: list[tuple[str, list | None, object]] = [
     ("GlobalAlloc", [wintypes.UINT, ctypes.c_size_t], wintypes.HGLOBAL),
@@ -145,12 +148,25 @@ _KERNEL32: list[tuple[str, list | None, object]] = [
         [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)],
         wintypes.BOOL,
     ),
+    # 二重起動の防止
+    ("CreateMutexW", [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR], wintypes.HANDLE),
+    ("GetCurrentProcess", None, wintypes.HANDLE),
+    ("GetCurrentProcessId", None, wintypes.DWORD),
+]
+_ADVAPI32: list[tuple[str, list | None, object]] = [
+    # 入力先が管理者として動いているかを調べる
+    ("OpenProcessToken", [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)], wintypes.BOOL),
+    (
+        "GetTokenInformation",
+        [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)],
+        wintypes.BOOL,
+    ),
 ]
 _IMM32: list[tuple[str, list | None, object]] = [
     ("ImmGetDefaultIMEWnd", [HWND], HWND),
 ]
 
-for _dll, _table in ((user32, _USER32), (kernel32, _KERNEL32), (imm32, _IMM32)):
+for _dll, _table in ((user32, _USER32), (kernel32, _KERNEL32), (imm32, _IMM32), (advapi32, _ADVAPI32)):
     for _name, _args, _result in _table:
         _declare(_dll, _name, _args, _result)
 
@@ -167,4 +183,5 @@ def declared_functions() -> dict[str, list[str]]:
         "user32": [name for name, _a, _r in _USER32],
         "kernel32": [name for name, _a, _r in _KERNEL32],
         "imm32": [name for name, _a, _r in _IMM32],
+        "advapi32": [name for name, _a, _r in _ADVAPI32],
     }

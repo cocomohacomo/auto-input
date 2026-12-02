@@ -18,7 +18,8 @@ from src.domain.nav_parse import (
     validate_nav_line,
 )
 from src.domain.scope import build_flow_steps, find_invalid_command
-from src.services.input_engine import DRY_RUN_UNLIMITED_LAPS, InputEngine
+from src.services.engine_loops import DRY_RUN_UNLIMITED_LAPS
+from src.services.input_engine import InputEngine
 
 
 def run(
@@ -57,7 +58,6 @@ def run(
     with (
         patch("src.services.input_engine.win_window") as window,
         patch("src.services.input_engine.win_keyboard"),
-        patch("src.infra.win_window_snap.set_snap_target_hwnd"),
         patch("src.infra.hardware_keyboard.release_stuck_modifiers", return_value=[]),
     ):
         window.is_foreground.return_value = True

@@ -229,7 +229,7 @@ class TestNowExecution(unittest.TestCase):
         mock_now.return_value = datetime(2026, 9, 8, 10, 0, 0)
         done = MagicMock()
         sent = MagicMock()
-        engine = InputEngine(on_complete=done, on_sent_data=sent)
+        engine = InputEngine(on_complete=done, on_evaluated_value=sent)
         steps = [
             InputStep(
                 order=1,
@@ -329,7 +329,7 @@ class TestNowExecution(unittest.TestCase):
         err = MagicMock()
         sent = MagicMock()
         set_text = MagicMock()
-        engine = InputEngine(on_error=err, on_sent_data=sent)
+        engine = InputEngine(on_error=err, on_evaluated_value=sent)
         steps = [InputStep(order=1, tokens=parse_nav_line(command))]
         context = ExecutionContext(
             image_templates={},

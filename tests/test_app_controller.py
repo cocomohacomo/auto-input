@@ -404,18 +404,18 @@ class TestAppControllerFlows(unittest.TestCase):
         self.assertEqual(self.controller.state.commands[1], "[Tab]")
 
     def test_swap_flows_moves_sent_data(self) -> None:
-        self.controller.state.flow_sent_data = ["tab-sent", "space-sent"]
+        self.controller.state.flow_evaluated_values = ["tab-sent", "space-sent"]
         self.controller.move_flow_down(0)
         self.assertEqual(
-            self.controller.state.flow_sent_data,
+            self.controller.state.flow_evaluated_values,
             ["space-sent", "tab-sent"],
         )
 
     def test_insert_flow_keeps_sent_data_aligned(self) -> None:
-        self.controller.state.flow_sent_data = ["tab-sent", "space-sent"]
+        self.controller.state.flow_evaluated_values = ["tab-sent", "space-sent"]
         self.controller.insert_flow_after(0)
         self.assertEqual(
-            self.controller.state.flow_sent_data,
+            self.controller.state.flow_evaluated_values,
             ["tab-sent", "", "space-sent"],
         )
 
@@ -596,13 +596,13 @@ class TestAppControllerFlows(unittest.TestCase):
         self.assertEqual(self.controller.state.excel_path, str(missing))
 
     def test_clear_data_resets_flow_sent_data(self) -> None:
-        self.controller.state.flow_sent_data = ["sent", "old"]
+        self.controller.state.flow_evaluated_values = ["sent", "old"]
         self.controller.state.excel = ExcelData(
             headers=["a"],
             rows=[["1"]],
         )
         self.controller.clear_data()
-        self.assertEqual(self.controller.state.flow_sent_data, ["", ""])
+        self.assertEqual(self.controller.state.flow_evaluated_values, ["", ""])
 
     def test_status_bar_text_shows_notice_message(self) -> None:
         self.controller.state.status_message = "無効なスキップ: フロー99（存在しません）"

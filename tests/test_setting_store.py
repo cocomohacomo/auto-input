@@ -44,7 +44,7 @@ class TestSettingStoreV3(unittest.TestCase):
             data = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(data["version"], 3)
             self.assertEqual(setting_store.CONFIG_VERSION, 3)
-            self.assertEqual(APP_VERSION, "2.8.6")
+            self.assertEqual(APP_VERSION, "2.9.0")
             self.assertNotIn("app_mode", data)
             self.assertNotIn("wait_ms", data["flows"][0])
             self.assertNotIn("field", data["flows"][0])

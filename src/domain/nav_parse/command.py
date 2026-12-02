@@ -1,0 +1,114 @@
+"""解析済みトークンの型付きの表現（R-35 / P2-15 の段階 1）。
+
+コマンドは解析後も文字列（`chord:ctrl|c`、`act:["run","a.exe"]` など）のまま流れ、使う側が
+接頭辞を見て分岐していた。ここで「種類」と「中身」を持つ Command に 1 か所で変換する。
+
+段階 1（このモジュール）: 変換の入口を用意し、新しいコード（シナリオの確認・ログの加工）から使う。
+段階 2 以降: 実行エンジン・書き出し・検証の分岐を、順に Command の種類での分岐へ移す。
+文字列のトークンは当面そのまま残す（Command.token で元に戻せる）。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+
+from src.domain.key_chord import is_chord_token
+from src.domain.nav_parse.actions import action_parts, is_action_token
+from src.domain.nav_parse.tokens import (
+    delay_token_ms,
+    is_current_row_token,
+    is_current_sheet_token,
+    is_data_token,
+    is_delay_token,
+    is_image_token,
+    is_loop_end_token,
+    is_loop_start_token,
+    is_now_token,
+    is_skip_token,
+    is_stop_token,
+    is_text_token,
+    is_wait_image_token,
+    split_send_mode,
+    text_token_content,
+    value_send_mode,
+)
+
+
+class CommandKind(Enum):
+    KEY = "key"  # 単独のキー（[Tab]、[Enter]*3）
+    CHORD = "chord"  # 修飾キー付き（[Ctrl+C]、[(Win)+Up]）
+    TEXT = "text"  # シナリオに書いた文字列
+    NOW = "now"  # 日時
+    CURRENT_SHEET = "current_sheet"
+    DATA = "data"  # データファイルの値（[Table] / [Data]）
+    IMAGE = "image"  # 画像をクリック
+    WAIT_IMAGE = "wait_image"  # 画像が出るまで待つ
+    DELAY = "delay"  # この後の送信間隔
+    ACTION = "action"  # 操作コマンド（[Run]・[Window]・[Click] など）
+    CURRENT_ROW = "current_row"  # 行の移動
+    SKIP = "skip"
+    STOP = "stop"
+    LOOP_START = "loop_start"
+    LOOP_END = "loop_end"
+
+
+@dataclass(frozen=True)
+class Command:
+    """解析済みトークン 1 つ。token は元の内部表現（実行・書き出しは当面これを使う）。"""
+
+    kind: CommandKind
+    token: str
+    # 値コマンドの送信モード（paste / type / key。省略時の既定を当てはめた値）
+    send_mode: str | None = None
+    # ACTION: 操作名（run / window / click …）と引数
+    action: str = ""
+    args: tuple[str, ...] = field(default_factory=tuple)
+    # TEXT: 送る文字列 / DELAY: ミリ秒
+    text: str = ""
+    ms: int = 0
+
+    @property
+    def is_value(self) -> bool:
+        """入力先へ値（文字列）を送るコマンドか。"""
+        return self.kind in (CommandKind.TEXT, CommandKind.NOW, CommandKind.CURRENT_SHEET, CommandKind.DATA)
+
+
+def to_command(token: str) -> Command:
+    """内部トークン → Command。判定の順番は実行エンジンの分岐と同じ。"""
+    inner, _prefix_mode = split_send_mode(token)
+    mode = value_send_mode(token)
+    if is_text_token(inner):
+        return Command(CommandKind.TEXT, token, send_mode=mode, text=text_token_content(inner))
+    if is_now_token(inner):
+        return Command(CommandKind.NOW, token, send_mode=mode)
+    if is_current_sheet_token(inner):
+        return Command(CommandKind.CURRENT_SHEET, token, send_mode=mode)
+    if is_data_token(token):
+        return Command(CommandKind.DATA, token, send_mode=mode)
+    if is_action_token(token):
+        name, args = action_parts(token)
+        return Command(CommandKind.ACTION, token, action=name, args=tuple(args))
+    if is_wait_image_token(token):
+        return Command(CommandKind.WAIT_IMAGE, token)
+    if is_image_token(token):
+        return Command(CommandKind.IMAGE, token)
+    if is_delay_token(token):
+        return Command(CommandKind.DELAY, token, ms=delay_token_ms(token))
+    if is_current_row_token(token):
+        return Command(CommandKind.CURRENT_ROW, token)
+    if is_skip_token(token):
+        return Command(CommandKind.SKIP, token)
+    if is_stop_token(token):
+        return Command(CommandKind.STOP, token)
+    if is_loop_start_token(token):
+        return Command(CommandKind.LOOP_START, token)
+    if is_loop_end_token(token):
+        return Command(CommandKind.LOOP_END, token)
+    if is_chord_token(token):
+        return Command(CommandKind.CHORD, token)
+    return Command(CommandKind.KEY, token)
+
+
+def to_commands(tokens: list[str]) -> list[Command]:
+    return [to_command(token) for token in tokens]

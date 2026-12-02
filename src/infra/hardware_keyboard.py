@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import Callable
 
+from src.infra.app_log import write_exception
 from src.infra.debug_log import debug_log
 
 DEFAULT_STEP_DELAY_MS = 50
@@ -368,8 +369,9 @@ def _release_all_pressed(
                 on_event=on_event,
             )
             time.sleep(step_delay_sec)
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 - 残りのキーも解放を試みる
             failed.append(vk)
+            write_exception("warning", "hardware_keyboard.release_failed", exc)
     if failed:
         raise KeyboardError("修飾キーを解放できませんでした")
 

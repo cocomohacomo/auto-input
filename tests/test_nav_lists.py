@@ -53,7 +53,7 @@ class TestNavLists(unittest.TestCase):
             commands,
             1,
             flow_labels=labels,
-            flow_sent_data=sent,
+            flow_evaluated_values=sent,
         )
         self.assertEqual(sent, ["one", "", "two"])
         nav_lists.swap_at(
@@ -61,14 +61,14 @@ class TestNavLists(unittest.TestCase):
             0,
             2,
             flow_labels=labels,
-            flow_sent_data=sent,
+            flow_evaluated_values=sent,
         )
         self.assertEqual(sent, ["two", "", "one"])
         nav_lists.remove_at(
             commands,
             1,
             flow_labels=labels,
-            flow_sent_data=sent,
+            flow_evaluated_values=sent,
         )
         self.assertEqual(sent, ["two", "one"])
 

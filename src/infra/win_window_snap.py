@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import ctypes
-import threading
 from collections.abc import Callable
+
 from src.infra.win32_api import MONITORINFO, RECT, user32
 
 
@@ -16,27 +16,14 @@ SWP_NOACTIVATE = 0x0010
 GA_ROOT = 2
 MONITOR_DEFAULTTONEAREST = 2
 
-_snap_state = threading.local()
-
-
-def set_snap_target_hwnd(hwnd: int | None) -> None:
-    """Win+矢印 API の対象ウィンドウを指定する（スレッドローカル）。"""
-    _snap_state.hwnd = hwnd if hwnd else None
-
-
-def get_snap_target_hwnd() -> int | None:
-    """指定済みの対象ウィンドウ HWND。"""
-    return getattr(_snap_state, "hwnd", None)
-
 
 def _root_hwnd(hwnd: int) -> int:
     root = int(user32.GetAncestor(hwnd, GA_ROOT) or 0)
     return root or hwnd
 
 
-def _resolve_snap_hwnd() -> int | None:
-    """スナップ操作対象の HWND を解決する。"""
-    target = get_snap_target_hwnd()
+def _resolve_snap_hwnd(target: int | None) -> int | None:
+    """スナップ操作対象の HWND を解決する。対象が無ければ前面のウィンドウ。"""
     if target and user32.IsWindow(target):
         hwnd = target
         try:
@@ -100,41 +87,40 @@ def snap_window(hwnd: int, *, left: bool) -> bool:
     )
 
 
-def maximize_foreground() -> bool:
-    """前面ウィンドウを最大化する。"""
-    hwnd = _resolve_snap_hwnd()
+def maximize_foreground(target: int | None = None) -> bool:
+    """対象（無ければ前面）のウィンドウを最大化する。"""
+    hwnd = _resolve_snap_hwnd(target)
     if hwnd is None:
         return False
     return maximize_window(hwnd)
 
 
-def minimize_or_restore_foreground() -> bool:
-    """前面ウィンドウを最小化、または最大化解除する。"""
-    hwnd = _resolve_snap_hwnd()
+def minimize_or_restore_foreground(target: int | None = None) -> bool:
+    """対象（無ければ前面）のウィンドウを最小化、または最大化解除する。"""
+    hwnd = _resolve_snap_hwnd(target)
     if hwnd is None:
         return False
     return minimize_or_restore_window(hwnd)
 
 
-def snap_foreground(*, left: bool) -> bool:
-    """前面ウィンドウを左右半分にスナップする。"""
-    hwnd = _resolve_snap_hwnd()
+def snap_foreground(target: int | None = None, *, left: bool) -> bool:
+    """対象（無ければ前面）のウィンドウを左右半分にスナップする。"""
+    hwnd = _resolve_snap_hwnd(target)
     if hwnd is None:
         return False
     return snap_window(hwnd, left=left)
 
 
-_WIN_ARROW_HANDLERS: dict[str, Callable[[], bool]] = {
+_WIN_ARROW_HANDLERS: dict[str, Callable[[int | None], bool]] = {
     "up": maximize_foreground,
     "down": minimize_or_restore_foreground,
-    "left": lambda: snap_foreground(left=True),
-    "right": lambda: snap_foreground(left=False),
+    "left": lambda target: snap_foreground(target, left=True),
+    "right": lambda target: snap_foreground(target, left=False),
 }
 
 
-def _hwnd_for_placement() -> int | None:
+def _hwnd_for_placement(target: int | None) -> int | None:
     """配置比較用の HWND。操作と同じルートウィンドウを見る。"""
-    target = get_snap_target_hwnd()
     if target and user32.IsWindow(target):
         return _root_hwnd(target)
     hwnd = int(user32.GetForegroundWindow() or 0)
@@ -162,9 +148,11 @@ def placement_signature(
     )
 
 
-def apply_win_arrow_actions(action_keys: list[str]) -> bool:
+def apply_win_arrow_actions(action_keys: list[str], target_hwnd: int | None = None) -> bool:
     """Win+矢印相当の操作を API で実行する。
 
+    対象は target_hwnd（実行中の入力先）。無ければ前面のウィンドウ。以前はスレッドごとの
+    変数で渡していたが、呼び出しの引数にした（P2-17）。
     API が成功を返しても、配置が変わっていなければ失敗とする。
     """
     if not action_keys:
@@ -173,9 +161,9 @@ def apply_win_arrow_actions(action_keys: list[str]) -> bool:
         handler = _WIN_ARROW_HANDLERS.get(key.casefold())
         if handler is None:
             return False
-        hwnd = _hwnd_for_placement()
+        hwnd = _hwnd_for_placement(target_hwnd)
         before = placement_signature(hwnd) if hwnd is not None else None
-        if not handler():
+        if not handler(target_hwnd):
             return False
         after = placement_signature(hwnd) if hwnd is not None else None
         if before is not None and after is not None and before == after:

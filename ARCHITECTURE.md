@@ -1,10 +1,10 @@
-﻿# Auto-Input v2.8.6 アーキテクチャ
+﻿# Auto-Input v2.9.0 アーキテクチャ
 
 ## 概要
 
 Auto-Input は、Excel（xlsx / xls）/ CSV の表を参照しながら Windows アプリへキーボード操作を自動送信する Tkinter GUI アプリです。モード分岐は無く、全フローをコマンド列で統一します。
 
-- 製品／リリース版: **v2.8.6**（`src.paths.APP_VERSION`、ウィンドウタイトル）
+- 製品／リリース版: **v2.9.0**（`src.paths.APP_VERSION`、ウィンドウタイトル）
 - `config.json` スキーマ: **version 3**（`CONFIG_VERSION`。アプリ版とは別）
 - 右ペイン: **テーブル** / **シート**（`data_view_mode`: `table` / `sheet`。旧 `row` は `table`）
 - 列トークン: `[Table:N]`。セル: `[Data:シート,番地]`。`[CurrentSheet]` は GUI コンボ
@@ -42,6 +42,15 @@ infra/        Win32・永続化（setting_store, win_*。Win32 API の読み込�
 | `setting_store.py` | `config.json` スキーマ 3 の読書・v2 移行 |
 | `win32_api.py` | user32 / kernel32 / imm32 の読み込みと、使う関数の型宣言（argtypes / restype）・共有の構造体（`INPUT` / `RECT` / `POINT` / `MONITORINFO`）とコールバック型（`WNDENUMPROC` / `HOOKPROC`）。ほかのモジュールは `WinDLL` を呼ばず、型も宣言しない（`tests/test_win32_api.py` が確かめる）。64bit 版のハンドル切り詰めを防ぐため（v2.8.4） |
 | `fs_safe.py` | ファイル・フォルダの有無の確認（アクセス権が無い・ネットワーク切断でも例外にしない）、中を見られるか、アクセス拒否・使用中のエラーの理由文（v2.8.3） |
+| `paths.py` | データフォルダ（`%APPDATA%\Auto-Input`、ポータブルモードは exe の隣）と旧 config.json の移行（v2.9.0） |
+| `crash_report.py` | `sys.excepthook` / `threading.excepthook` と起動の失敗の記録・表示（v2.9.0） |
+| `single_instance.py` | 名前付きミューテックスで二重起動を防ぎ、先の画面を前面に出す（v2.9.0） |
+| `process_elevation.py` | 入力先が管理者として動いているか（UIPI で入力が届かない）を開始前に調べる（v2.9.0） |
+| `log_privacy.py` | ログに送る値を残さない・フォルダを伏せる（docs/LOGGING_POLICY.md。v2.9.0） |
+| `scenario_review.py` | 読み込むシナリオの `[Run]` / `[Window]` を洗い出す（v2.9.0） |
+| `nav_parse/command.py` | 内部トークン → 型付きの `Command`（種類・送信モード・操作名と引数など）。R-35 の段階 1（v2.9.0） |
+| `engine_loops.py` | 実行エンジンのループの枠（`LoopMachineMixin`）。`input_engine.py` から分割（v2.9.0） |
+| `controller/hotkeys.py` / `controller/recording.py` | ホットキーの登録と操作の記録。`run_control.py` から分割（v2.9.0） |
 | `loop_control.py` | `[Loop:N]` / `[Loop]`（上限なし）/ `[LoopRows]` / `[EndLoop]` の枠と検証（入れ子の規則、上限なしの中の操作、途中開始） |
 | `win32_capture.py` | 仮想画面キャプチャ。DPI で user32↔画素を対応。オーバーレイ選択はウィンドウ領域内へ写像 |
 

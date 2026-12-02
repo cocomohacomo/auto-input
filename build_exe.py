@@ -23,7 +23,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT / "dist"
 SPEC = ROOT / "Auto-Input.spec"
-SIDECARS = ("readme.txt", "SPEC.md", "user_guide_commands.txt")
+# THIRD_PARTY_NOTICES.txt は exe に含まれる第三者ソフトウェアのライセンス表示（tools/make_notices.py で作る）。
+SIDECARS = ("readme.txt", "SPEC.md", "user_guide_commands.txt", "THIRD_PARTY_NOTICES.txt")
 ICON = ROOT / "assets" / "app.ico"
 ICON_SCRIPT = ROOT / "tools" / "make_icon.py"
 BUILD_VENV = ROOT / ".venv-build"
