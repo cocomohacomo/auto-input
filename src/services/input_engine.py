@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
 from src.domain.flow_control import (
@@ -205,6 +205,20 @@ def dry_run_summary(lines: list[str]) -> str:
     head = "\n".join(f"・{line}" for line in lines[:DRY_RUN_SUMMARY_LINES])
     more = f"\n…ほか {len(lines) - DRY_RUN_SUMMARY_LINES} 件" if len(lines) > DRY_RUN_SUMMARY_LINES else ""
     return f"送らずに試しました（{len(lines)} 操作。入力・クリックはしていません）\n{head}{more}"
+
+
+@dataclass
+class _RunPosition:
+    """フローを順に実行するあいだの状態。"""
+
+    pc: int
+    skip_count: int = 0
+    first_flow: bool = True
+    loops: list[LoopFrame] = field(default_factory=list)
+    # ジャンプしたことがあるか（ループに途中から入った [EndLoop] を通過させるため）。
+    jumped: bool = False
+    # Skip で捨てた EndLoop 位置。本体内着地後に枠なし EndLoop を踏んでも進める。
+    abandoned_ends: set[int] = field(default_factory=set)
 
 
 class InputEngine:
@@ -1365,186 +1379,11 @@ class InputEngine:
         self._pause.clear()
         _clear_start_search_session()
         try:
-            from src.infra.win_window_snap import set_snap_target_hwnd
-
-            win_keyboard.wait_for_physical_release(self._release_vks)
-            if exec_context.restore_clipboard and not self._dry_run:
-                saved_clipboard = win_clipboard.get_text()
-            configure_step_delay_ms(exec_context.hardware_key_step_delay_ms)
-            set_snap_target_hwnd(target.hwnd)
-            if not self._dry_run and not win_window.is_foreground(target.hwnd):
-                win_window.activate(target.hwnd)
-            self._current_hwnd = target.hwnd
-            if exec_context.ime_off_on_start and not self._dry_run:
-                from src.infra import win_actions
-
-                if not win_actions.set_ime_open(target.hwnd, False):
-                    self._notice("開始時に日本語入力をオフにできませんでした")
-            self._stop_on_user_input = bool(
-                exec_context.stop_on_user_input,
-            )
-            from src.infra.physical_keys import user_key_down_count
-
-            # 開始ホットキーを離し終えた時点を基準にする（それ以降の人の操作を検知）。
-            self._user_key_baseline = user_key_down_count()
-            flow_interval_ms = max(0, int(exec_context.flow_interval_ms))
-            pc = max(0, min(int(exec_context.start_flow_index), len(steps)))
-            skip_count = 0
-            first_flow = True
-            scenario_loops: list[LoopFrame] = []
-            jumped = False
-            # Skip で捨てた EndLoop 位置。本体内着地後に枠なし EndLoop を踏んでも進める。
-            abandoned_ends: set[int] = set()
-            while pc < len(steps):
-                if self._stop.is_set():
-                    self._notify_stopped(INPUT_ABORTED)
-                    return
-                step = steps[pc]
-                if self._scenario_marker_kind(step.tokens) is None:
-                    if not first_flow:
-                        # 作業するフローとフローの間（ジャンプ後も含む）。トークン間の待機とは別設定。
-                        # ループの印だけのフロー（[LoopRows] / [Loop:N] / [EndLoop]）には入れない。
-                        self._sleep_ms(flow_interval_ms)
-                    first_flow = False
-                if self._on_progress is not None:
-                    try:
-                        self._on_progress(step.order)
-                    except Exception as exc:
-                        _log_fault(
-                            "engine.progress_callback_failed",
-                            exc,
-                            level="warning",
-                        )
-                self._wait_if_paused()
-                marker = self._scenario_marker_kind(step.tokens)
-                if marker in ("rows", "count"):
-                    end_pc = self._find_scenario_loop_end(steps, pc)
-                    if end_pc is None:
-                        raise ValueError(
-                            "[Loop] / [LoopRows] に対応する [EndLoop] がありません",
-                        )
-                    abandoned_ends.discard(end_pc)
-                    pc = self._start_loop(step.tokens[0], pc + 1, end_pc, scenario_loops)
-                    continue
-                if marker == "end":
-                    if not scenario_loops:
-                        # ジャンプでループの外から本体に入った／枠を捨てたあとの孤立 EndLoop。
-                        if jumped or pc in abandoned_ends:
-                            if jumped:
-                                self._notice(
-                                    f"フロー{step.order}: 対応するループが動いていないため"
-                                    " [EndLoop] を通過しました"
-                                    "（ジャンプでループに途中から入った）",
-                                )
-                            abandoned_ends.discard(pc)
-                            pc += 1
-                            continue
-                        raise ValueError(
-                            "[EndLoop] に対応する [Loop] / [LoopRows] がありません",
-                        )
-                    pc, _again = self._finish_loop_lap(scenario_loops, exec_context)
-                    continue
-                # D1: フロー先頭でデータ列条件を評価。LoopRows 周回時は
-                # トークンブロック側でも再評価する。
-                # 同じフローの中に [LoopRows] があるときは、行ごとの条件なので
-                # 各周の始め（トークン側）だけで評価する。ここでも評価すると、
-                # 1 行目が「この行を飛ばす」に当たったとき残りの行を処理せずに終わる。
-                if tokens_contain_loop_rows(step.tokens):
-                    token_action, skip_index, message = (
-                        "continue",
-                        None,
-                        None,
-                    )
-                else:
-                    token_action, skip_index, message = (
-                        self._check_data_column_control(
-                            step,
-                            exec_context,
-                            steps,
-                            pc,
-                        )
-                    )
-                if token_action == "continue":
-                    token_action, skip_index, message = self._execute_flow_tokens(
-                        step,
-                        command_interval_ms,
-                        target=target,
-                        context=exec_context,
-                        steps=steps,
-                        pc=pc,
-                    )
-                self._maybe_clear_clipboard(exec_context)
-                if self._stop.is_set():
-                    self._notify_stopped(INPUT_ABORTED)
-                    return
-                if token_action == "row_edge":
-                    rows_at = self._innermost_rows_frame(scenario_loops)
-                    if rows_at is not None:
-                        end_pc = scenario_loops[rows_at].end
-                        del scenario_loops[rows_at:]
-                        pc = end_pc + 1
-                        continue
-                    self._notify_ended(message or "")
-                    return
-                if token_action == "end":
-                    self._notify_ended(message or "")
-                    return
-                if token_action == "next_row":
-                    if message:
-                        self._notice(message)
-                    rows_at = self._innermost_rows_frame(scenario_loops)
-                    if rows_at is None:
-                        self._notify_complete(None)
-                        return
-                    del scenario_loops[rows_at + 1 :]
-                    frame = scenario_loops[rows_at]
-                    if self._try_advance_row(exec_context):
-                        pc = frame.body_start
-                    else:
-                        scenario_loops.pop()
-                        pc = frame.end + 1
-                    continue
-                if token_action == "skip" and skip_index is not None:
-                    jumped = True
-                    # 上限で防ぎたいのは無限ループ。前方へのジャンプだけでは繰り返しにならないので、
-                    # 後方（同じフローを含む前のフロー）へのジャンプだけを数える。
-                    if skip_index <= pc:
-                        skip_count += 1
-                    if (
-                        max_skip_count is not None
-                        and skip_count > max_skip_count
-                    ):
-                        self._notify_error("スキップ回数の上限に達しました")
-                        return
-                    if message:
-                        self._notice(message)
-                    # C-52: ループの外へのジャンプは、そのループを捨てる（残り回数は引き継がない）。
-                    # 同じループの本体の中（[EndLoop] を含む）へのジャンプは、ループを保つ
-                    # （行ループの中の「この行はフロー3 を飛ばす」で、残りの行が処理されなくなるのを防ぐ）。
-                    kept = keep_loops_containing(scenario_loops, skip_index)
-                    abandoned_ends |= {
-                        frame.end
-                        for frame in scenario_loops[len(kept) :]
-                    }
-                    del scenario_loops[len(kept) :]
-                    pc = skip_index
-                    while (
-                        pc < len(steps)
-                        and pc in abandoned_ends
-                        and self._scenario_marker_kind(steps[pc].tokens)
-                        == "end"
-                    ):
-                        abandoned_ends.discard(pc)
-                        pc += 1
-                    continue
-                pc += 1
-                if exec_context.step_mode and pc < len(steps):
-                    # ステップ実行: 1 フローごとに止まり、一時停止キーで次へ。
-                    self._notice(f"フロー{step.order} まで実行しました。一時停止キーで次のフローへ")
-                    self._pause.set()
-            if self._dry_run:
-                self.last_dry_run_summary = dry_run_summary(self._dry_log)
-            self._notify_complete(None)
+            saved_clipboard = self._prepare_run(target, exec_context)
+            if self._run_flows(steps, target, command_interval_ms, exec_context, max_skip_count):
+                if self._dry_run:
+                    self.last_dry_run_summary = dry_run_summary(self._dry_log)
+                self._notify_complete(None)
         except ImageMatchInterrupted:
             self._notify_stopped(INPUT_ABORTED)
         except (SafetyStop, ImageClickBlocked) as exc:
@@ -1564,36 +1403,255 @@ class InputEngine:
             _log_fault("engine.unhandled", exc)
             self._notify_error(self._save_error_screenshot(_exception_text(exc)))
         finally:
-            self._pause.clear()
-            self._dry_run = False
-            # [Win] → 検索 → Enter の起動待ちの印を、次の実行へ持ち越さない。
-            _clear_start_search_session()
-            if saved_clipboard is not None:
+            self._finish_run(saved_clipboard)
+
+    def _prepare_run(self, target: WindowTarget, exec_context: ExecutionContext) -> str | None:
+        """実行前の準備。終わったら戻すクリップボードの中身を返す（戻さないなら None）。"""
+        from src.infra.win_window_snap import set_snap_target_hwnd
+
+        saved_clipboard: str | None = None
+        win_keyboard.wait_for_physical_release(self._release_vks)
+        if exec_context.restore_clipboard and not self._dry_run:
+            saved_clipboard = win_clipboard.get_text()
+        configure_step_delay_ms(exec_context.hardware_key_step_delay_ms)
+        set_snap_target_hwnd(target.hwnd)
+        if not self._dry_run and not win_window.is_foreground(target.hwnd):
+            win_window.activate(target.hwnd)
+        self._current_hwnd = target.hwnd
+        if exec_context.ime_off_on_start and not self._dry_run:
+            from src.infra import win_actions
+
+            if not win_actions.set_ime_open(target.hwnd, False):
+                self._notice("開始時に日本語入力をオフにできませんでした")
+        self._stop_on_user_input = bool(
+            exec_context.stop_on_user_input,
+        )
+        from src.infra.physical_keys import user_key_down_count
+
+        # 開始ホットキーを離し終えた時点を基準にする（それ以降の人の操作を検知）。
+        self._user_key_baseline = user_key_down_count()
+        return saved_clipboard
+
+    def _run_flows(
+        self,
+        steps: list[InputStep],
+        target: WindowTarget,
+        command_interval_ms: int,
+        exec_context: ExecutionContext,
+        max_skip_count: int | None,
+    ) -> bool:
+        """フローを順に実行する。最後まで進んだら True（完了の通知は呼び出し側）。
+
+        途中で終わったとき（中断・終了・エラー）は、ここで通知して False。
+        """
+        flow_interval_ms = max(0, int(exec_context.flow_interval_ms))
+        run = _RunPosition(pc=max(0, min(int(exec_context.start_flow_index), len(steps))))
+        while run.pc < len(steps):
+            if self._stop.is_set():
+                self._notify_stopped(INPUT_ABORTED)
+                return False
+            step = steps[run.pc]
+            if self._scenario_marker_kind(step.tokens) is None:
+                if not run.first_flow:
+                    # 作業するフローとフローの間（ジャンプ後も含む）。トークン間の待機とは別設定。
+                    # ループの印だけのフロー（[LoopRows] / [Loop:N] / [EndLoop]）には入れない。
+                    self._sleep_ms(flow_interval_ms)
+                run.first_flow = False
+            if self._on_progress is not None:
                 try:
-                    win_clipboard.set_text(saved_clipboard)
-                except Exception as exc:  # noqa: BLE001
-                    _log_fault("engine.restore_clipboard", exc, level="warning")
-            from src.infra.win_window_snap import set_snap_target_hwnd
+                    self._on_progress(step.order)
+                except Exception as exc:
+                    _log_fault(
+                        "engine.progress_callback_failed",
+                        exc,
+                        level="warning",
+                    )
+            self._wait_if_paused()
+            if self._step_loop_marker(run, steps, exec_context):
+                continue
+            action, skip_index, message = self._run_flow(step, run.pc, steps, target, command_interval_ms, exec_context)
+            self._maybe_clear_clipboard(exec_context)
+            if self._stop.is_set():
+                self._notify_stopped(INPUT_ABORTED)
+                return False
+            # 飛び先の無い skip は、次のフローへ進むのと同じ（変更前の動きに合わせる）。
+            if action == "continue" or (action == "skip" and skip_index is None):
+                run.pc += 1
+                if exec_context.step_mode and run.pc < len(steps):
+                    # ステップ実行: 1 フローごとに止まり、一時停止キーで次へ。
+                    self._notice(f"フロー{step.order} まで実行しました。一時停止キーで次のフローへ")
+                    self._pause.set()
+                continue
+            if not self._follow_flow_result(action, skip_index, message, run, steps, exec_context, max_skip_count):
+                return False
+        return True
 
-            set_snap_target_hwnd(None)
-            step_delay_reset()
-            self._current_hwnd = 0
-            self._stop_on_user_input = False
+    def _step_loop_marker(self, run: _RunPosition, steps: list[InputStep], exec_context: ExecutionContext) -> bool:
+        """フローまたぎのループの印（開始・[EndLoop]）なら処理して True。"""
+        step = steps[run.pc]
+        marker = self._scenario_marker_kind(step.tokens)
+        if marker in ("rows", "count"):
+            end_pc = self._find_scenario_loop_end(steps, run.pc)
+            if end_pc is None:
+                raise ValueError(
+                    "[Loop] / [LoopRows] に対応する [EndLoop] がありません",
+                )
+            run.abandoned_ends.discard(end_pc)
+            run.pc = self._start_loop(step.tokens[0], run.pc + 1, end_pc, run.loops)
+            return True
+        if marker != "end":
+            return False
+        if not run.loops:
+            # ジャンプでループの外から本体に入った／枠を捨てたあとの孤立 EndLoop。
+            if run.jumped or run.pc in run.abandoned_ends:
+                if run.jumped:
+                    self._notice(
+                        f"フロー{step.order}: 対応するループが動いていないため"
+                        " [EndLoop] を通過しました"
+                        "（ジャンプでループに途中から入った）",
+                    )
+                run.abandoned_ends.discard(run.pc)
+                run.pc += 1
+                return True
+            raise ValueError(
+                "[EndLoop] に対応する [Loop] / [LoopRows] がありません",
+            )
+        run.pc, _again = self._finish_loop_lap(run.loops, exec_context)
+        return True
+
+    def _run_flow(
+        self,
+        step: InputStep,
+        pc: int,
+        steps: list[InputStep],
+        target: WindowTarget,
+        command_interval_ms: int,
+        exec_context: ExecutionContext,
+    ) -> tuple[FlowAction, int | None, str | None]:
+        """作業するフロー 1 つ: フロー先頭の条件分岐（データ列）を見てから、トークンを実行する。"""
+        # D1: フロー先頭でデータ列条件を評価。LoopRows 周回時は
+        # トークンブロック側でも再評価する。
+        # 同じフローの中に [LoopRows] があるときは、行ごとの条件なので
+        # 各周の始め（トークン側）だけで評価する。ここでも評価すると、
+        # 1 行目が「この行を飛ばす」に当たったとき残りの行を処理せずに終わる。
+        if not tokens_contain_loop_rows(step.tokens):
+            action, skip_index, message = self._check_data_column_control(step, exec_context, steps, pc)
+            if action != "continue":
+                return action, skip_index, message
+        return self._execute_flow_tokens(
+            step,
+            command_interval_ms,
+            target=target,
+            context=exec_context,
+            steps=steps,
+            pc=pc,
+        )
+
+    def _follow_flow_result(
+        self,
+        action: FlowAction,
+        skip_index: int | None,
+        message: str | None,
+        run: _RunPosition,
+        steps: list[InputStep],
+        exec_context: ExecutionContext,
+        max_skip_count: int | None,
+    ) -> bool:
+        """フローの結果（行端・終了・次の行・ジャンプ）に従って次の位置へ。実行を終えるなら通知して False。"""
+        if action == "row_edge":
+            rows_at = self._innermost_rows_frame(run.loops)
+            if rows_at is not None:
+                end_pc = run.loops[rows_at].end
+                del run.loops[rows_at:]
+                run.pc = end_pc + 1
+                return True
+            self._notify_ended(message or "")
+            return False
+        if action == "end":
+            self._notify_ended(message or "")
+            return False
+        if action == "next_row":
+            if message:
+                self._notice(message)
+            rows_at = self._innermost_rows_frame(run.loops)
+            if rows_at is None:
+                self._notify_complete(None)
+                return False
+            del run.loops[rows_at + 1 :]
+            run.pc, _again = self._finish_loop_lap(run.loops, exec_context)
+            return True
+        if action == "skip" and skip_index is not None:
+            return self._jump(skip_index, message, run, steps, max_skip_count)
+        run.pc += 1  # ここへは来ない（continue と飛び先の無い skip は呼び出し側で進める）
+        return True
+
+    def _jump(
+        self,
+        skip_index: int,
+        message: str | None,
+        run: _RunPosition,
+        steps: list[InputStep],
+        max_skip_count: int | None,
+    ) -> bool:
+        """[Skip] / 条件分岐のジャンプ。上限を超えたらエラーを通知して False。"""
+        run.jumped = True
+        # 上限で防ぎたいのは無限ループ。前方へのジャンプだけでは繰り返しにならないので、
+        # 後方（同じフローを含む前のフロー）へのジャンプだけを数える。
+        if skip_index <= run.pc:
+            run.skip_count += 1
+        if max_skip_count is not None and run.skip_count > max_skip_count:
+            self._notify_error("スキップ回数の上限に達しました")
+            return False
+        if message:
+            self._notice(message)
+        # C-52: ループの外へのジャンプは、そのループを捨てる（残り回数は引き継がない）。
+        # 同じループの本体の中（[EndLoop] を含む）へのジャンプは、ループを保つ
+        # （行ループの中の「この行はフロー3 を飛ばす」で、残りの行が処理されなくなるのを防ぐ）。
+        kept = keep_loops_containing(run.loops, skip_index)
+        run.abandoned_ends |= {frame.end for frame in run.loops[len(kept) :]}
+        del run.loops[len(kept) :]
+        run.pc = skip_index
+        while (
+            run.pc < len(steps)
+            and run.pc in run.abandoned_ends
+            and self._scenario_marker_kind(steps[run.pc].tokens) == "end"
+        ):
+            run.abandoned_ends.discard(run.pc)
+            run.pc += 1
+        return True
+
+    def _finish_run(self, saved_clipboard: str | None) -> None:
+        """実行の後片付け（成功・失敗にかかわらず）。"""
+        self._pause.clear()
+        self._dry_run = False
+        # [Win] → 検索 → Enter の起動待ちの印を、次の実行へ持ち越さない。
+        _clear_start_search_session()
+        if saved_clipboard is not None:
             try:
-                from src.infra.hardware_keyboard import (
-                    release_stuck_modifiers,
-                )
+                win_clipboard.set_text(saved_clipboard)
+            except Exception as exc:  # noqa: BLE001
+                _log_fault("engine.restore_clipboard", exc, level="warning")
+        from src.infra.win_window_snap import set_snap_target_hwnd
 
-                failed = release_stuck_modifiers()
-                if failed:
-                    self._notice(MODIFIER_RELEASE_FAILED)
-            except Exception as exc:
-                _log_fault(
-                    "engine.release_modifiers",
-                    exc,
-                    level="warning",
-                )
+        set_snap_target_hwnd(None)
+        step_delay_reset()
+        self._current_hwnd = 0
+        self._stop_on_user_input = False
+        try:
+            from src.infra.hardware_keyboard import (
+                release_stuck_modifiers,
+            )
+
+            failed = release_stuck_modifiers()
+            if failed:
                 self._notice(MODIFIER_RELEASE_FAILED)
+        except Exception as exc:
+            _log_fault(
+                "engine.release_modifiers",
+                exc,
+                level="warning",
+            )
+            self._notice(MODIFIER_RELEASE_FAILED)
 
     def _safe_callback(
         self,
