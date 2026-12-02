@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 import json
 import pathlib
 import tempfile
@@ -198,15 +197,14 @@ def _run_engine(tokens_by_flow, context=None, *, controls=None, until_paused=Fal
         InputStep(order=index + 1, tokens=parse_nav_line(line), flow_control=(controls or {}).get(index))
         for index, line in enumerate(tokens_by_flow)
     ]
-    importlib.import_module("src.infra.win_actions")  # 差し替える前に読み込む
-
     mocks = {
         "window": patch("src.services.input_engine.win_window"),
         "clipboard": patch("src.services.input_engine.win_clipboard"),
         "sleep": patch("src.services.input_engine.time.sleep"),
         "execute": patch("src.services.input_router.execute_token", side_effect=lambda t, *a, **k: sent_tokens.append(t)),
         "send_text": patch("src.services.input_router.send_text", side_effect=lambda v, *a, **k: sent_text.append(v)),
-        "actions": patch("src.infra.win_actions"),
+        # 使う側（実行エンジン）の名前を差し替える。
+        "actions": patch("src.services.input_engine.win_actions"),
     }
     started = {name: mock.start() for name, mock in mocks.items()}
     try:
