@@ -18,7 +18,8 @@ from src.domain.nav_parse import (
     validate_nav_line,
 )
 from src.domain.scope import build_flow_steps, find_invalid_command
-from src.services.input_engine import DRY_RUN_UNLIMITED_LAPS, InputEngine
+from src.services.engine_loops import DRY_RUN_UNLIMITED_LAPS
+from src.services.input_engine import InputEngine
 
 
 def run(

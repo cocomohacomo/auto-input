@@ -1,4 +1,6 @@
-"""AppController の一部: 実行の開始・停止、開始ホットキー、実行中の通知と終了処理。
+"""AppController の一部: 実行の開始・停止、実行中の通知と終了処理。
+
+ホットキーの登録は hotkeys.py、操作の記録は recording.py（P2-16 で分けた）。
 
 AppController（src/app_controller.py）が継承する。状態は AppController.__init__ が用意する
 （self.state・self._engine など）。docs/CODE_REVIEW.md R-31。
@@ -6,7 +8,6 @@ AppController（src/app_controller.py）が継承する。状態は AppControlle
 
 from __future__ import annotations
 
-import functools
 import threading
 from typing import Callable
 
@@ -29,15 +30,8 @@ from src.domain.scope import (
     referenced_data_ids,
     referenced_data_sheets,
 )
-from src.domain.trigger_parse import (
-    HotkeyFormatError,
-    HotkeySpec,
-    hotkey_description,
-    parse_hotkey,
-    parse_hotkey_strict,
-)
+from src.domain.trigger_parse import hotkey_description, parse_hotkey
 from src.infra import process_elevation, win_keyboard, win_window
-from src.infra.hotkey_listener import HotkeyListener
 from src.controller.status_view import StatusView, build_status_view
 from src.messages import (
     BATCH_RUN_FINISHED,
@@ -54,18 +48,12 @@ from src.messages import (
     FINISH_NOTIFY_ERROR_TITLE,
     FINISH_NOTIFY_STOPPED_DEFAULT,
     FINISH_NOTIFY_STOPPED_TITLE,
-    HOTKEY_PREVIOUS_STILL_RUNNING,
-    HOTKEY_REGISTER_FAILED,
     INPUT_COMPLETE_LAST_ROW,
     NOT_INPUT_READY,
     NO_EXECUTION_TARGET,
     NO_FOREGROUND_TARGET,
     NO_INPUT_DESKTOP,
-    RECORD_BLOCKED_RUNNING,
-    RECORD_EMPTY,
-    RECORD_START_FAILED,
     RUN_BLOCKED_RECORDING,
-    STATUS_PAUSED,
     STATUS_RUNNING,
     STATUS_STOPPED,
     STATUS_WAITING,
@@ -112,127 +100,6 @@ class RunControlMixin(ControllerHost):
         self.stop_input()
         self._engine.join(timeout=timeout)
         return not self._engine.is_running
-
-    def _restart_hotkey_listener(self) -> str | None:
-        """ホットキーを再登録する。失敗時は説明を返す。
-
-        古い監視が終わりきらない場合は参照を残し、次の再登録・終了時に
-        もう一度止める（そのスレッドが登録を持ったままだと新しい登録は失敗する）。
-        """
-        previous = self._hotkey_listener
-        if previous.is_running and not previous.stop():
-            self._stale_hotkey_listeners.append(previous)
-        self._stop_stale_hotkey_listeners()
-        self._hotkey_listener = self._new_hotkey_listener()
-        if not self.state.is_trigger_armed:
-            return None
-        if self._hotkey_listener.start():
-            return None
-        if self._stale_hotkey_listeners:
-            return HOTKEY_PREVIOUS_STILL_RUNNING
-        return HOTKEY_REGISTER_FAILED
-
-    def _new_hotkey_listener(self) -> HotkeyListener:
-        """開始・停止・一時停止のホットキー監視を作る（停止・一時停止は空なら使わない）。"""
-        trigger = parse_hotkey(self.state.trigger_command)
-        extra: list[tuple[HotkeySpec, Callable[[], None]]] = []
-        for text, callback in (
-            (self.state.stop_hotkey, self._on_stop_hotkey),
-            (self.state.pause_hotkey, self._on_pause_hotkey),
-        ):
-            if not text:
-                continue
-            try:
-                spec = parse_hotkey_strict(text)
-            except HotkeyFormatError:
-                continue
-            if spec == trigger:
-                # 開始と同じキーは登録しない（開始が優先）。
-                continue
-            extra.append((spec, functools.partial(self._schedule_main, callback)))
-        return HotkeyListener(
-            trigger,
-            self._on_hotkey_fired,
-            is_enabled=self._trigger_enabled,
-            extra_hotkeys=extra,
-        )
-
-    def _on_stop_hotkey(self) -> None:
-        """停止キー（A1）: 実行・連続実行・記録を止める。"""
-        if self.state.is_recording:
-            self.stop_recording()
-            return
-        if self.state.is_inputting:
-            self.state.batch_mode = False
-            self.stop_input()
-
-    def _on_pause_hotkey(self) -> None:
-        """一時停止キー（A1）: 実行中なら一時停止 ⇔ 再開（ステップ実行では次のフローへ）。"""
-        if not self.state.is_inputting:
-            return
-        release: list[int] = []
-        try:
-            spec = parse_hotkey_strict(self.state.pause_hotkey)
-            release = win_keyboard.physical_vks_for_trigger(spec.modifiers, spec.vk)
-        except HotkeyFormatError:
-            pass
-        paused = self._engine.toggle_pause(release_vks=release)
-        self.state.is_paused = paused
-        self.state.status_message = STATUS_PAUSED if paused else STATUS_RUNNING
-        self.notify_change()
-
-    def start_recording(self) -> str | None:
-        """操作の記録を始める（C1）。始められないときは説明。"""
-        if self.state.is_inputting:
-            return RECORD_BLOCKED_RUNNING
-        if self.state.is_recording:
-            return None
-        from src.infra.input_recorder import InputRecorder
-
-        ignore: set[int] = set()
-        for text in (self.state.stop_hotkey, self.state.pause_hotkey):
-            try:
-                ignore.add(parse_hotkey_strict(text).vk)
-            except HotkeyFormatError:
-                pass
-        recorder = InputRecorder(ignore_vks=ignore)
-        if not recorder.start():
-            recorder.stop()
-            return RECORD_START_FAILED
-        self._recorder = recorder
-        self.state.is_recording = True
-        self.notify_change()
-        return None
-
-    def stop_recording(self) -> int | None:
-        """記録を終え、記録した操作をフローとして入れる。入れたフローの位置（0 始まり）。"""
-        recorder = self._recorder
-        self._recorder = None
-        self.state.is_recording = False
-        if recorder is None:
-            self.notify_change()
-            return None
-        from datetime import datetime
-
-        from src.domain.recording import recording_to_line
-
-        line = recording_to_line(recorder.stop())
-        if not line:
-            self.state.status_message = RECORD_EMPTY
-            self.notify_change()
-            return None
-        commands = self.state.commands
-        empty = [index for index, command in enumerate(commands) if not command.strip()]
-        if empty:
-            row = empty[0]
-        else:
-            inserted = self.insert_flow_after(len(commands) - 1)
-            row = inserted if inserted is not None else len(commands) - 1
-        self.set_command(row, line)
-        self.set_label(row, datetime.now().strftime("記録 %H:%M"))
-        self.state.status_message = f"記録した操作をフロー{row + 1} に入れました"
-        self.notify_change()
-        return row
 
     def _record_row_result(self, status: str, message: str) -> None:
         """行ごとの結果を残す（A5）。ログにも書く。"""
@@ -308,32 +175,6 @@ class RunControlMixin(ControllerHost):
             return False
         end = self.state.batch_end_row
         return end is None or self.state.current_row_index <= end
-
-    def _stop_stale_hotkey_listeners(self, timeout: float = 0.5) -> None:
-        """終わりきらなかった古い監視を、もう一度止める。"""
-        self._stale_hotkey_listeners = [
-            listener
-            for listener in self._stale_hotkey_listeners
-            if not listener.stop(timeout=timeout)
-        ]
-
-    def _note_hotkey_error(self, error: str | None) -> None:
-        """登録失敗をダイアログ表示用に残す。"""
-        if error and not self.pending_error:
-            self.pending_error = error
-
-    def apply_hotkey(self) -> None:
-        """ホットキー監視を現在の設定で再登録する。"""
-        if self.state.is_inputting:
-            return
-        hotkey_error = self._restart_hotkey_listener()
-        self._note_hotkey_error(hotkey_error)
-        if not self.state.is_inputting:
-            self.state.status_message = (
-                hotkey_error or self._waiting_status_message()
-            )
-            self._autosave()
-            self.notify_change()
 
     def _build_execution_context(self) -> ExecutionContext:
         return ExecutionContext(
