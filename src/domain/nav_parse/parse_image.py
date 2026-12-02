@@ -112,14 +112,54 @@ def _analyze_image_bracket(
     template_id = fields[0]
     if ":" in template_id or _looks_like_image_param(template_id) and not template_id.isdigit():
         return None, f"画像 ID が不正です: {template_id}"
-    rest = fields[1:]
+    rest, error = _skip_label(template_id, fields[1:])
+    if error:
+        return None, error
+    parsed, error = _read_image_fields(rest)
+    if parsed is None:
+        return None, error
+    numbers, click, offset, skip_on_miss = parsed
+    numbers, offset = _legacy_offset(numbers, click, offset)
+    timing, error = _confidence_and_timeout(numbers)
+    if timing is None:
+        return None, error
+    confidence, timeout_ms = timing
+    if wait_only:
+        # WaitImage はクリックしないので、クリック種別・位置ずらしは意味を持たない。
+        click = None
+        offset = None
+    return (
+        _build_image_token(
+            template_id,
+            confidence,
+            timeout_ms,
+            click=click or "left",
+            offset_x=offset[0] if offset else 0,
+            offset_y=offset[1] if offset else 0,
+            skip_on_miss=skip_on_miss,
+            wait_only=wait_only,
+        ),
+        None,
+    )
+
+
+def _skip_label(template_id: str, rest: list[str]) -> tuple[list[str], str | None]:
+    """ID の直後のラベル（表示用。読み捨てる）を外す。予約語の書き間違いらしければエラー。"""
     if rest and rest[0].startswith('"') and rest[0].endswith('"') and len(rest[0]) >= 2:
-        rest = rest[1:]  # 引用符付きのラベル（表示用。読み捨てる）
-    elif rest and not _looks_like_image_param(rest[0]):
+        return rest[1:], None  # 引用符付きのラベル
+    if rest and not _looks_like_image_param(rest[0]):
         typo = _image_word_typo(template_id, rest[0])
         if typo:
-            return None, typo
-        rest = rest[1:]  # ラベル（表示用。読み捨てる）
+            return rest, typo
+        return rest[1:], None
+    return rest, None
+
+
+_ImageFields = tuple[list[str], str | None, tuple[int, int] | None, bool]
+
+
+def _read_image_fields(rest: list[str]) -> tuple[_ImageFields | None, str | None]:
+    """ラベルより後ろの欄を読む。（数値の欄, クリック種別, 位置ずらし, 見つからなければ飛ばす）。"""
     numbers: list[str] = []
     click: str | None = None
     offset: tuple[int, int] | None = None
@@ -149,18 +189,33 @@ def _analyze_image_bracket(
         else:
             return None, f"画像コマンドの指定として読めません: {field}。{IMAGE_SYNTAX_HINT}"
         index += 1
-    if offset is None:
-        if len(numbers) == 4 and all(_IMAGE_INT_RE.fullmatch(n) for n in numbers[2:]):
-            offset = (int(numbers[2]), int(numbers[3]))
-            numbers = numbers[:2]
-        elif (
-            len(numbers) == 2
-            and click in ("right", "double")
-            and all(_IMAGE_INT_RE.fullmatch(n) for n in numbers)
-            and not _is_valid_confidence(numbers[0])
-        ):
-            offset = (int(numbers[0]), int(numbers[1]))
-            numbers = []
+    return (numbers, click, offset, skip_on_miss), None
+
+
+def _legacy_offset(
+    numbers: list[str],
+    click: str | None,
+    offset: tuple[int, int] | None,
+) -> tuple[list[str], tuple[int, int] | None]:
+    """旧形式の位置ずらし（意味が一通りに決まる 2 つだけ）を offset に読み替える。"""
+    if offset is not None:
+        return numbers, offset
+    if len(numbers) == 4 and all(_IMAGE_INT_RE.fullmatch(n) for n in numbers[2:]):
+        # [Image:ID,0.9,3000,10,5] → 0.9,3000,offset,10,5
+        return numbers[:2], (int(numbers[2]), int(numbers[3]))
+    if (
+        len(numbers) == 2
+        and click in ("right", "double")
+        and all(_IMAGE_INT_RE.fullmatch(n) for n in numbers)
+        and not _is_valid_confidence(numbers[0])
+    ):
+        # [Image:ID,right,10,5] → right,offset,10,5
+        return [], (int(numbers[0]), int(numbers[1]))
+    return numbers, offset
+
+
+def _confidence_and_timeout(numbers: list[str]) -> tuple[tuple[str, str] | None, str | None]:
+    """数値の欄（一致度, タイムアウト ms）を確かめる。（(一致度, タイムアウト), エラー）。"""
     if len(numbers) > 2:
         return None, (
             "数値が多すぎます。数値は「一致度, タイムアウト(ms)」の順に 2 つまでです。"
@@ -179,23 +234,7 @@ def _analyze_image_bracket(
         if not re.fullmatch(r"\d+", numbers[1]):
             return None, f"タイムアウトは 0 以上の整数（ミリ秒）で書いてください: {numbers[1]}"
         timeout_ms = str(int(numbers[1]))
-    if wait_only:
-        # WaitImage はクリックしないので、クリック種別・位置ずらしは意味を持たない。
-        click = None
-        offset = None
-    return (
-        _build_image_token(
-            template_id,
-            confidence,
-            timeout_ms,
-            click=click or "left",
-            offset_x=offset[0] if offset else 0,
-            offset_y=offset[1] if offset else 0,
-            skip_on_miss=skip_on_miss,
-            wait_only=wait_only,
-        ),
-        None,
-    )
+    return (confidence, timeout_ms), None
 
 
 def _parse_image_like_bracket(
