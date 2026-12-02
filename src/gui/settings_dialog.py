@@ -260,7 +260,26 @@ class SettingsDialog(tk.Toplevel):
     ) -> None:
         """表データとフロー制御まわり。"""
         box = self._section(parent, "データとフロー", pady=(0, 0))
+        self._build_empty_data_row(box, form)
+        self._build_skip_limit_row(box, form)
 
+        self.clear_clipboard_var = tk.BooleanVar(
+            value=form.clear_clipboard_per_flow,
+        )
+        ttk.Checkbutton(
+            box,
+            text="各フローの終わりでクリップボードを空にする",
+            variable=self.clear_clipboard_var,
+        ).grid(
+            row=4,
+            column=0,
+            columnspan=2,
+            sticky=tk.W,
+            pady=(10, 0),
+        )
+
+    def _build_empty_data_row(self, box: tk.Misc, form: SettingsForm) -> None:
+        """「空データのとき」（0〜1 段目）。"""
         self._label(box, "空データのとき", row=0)
         empty_mode = normalize_on_empty_data(form.on_empty_data)
         self.on_empty_data_var = tk.StringVar(
@@ -285,6 +304,8 @@ class SettingsDialog(tk.Toplevel):
             row=1,
         )
 
+    def _build_skip_limit_row(self, box: tk.Misc, form: SettingsForm) -> None:
+        """「スキップ上限」と「上限なし」（2〜3 段目）。"""
         unlimited = form.max_skip_count is None
         shown_limit = (
             DEFAULT_MAX_SKIP_COUNT if unlimited else form.max_skip_count
@@ -319,21 +340,6 @@ class SettingsDialog(tk.Toplevel):
             row=3,
         )
         self._sync_skip_limit_entry()
-
-        self.clear_clipboard_var = tk.BooleanVar(
-            value=form.clear_clipboard_per_flow,
-        )
-        ttk.Checkbutton(
-            box,
-            text="各フローの終わりでクリップボードを空にする",
-            variable=self.clear_clipboard_var,
-        ).grid(
-            row=4,
-            column=0,
-            columnspan=2,
-            sticky=tk.W,
-            pady=(10, 0),
-        )
 
     def _build_stop_section(self, parent: ttk.Frame, form: SettingsForm) -> None:
         """実行中に止める・一時停止するキー（A1）。"""
@@ -570,69 +576,24 @@ class SettingsDialog(tk.Toplevel):
 
     def _commit_form(self) -> bool:
         """画面の値を controller へ適用する。成功時 True。"""
-        trigger = self.trigger_var.get().strip() or DEFAULT_HOTKEY
-        for title, var in (("停止キー", self.stop_hotkey_var), ("一時停止キー", self.pause_hotkey_var)):
-            text = var.get().strip()
-            if text:
-                key_error = hotkey_error(text)
-                if key_error:
-                    self._warn("開始ホットキー", f"{title}: {key_error}", parent=self)
-                    return False
-                if text.casefold() == trigger.strip().casefold():
-                    self._warn("開始ホットキー", f"{title}が開始ホットキーと同じです", parent=self)
-                    return False
-        trigger_error = hotkey_error(trigger)
-        if trigger_error:
-            # 以前は打ち間違いが黙って既定値（Ctrl+Shift+I）に置き換わっていた。
-            self._warn("開始ホットキー", trigger_error, parent=self)
-            self._trigger_entry.focus_set()
+        trigger = self._read_hotkeys()
+        if trigger is None:
             return False
-        try:
-            interval = max(0, int(self.interval_var.get().strip() or "100"))
-        except ValueError:
-            self._warn(
-                "タイミング",
-                "コマンド間隔は 0 以上の整数で入力してください。",
-                parent=self,
-            )
+        interval = self._read_non_negative_int(self.interval_var, 100, "コマンド間隔")
+        if interval is None:
             return False
-        try:
-            flow_interval = max(
-                0,
-                int(self.flow_interval_var.get().strip() or "0"),
-            )
-        except ValueError:
-            self._warn(
-                "タイミング",
-                "フロー間隔は 0 以上の整数で入力してください。",
-                parent=self,
-            )
+        flow_interval = self._read_non_negative_int(self.flow_interval_var, 0, "フロー間隔")
+        if flow_interval is None:
             return False
         try:
             max_skip = self._read_max_skip_count()
         except ValueError as exc:
             self._warn("データとフロー", str(exc), parent=self)
             return False
-        try:
-            key_delay = max(
-                0,
-                int(
-                    self.key_delay_var.get().strip()
-                    or str(DEFAULT_STEP_DELAY_MS)
-                ),
-            )
-        except ValueError:
-            self._warn(
-                "タイミング",
-                "キー打鍵間隔は 0 以上の整数で入力してください。",
-                parent=self,
-            )
+        key_delay = self._read_non_negative_int(self.key_delay_var, DEFAULT_STEP_DELAY_MS, "キー打鍵間隔")
+        if key_delay is None:
             return False
-        empty_label = self.on_empty_data_var.get()
-        empty_mode = _EMPTY_DATA_VALUES.get(
-            empty_label,
-            DEFAULT_ON_EMPTY_DATA,
-        )
+        empty_mode = _EMPTY_DATA_VALUES.get(self.on_empty_data_var.get(), DEFAULT_ON_EMPTY_DATA)
         name = self.scenario_name_var.get()
         name_error = scenario_name_error(name)
         if name_error:
@@ -663,6 +624,35 @@ class SettingsDialog(tk.Toplevel):
             self._warn("シナリオ", applied, parent=self)
             return False
         return True
+
+    def _read_hotkeys(self) -> str | None:
+        """開始・停止・一時停止キーを確かめ、開始ホットキーを返す。誤りがあれば知らせて None。"""
+        trigger = self.trigger_var.get().strip() or DEFAULT_HOTKEY
+        for title, var in (("停止キー", self.stop_hotkey_var), ("一時停止キー", self.pause_hotkey_var)):
+            text = var.get().strip()
+            if text:
+                key_error = hotkey_error(text)
+                if key_error:
+                    self._warn("開始ホットキー", f"{title}: {key_error}", parent=self)
+                    return None
+                if text.casefold() == trigger.strip().casefold():
+                    self._warn("開始ホットキー", f"{title}が開始ホットキーと同じです", parent=self)
+                    return None
+        trigger_error = hotkey_error(trigger)
+        if trigger_error:
+            # 以前は打ち間違いが黙って既定値（Ctrl+Shift+I）に置き換わっていた。
+            self._warn("開始ホットキー", trigger_error, parent=self)
+            self._trigger_entry.focus_set()
+            return None
+        return trigger
+
+    def _read_non_negative_int(self, var: tk.StringVar, default: int, label: str) -> int | None:
+        """0 以上の整数の欄（空なら既定値）。整数でなければ「タイミング」の注意を出して None。"""
+        try:
+            return max(0, int(var.get().strip() or str(default)))
+        except ValueError:
+            self._warn("タイミング", f"{label}は 0 以上の整数で入力してください。", parent=self)
+            return None
 
     def _apply(self) -> None:
         if self._commit_form():

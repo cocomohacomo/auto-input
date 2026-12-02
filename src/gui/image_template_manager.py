@@ -49,7 +49,16 @@ class ImageTemplateFormDialog(tk.Toplevel):
         frame = ttk.Frame(self, padding=12)
         frame.pack(fill=tk.BOTH, expand=True)
         frame.columnconfigure(1, weight=1)
+        self._build_fields(frame)
+        self._build_capture_and_buttons(frame, is_new=is_new)
+        self._fill_initial_values(template, is_new=is_new)
 
+        self.bind("<Escape>", lambda _event: self.destroy())
+        self.protocol("WM_DELETE_WINDOW", self.destroy)
+        center_toplevel(self)
+
+    def _build_fields(self, frame: ttk.Frame) -> None:
+        """入力欄: ID（自動）・ラベル・説明。"""
         ttk.Label(frame, text="ID:").grid(row=0, column=0, sticky=tk.W)
         self.id_var = tk.StringVar()
         id_entry = ttk.Entry(frame, textvariable=self.id_var, width=16, state="readonly")
@@ -75,6 +84,8 @@ class ImageTemplateFormDialog(tk.Toplevel):
             pady=(8, 0),
         )
 
+    def _build_capture_and_buttons(self, frame: ttk.Frame, *, is_new: bool) -> None:
+        """「画面からキャプチャ」と案内、登録（保存）・キャンセル。"""
         ttk.Button(
             frame,
             text="画面からキャプチャ",
@@ -103,6 +114,8 @@ class ImageTemplateFormDialog(tk.Toplevel):
         save_label = "登録" if is_new else "保存"
         ttk.Button(buttons, text=save_label, command=self._save).pack(side=tk.RIGHT)
 
+    def _fill_initial_values(self, template: ImageTemplate | None, *, is_new: bool) -> None:
+        """新規なら次の ID、編集なら登録済みの値を入れる。"""
         if is_new:
             self.id_var.set(str(self._next_template_id()))
             self._capture_hint.config(text="キャプチャ後に登録できます。")
@@ -111,10 +124,6 @@ class ImageTemplateFormDialog(tk.Toplevel):
             self.label_var.set(template.label)
             self.description_var.set(template.description)
             self._capture_hint.config(text="キャプチャし直すと画像を差し替えます。")
-
-        self.bind("<Escape>", lambda _event: self.destroy())
-        self.protocol("WM_DELETE_WINDOW", self.destroy)
-        center_toplevel(self)
 
     def _next_template_id(self) -> int:
         used: set[int] = set()
