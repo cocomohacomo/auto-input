@@ -2,9 +2,8 @@
 
 設定（config.json）・実行ログ（Auto-Input.log）・エラー時の画面（errors フォルダ）は
 「データフォルダ」に置く:
-  - exe で動くとき: %APPDATA%\\Auto-Input（Program Files など書き込めない場所に置いても動く）
-  - ポータブルモード: exe と同じフォルダに portable.txt があれば、exe と同じフォルダ
-  - 開発時（main.py から起動）: リポジトリ直下（従来どおり）
+  - 既定: exe（開発時は main.py）と同じフォルダ
+  - そのフォルダに書き込めないとき（Program Files など）: %APPDATA%\\Auto-Input
   - AUTO_INPUT_DATA_DIR が指定されていれば、そのフォルダ
 """
 
@@ -16,10 +15,8 @@ import sys
 from pathlib import Path
 
 APP_NAME = "Auto-Input"
-# exe と同じフォルダにこのファイルがあれば、設定とログを exe の隣に置く（USB メモリなどで持ち歩く用）。
-PORTABLE_MARKER = "portable.txt"
-# 旧版（v2.8.x 以前）が exe の隣に置いていたもの。データフォルダへ移すときに写す。
-LEGACY_DATA_FILES = ("config.json",)
+# データフォルダを移すときに写すファイル。
+DATA_FILES = ("config.json",)
 
 # 製品／リリース版。config.json のスキーマ version（3）とは別。
 APP_VERSION = "2.9.0"
@@ -40,13 +37,6 @@ def resource_path(relative: str) -> Path:
     return Path(__file__).resolve().parents[1] / relative
 
 
-def is_portable() -> bool:
-    """設定とログを exe と同じフォルダに置くか。開発時は常に True。"""
-    if not getattr(sys, "frozen", False):
-        return True
-    return (app_dir() / PORTABLE_MARKER).is_file()
-
-
 def _roaming_dir() -> Path | None:
     appdata = os.environ.get("APPDATA", "").strip()
     if not appdata:
@@ -54,14 +44,42 @@ def _roaming_dir() -> Path | None:
     return Path(appdata) / APP_NAME
 
 
+# フォルダ → 書き込めるか。起動中に置き場所が変わらないよう、1 度調べたら覚えておく。
+_writable_cache: dict[Path, bool] = {}
+
+
+def is_writable_dir(folder: Path) -> bool:
+    """folder にファイルを作れるか。実際に小さなファイルを作って消して確かめる。
+
+    Windows では os.access が ACL を見ないため、試し書きで判定する。
+    """
+    cached = _writable_cache.get(folder)
+    if cached is not None:
+        return cached
+    probe = folder / f".auto-input-write-test-{os.getpid()}"
+    try:
+        with open(probe, "wb"):
+            pass
+        probe.unlink()
+        ok = True
+    except OSError:
+        ok = False
+    _writable_cache[folder] = ok
+    return ok
+
+
 def data_dir() -> Path:
-    """設定・ログ・エラー画面を置くフォルダ（作成はしない）。"""
+    """設定・ログ・エラー画面を置くフォルダ（作成はしない）。
+
+    既定は exe と同じフォルダ。書き込めなければ %APPDATA%\\Auto-Input に切り替える。
+    """
     override = os.environ.get("AUTO_INPUT_DATA_DIR", "").strip()
     if override:
         return Path(override)
-    if is_portable():
-        return app_dir()
-    return _roaming_dir() or app_dir()
+    home = app_dir()
+    if is_writable_dir(home):
+        return home
+    return _roaming_dir() or home
 
 
 def config_path() -> Path:
@@ -70,17 +88,20 @@ def config_path() -> Path:
 
 
 def migrate_legacy_data() -> list[str]:
-    """旧版が exe の隣に置いた config.json を、まだ無ければデータフォルダへ写す。
+    """もう一方の置き場所にある config.json を、データフォルダにまだ無ければ写す。
 
-    元のファイルは消さない（旧版の exe に戻しても動くように）。写したファイル名を返す。
-    写せなかったときは何もしない（起動は続け、データフォルダ側で初期設定から始まる）。
+    - exe の隣に書き込めず %APPDATA% を使うとき: exe の隣の config.json を写す
+    - exe の隣を使うとき: %APPDATA%\\Auto-Input の config.json（以前そこを使っていた場合）を写す
+    元のファイルは消さない。写したファイル名を返す。写せなかったときは何もしない
+    （起動は続け、データフォルダ側で初期設定から始まる）。
     """
     target = data_dir()
-    source = app_dir()
-    if target == source:
+    home = app_dir()
+    source = _roaming_dir() if target == home else home
+    if source is None or source == target:
         return []
     copied: list[str] = []
-    for name in LEGACY_DATA_FILES:
+    for name in DATA_FILES:
         old = source / name
         new = target / name
         try:
@@ -92,5 +113,3 @@ def migrate_legacy_data() -> list[str]:
             continue
         copied.append(name)
     return copied
-
-

@@ -519,12 +519,14 @@ Presentation（`gui`）→ Application（`app_controller`）→ Domain / Service
 
 | 実行形態 | 基準パス |
 | --- | --- |
-| exe（PyInstaller） | `%APPDATA%\Auto-Input`（`APPDATA` が無いときは exe のフォルダ） |
-| exe ＋ exe の隣に `portable.txt`（ポータブルモード） | `Path(sys.executable).parent` |
-| 開発時 | `main.py` があるディレクトリ |
+| exe（PyInstaller） | `Path(sys.executable).parent` |
+| exe のフォルダに書き込めないとき（Program Files など） | `%APPDATA%\Auto-Input`（`APPDATA` が無いときは exe のフォルダのまま） |
+| 開発時 | `main.py` があるディレクトリ（書き込めないときは上と同じ） |
 | 環境変数 `AUTO_INPUT_DATA_DIR` | その値（テスト・検証用） |
 
-**旧版からの移行**: 起動時、データフォルダに `config.json` が無く exe の隣にあれば写す（元は残す。`migrate_legacy_data`）。写せなくても起動は続ける。同梱ドキュメント（readme 等）は従来どおり exe の隣から開く。
+書き込めるかは試しにファイルを作って消して判定し（`is_writable_dir`。Windows では `os.access` が ACL を見ないため）、結果は起動中保つ。
+
+**置き場所の移行**: 起動時、データフォルダに `config.json` が無く、もう一方の置き場所（exe の隣 / `%APPDATA%\Auto-Input`）にあれば写す（元は残す。`migrate_legacy_data`）。写せなくても起動は続ける。同梱ドキュメント（readme 等）は従来どおり exe の隣から開く。
 
 文字コード: **UTF-8**（BOM なし）。v1 より前の `setting.txt` / `recent_nav.json` からの移行には対応しない（v2 系の `config.json` からは §6.4 のとおり移行する）。
 
