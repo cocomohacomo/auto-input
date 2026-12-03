@@ -1,6 +1,6 @@
 # ログの記録方針（個人情報）
 
-Auto-Input は実行の記録を `Auto-Input.log`（データフォルダ。既定は `%APPDATA%\Auto-Input`）に書きます。
+Auto-Input は実行の記録を `Auto-Input.log`（データフォルダ。既定は exe と同じフォルダ、書き込めなければ `%APPDATA%\Auto-Input`）に書きます。
 問い合わせのときにログを送ってもらえるよう、ログには業務データや個人を特定できる情報を残しません。
 
 ## 書かないもの

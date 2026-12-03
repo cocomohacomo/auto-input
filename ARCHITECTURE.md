@@ -42,7 +42,7 @@ infra/        Win32・永続化（setting_store, win_*。Win32 API の読み込�
 | `setting_store.py` | `config.json` スキーマ 3 の読書・v2 移行 |
 | `win32_api.py` | user32 / kernel32 / imm32 の読み込みと、使う関数の型宣言（argtypes / restype）・共有の構造体（`INPUT` / `RECT` / `POINT` / `MONITORINFO`）とコールバック型（`WNDENUMPROC` / `HOOKPROC`）。ほかのモジュールは `WinDLL` を呼ばず、型も宣言しない（`tests/test_win32_api.py` が確かめる）。64bit 版のハンドル切り詰めを防ぐため（v2.8.4） |
 | `fs_safe.py` | ファイル・フォルダの有無の確認（アクセス権が無い・ネットワーク切断でも例外にしない）、中を見られるか、アクセス拒否・使用中のエラーの理由文（v2.8.3） |
-| `paths.py` | データフォルダ（`%APPDATA%\Auto-Input`、ポータブルモードは exe の隣）と旧 config.json の移行（v2.9.0） |
+| `paths.py` | データフォルダ（exe の隣。書き込めなければ `%APPDATA%\Auto-Input`）と config.json の移行（v2.9.0） |
 | `crash_report.py` | `sys.excepthook` / `threading.excepthook` と起動の失敗の記録・表示（v2.9.0） |
 | `single_instance.py` | 名前付きミューテックスで二重起動を防ぎ、先の画面を前面に出す（v2.9.0） |
 | `process_elevation.py` | 入力先が管理者として動いているか（UIPI で入力が届かない）を開始前に調べる（v2.9.0） |

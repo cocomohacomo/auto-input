@@ -32,43 +32,70 @@ class TestDataFolder(unittest.TestCase):
         for item in patches:
             item.start()
             self.addCleanup(item.stop)
+        saved = dict(paths._writable_cache)
+        self.addCleanup(lambda: (paths._writable_cache.clear(), paths._writable_cache.update(saved)))
 
-    def test_frozen_exe_keeps_settings_in_appdata(self) -> None:
-        self.assertFalse(paths.is_portable())
+    def _deny_exe_dir(self) -> None:
+        """exe のフォルダに書き込めない状態（Program Files など）にする。"""
+        paths._writable_cache[self.exe_dir] = False
+
+    def test_settings_beside_the_exe_by_default(self) -> None:
+        self.assertEqual(paths.data_dir(), self.exe_dir)
+        self.assertEqual(paths.config_path(), self.exe_dir / "config.json")
+        self.assertEqual(list(self.exe_dir.iterdir()), [], "試し書きのファイルを残さない")
+
+    def test_falls_back_to_appdata_when_exe_dir_is_not_writable(self) -> None:
+        self._deny_exe_dir()
         self.assertEqual(paths.data_dir(), self.appdata / "Auto-Input")
         self.assertEqual(paths.config_path(), self.appdata / "Auto-Input" / "config.json")
 
-    def test_portable_marker_keeps_settings_beside_the_exe(self) -> None:
-        (self.exe_dir / paths.PORTABLE_MARKER).write_text("", encoding="utf-8")
-        self.assertTrue(paths.is_portable())
-        self.assertEqual(paths.config_path(), self.exe_dir / "config.json")
+    def test_write_probe_detects_permission_error(self) -> None:
+        paths._writable_cache.pop(self.exe_dir, None)
+        with patch("builtins.open", side_effect=PermissionError("denied")):
+            self.assertFalse(paths.is_writable_dir(self.exe_dir))
+        self.assertEqual(paths.data_dir(), self.appdata / "Auto-Input", "結果は起動中保たれる")
+
+    def test_no_appdata_keeps_exe_dir(self) -> None:
+        self._deny_exe_dir()
+        with patch.dict(os.environ, {"APPDATA": ""}):
+            self.assertEqual(paths.data_dir(), self.exe_dir)
 
     def test_override_wins(self) -> None:
         with patch.dict(os.environ, {"AUTO_INPUT_DATA_DIR": str(self.exe_dir / "x")}):
             self.assertEqual(paths.data_dir(), self.exe_dir / "x")
 
-    def test_log_and_error_folder_follow_the_data_folder(self) -> None:
+    def test_log_follows_the_data_folder(self) -> None:
         with patch.dict(os.environ, {"AUTO_INPUT_LOG": ""}):
+            self.assertEqual(app_log.log_path(), self.exe_dir / "Auto-Input.log")
+            self._deny_exe_dir()
             self.assertEqual(app_log.log_path(), self.appdata / "Auto-Input" / "Auto-Input.log")
 
-    def test_old_config_beside_the_exe_is_copied_once(self) -> None:
+    def test_config_beside_the_exe_is_copied_to_appdata_once(self) -> None:
         old = self.exe_dir / "config.json"
         old.write_text('{"version": 3}', encoding="utf-8")
+        self._deny_exe_dir()
         self.assertEqual(paths.migrate_legacy_data(), ["config.json"])
         new = self.appdata / "Auto-Input" / "config.json"
         self.assertEqual(new.read_text(encoding="utf-8"), '{"version": 3}')
-        self.assertTrue(old.exists(), "旧版に戻せるよう元は残す")
+        self.assertTrue(old.exists(), "元は残す")
         new.write_text('{"version": 3, "changed": true}', encoding="utf-8")
         self.assertEqual(paths.migrate_legacy_data(), [], "2 回目は上書きしない")
         self.assertIn("changed", new.read_text(encoding="utf-8"))
 
-    def test_no_migration_in_portable_mode(self) -> None:
-        (self.exe_dir / paths.PORTABLE_MARKER).write_text("", encoding="utf-8")
+    def test_config_in_appdata_is_copied_beside_the_exe(self) -> None:
+        roaming = self.appdata / "Auto-Input"
+        roaming.mkdir()
+        (roaming / "config.json").write_text('{"version": 3}', encoding="utf-8")
+        self.assertEqual(paths.migrate_legacy_data(), ["config.json"])
+        self.assertEqual((self.exe_dir / "config.json").read_text(encoding="utf-8"), '{"version": 3}')
+
+    def test_nothing_to_migrate(self) -> None:
         (self.exe_dir / "config.json").write_text("{}", encoding="utf-8")
         self.assertEqual(paths.migrate_legacy_data(), [])
 
     def test_migration_failure_does_not_stop_startup(self) -> None:
         (self.exe_dir / "config.json").write_text("{}", encoding="utf-8")
+        self._deny_exe_dir()
         with patch("src.paths.shutil.copy2", side_effect=PermissionError("denied")):
             self.assertEqual(paths.migrate_legacy_data(), [])
 
