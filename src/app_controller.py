@@ -49,7 +49,7 @@ class AppController(
             on_current_row=self._on_engine_current_row,
         )
         self._self_hwnd: int | None = None
-        self._main_thread_runner: Callable[[Callable[[], None]], None] | None = None
+        self._main_thread_runner: Callable[..., None] | None = None
         self._closing = False
         self._sheet_grid_cache: dict[str, SheetGrid] = {}
         # 停止を要求したが終わらなかったホットキー監視（Q-19）。
@@ -87,7 +87,7 @@ class AppController(
 
     def set_main_thread_runner(
         self,
-        runner: Callable[[Callable[[], None]], None],
+        runner: Callable[..., None],
     ) -> None:
         """フックスレッドから GUI スレッドへ処理を委譲する。"""
         self._main_thread_runner = runner
