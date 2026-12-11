@@ -1,6 +1,6 @@
 # コードレビュー・アーキテクチャ検証・ダウンサイジング検討（2026-11）
 
-対象: main `914f61d`（Q-01〜Q-23 のリファクタ後）。src 約 21,100 行 / テスト 64 ファイル・811 件。
+対象: main `131ce0c`（2026-12-11、P2-05 SettingsRepository マージ後）。src 112 ファイル / tests 93 ファイル。行数・テスト件数は固定値で記載せず、CI 実行結果を参照する。
 目的: 単一 exe で配布する前提で、バグ・冗長コードを除き、堅牢性と拡張性を上げる。その後に UI をリファクタする。
 
 各項目に ID（`R-xx`）を振る。区分: 🐛 バグ / 🧹 冗長 / 🏗 構造 / 📦 サイズ。
@@ -99,7 +99,7 @@ UPX 圧縮（`upx=True`）でさらに 3〜4 割小さくできるが、ウイ�
 | ID | 内容 | 対応案 |
 | --- | --- | --- |
 | R-35（✅ 段階 1（v2.9.0: `nav_parse/command.py` の型付き Command。実行・書き出し・検証の分岐の移行は段階 2 以降））| コマンドは解析後も文字列（`chord:ctrl|c`、`table:1:key:each=tab`）のまま扱われ、実行・書き出し・検証のたびに接頭辞で分岐・再分解している | 解析結果を型付きのデータ（dataclass）にする。新しいコマンドの追加が「型 1 つ＋解析＋実行」で済むようになる（大きい変更。段階的に） |
-| R-36（✅ 一部（ラベル提供元・キー打鍵間隔はテストごとに戻す。v2.9.0 で Win+矢印の対象を引数に。`setting_store._active`・候補とラベルの提供元は R-35 と同時））| 状態がモジュール全体の変数に分散（`nav_parse` のラベル提供元、キー打鍵間隔、`setting_store._active`、Win 配置の対象、候補の提供元） | 実行時の設定は `ExecutionContext` 経由で渡す。テストが前のテストの状態に左右される問題（実際に Q-02 で発生）も減る |
+| R-36（✅ 一部（ラベル提供元・キー打鍵間隔はテストごとに戻す。v2.9.0 で Win+矢印の対象を引数に。`setting_store` の可変状態は Stage C / P2-05（PR #34）で SettingsRepository instance に移行済み））| 状態がモジュール全体の変数に分散（`nav_parse` のラベル提供元、キー打鍵間隔、`setting_store._active`、Win 配置の対象、候補の提供元） | 実行時の設定は `ExecutionContext` 経由で渡す。テストが前のテストの状態に左右される問題（実際に Q-02 で発生）も減る |
 | R-37（✅ 段階 4）| 画像マッチのエンジンは `factory` で切り替える形だが、実際は OpenCV 固定 | R-01 の numpy 版に一本化し、切り替えの仕組みは削る |
 
 ### 4.4 堅牢性
@@ -165,5 +165,5 @@ UI リファクタの前に、壊れにくい順に進める。各段階でテ�
 | R-18（✅ Stage B-1 / PR #31）| ⚡ | NCC画像マッチのFFT・積分画像・倍率workerの作業配列が画面サイズに応じて増えるが、並列数にメモリ予算がない | 4K・複数画面相当でピークメモリが増大する可能性 | FFT shape / dtypeから画面保持分とworker単位の配列量を推定し、768 MiBのソフト予算でworker数を1〜3へ適応。Linux / Windows CI成功。実画面・ピークRSS測定は未実施 |
 | R-19（✅ Stage B-2 / PR #32）| 🐛 | MainThreadDispatcherの無制限キューとclose/post競合 | UI更新遅延・メモリ増加・close後callback残留 | 通常2,048件 / 重要128件の有限キュー、意味キーcoalesce、重要通知backpressure、Conditionによるclose/post同期、pending/age/dropメトリクスを実装。CI Run #81 Linux / Windows 成功 |
 | R-20（✅ Stage C / P2-04 / PR #33）| ⚡ | CSV読込でファイル全体のbytes・decoded text・中間行配列を重複保持 | 大容量CSVでピークメモリがファイルサイズの数倍になる可能性 | csv.reader のストリーミング読込へ変更し、最終ExcelData.rows / raw_rowsを同時生成。UTF-8 BOM / UTF-8 / CP932、TSV、引用符内改行、空行・列幅正規化をテスト。PR #33 merge `8f24808`、CI Run #83 Linux / Windows成功、main CI Run `48776972939` も成功。入力上限は未決定 |
-| R-21（✅ Stage C / P2-05 / PR #34）| 🧩 | setting_store の設定パス・キャッシュ・読込警告・書込禁止状態がモジュールに結合 | 複数設定パス・再初期化・テスト間で状態が混線する | SettingsRepositoryへ可変状態を集約。Path / provider 注入、既定repository互換facade、複数インスタンス分離テスト。モジュールグローバルの可変状態を除去。PR #34 merge `131ce0c`、CI Run `48787659510` Linux / Windows成功 |
+| R-21（✅ Stage C / P2-05 / PR #34）| 🧩 | setting_store の設定パス・キャッシュ・読込警告・書込禁止状態がモジュールに結合 | 複数設定パス・再初期化・テスト間で状態が混線する | SettingsRepositoryへ可変状態を集約。Path / provider 注入、既定repository互換facade、複数インスタンス分離テスト。モジュールグローバルの可変状態を除去。PR #34 merge `131ce0c`、Linux / Windows CI Run `48787659510` 成功、main post-merge Run `48788335606` も両環境成功。 |
 | R-25（🔄 Stage C / P2-06 / PR #35）| 🛡️ | `_atomic_write_text` が固定名 `.tmp` を共有し、作成・書込例外後の一時ファイル残存も限定的にしか処理しない | 複数writerの衝突、他の一時ファイル上書き、失敗時の残骸 | `mkstemp` で同一ディレクトリに一意作成し、flush / close後にreplace。fdopen / replace失敗時の旧ファイル保持とtemp cleanup、既存 `.tmp` 保護、並行writerテストを追加。fsyncは行わず、電源断耐久性は対象外。CI待ち |
