@@ -27,6 +27,9 @@ class TestRunLocateImageLifetime(unittest.TestCase):
                 # The caller has already closed its source images at this point.
                 self.assert_pixels(template, screen)
                 return MatchResult(0, 0, 1.0)
+            except BaseException as exc:
+                worker_errors.append(exc)
+                raise
 
             @staticmethod
             def assert_pixels(template, screen) -> None:
