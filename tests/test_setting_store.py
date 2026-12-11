@@ -707,7 +707,7 @@ class TestConfigBackwardCompatibility(unittest.TestCase):
                     loaded.commands,
                 )
                 saved = json.loads(path.read_text(encoding="utf-8"))
-                setting_store._active = None
+                setting_store.clear_cache()
                 again = setting_store.load_settings()
             self.assertEqual(saved["version"], 3)
             self.assertNotIn("app_mode", saved)
@@ -818,7 +818,7 @@ class TestConfigBackwardCompatibility(unittest.TestCase):
                     [""],
                     log_level="debug",
                 )
-                setting_store._active = None
+                setting_store.clear_cache()
                 again = setting_store.load_settings()
             self.assertEqual(again.log_level, "debug")
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -836,7 +836,7 @@ class TestConfigBackwardCompatibility(unittest.TestCase):
                 "src.infra.setting_store.config_path",
                 return_value=path,
             ):
-                setting_store._active = None
+                setting_store.clear_cache()
                 setting_store.save_settings(
                     "",
                     "Ctrl+Shift+I",
@@ -847,7 +847,7 @@ class TestConfigBackwardCompatibility(unittest.TestCase):
                     notify_on_finish=True,
                     hardware_key_step_delay_ms=75,
                 )
-                setting_store._active = None
+                setting_store.clear_cache()
                 loaded = setting_store.load_settings()
             self.assertEqual(loaded.on_empty_data, "error")
             self.assertTrue(loaded.stop_on_user_input)
