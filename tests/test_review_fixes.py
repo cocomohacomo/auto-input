@@ -91,15 +91,27 @@ class TestMainThreadDispatcher(unittest.TestCase):
         self.assertEqual(dispatcher.run_pending(), 2)
         self.assertEqual(ran, ["terminal", "normal"])
 
-    def test_important_tasks_have_reserved_bounded_capacity(self) -> None:
+    def test_important_tasks_apply_backpressure_instead_of_dropping(self) -> None:
         dispatcher = MainThreadDispatcher(lambda _ms, _fn: None, max_important=1)
         ran: list[int] = []
+        accepted: list[bool] = []
         self.assertTrue(dispatcher.post(lambda: ran.append(1), key="terminal", important=True))
-        self.assertTrue(dispatcher.post(lambda: ran.append(2), key="terminal", important=True))
-        self.assertFalse(dispatcher.post(lambda: ran.append(3), key="warning", important=True))
+
+        worker = threading.Thread(
+            target=lambda: accepted.append(
+                dispatcher.post(lambda: ran.append(2), key="warning", important=True)
+            )
+        )
+        worker.start()
+        # The producer cannot exceed the reserved queue capacity.
+        self.assertEqual(dispatcher.pending_count, 1)
+        dispatcher.run_pending(limit=1)
+        worker.join(timeout=2)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(accepted, [True])
         self.assertEqual(dispatcher.pending_count, 1)
         dispatcher.run_pending()
-        self.assertEqual(ran, [2])
+        self.assertEqual(ran, [1, 2])
 
     def test_close_and_post_are_synchronized(self) -> None:
         dispatcher = MainThreadDispatcher(lambda _ms, _fn: None, max_pending=5000)
