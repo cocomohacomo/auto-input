@@ -257,6 +257,12 @@ def _text_suggestions() -> list[NavCommandSuggestion]:
             keywords="image skip スキップ 見つからない 任意",
         ),
         NavCommandSuggestion(
+            token="[Image:1,rest]",
+            tip="見つからなければ、このフローの残りを飛ばして次のフローへ",
+            category="画像",
+            keywords="image rest 残り 飛ばす 次のフロー 条件 もし",
+        ),
+        NavCommandSuggestion(
             token="[WaitImage:",
             tip="画像出現待ち（クリックしない）",
             category="画像",
@@ -267,6 +273,12 @@ def _text_suggestions() -> list[NavCommandSuggestion]:
             tip="出現しなければ待たずに続行",
             category="画像",
             keywords="waitimage skip スキップ 待機",
+        ),
+        NavCommandSuggestion(
+            token="[WaitImage:1,rest]",
+            tip="出なければ、このフローの残りを飛ばして次のフローへ（出たときだけ後ろを実行）",
+            category="画像",
+            keywords="waitimage rest 残り 飛ばす 次のフロー 条件 もし ポップアップ",
         ),
     ]
 

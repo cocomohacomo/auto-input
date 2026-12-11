@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import re
 
-from src.domain.nav_parse.constants import IMAGE_CLICK_MODES, IMAGE_MISS_MODES
+from src.domain.nav_parse.constants import IMAGE_CLICK_MODES, IMAGE_MISS_MODES, IMAGE_MISS_REST
 from src.domain.nav_parse.providers import _sanitize_display_label, lookup_image_label
 from src.domain.nav_parse.tokens import _IMAGE_INT_RE, _IMAGE_NUMBER_RE, _build_image_token
 
 
 _IMAGE_WORDS = frozenset(IMAGE_CLICK_MODES | IMAGE_MISS_MODES | {"offset"})
+# 書き間違いを疑う語。rest は外す（test・reset・best などのラベルと近く、誤検出が多い。
+# rest の書き間違いはラベル扱いになり、見つからないときにエラーで止まるだけなので安全側）。
+_TYPO_WORDS = tuple(sorted(_IMAGE_WORDS - {IMAGE_MISS_REST}))
 IMAGE_SYNTAX_HINT = (
     "書き方: [Image:ID,ラベル,一致度,タイムアウト(ms),クリック,offset,x,y,skip]"
-    "（ID 以外は省略可。クリックは left / right / double）"
+    "（ID 以外は省略可。クリックは left / right / double。"
+    "skip の代わりに rest でこのフローの残りを飛ばす）"
 )
 
 
@@ -41,7 +45,7 @@ def _is_near_image_word(text: str) -> bool:
     return bool(
         difflib.get_close_matches(
             text.casefold(),
-            sorted(_IMAGE_WORDS),
+            _TYPO_WORDS,
             n=1,
             cutoff=0.75,
         ),
@@ -63,7 +67,7 @@ def _image_word_typo(template_id: str, field: str) -> str | None:
         return None
     close = difflib.get_close_matches(
         field.casefold(),
-        sorted(_IMAGE_WORDS),
+        _TYPO_WORDS,
         n=1,
         cutoff=0.75,
     )
@@ -118,7 +122,7 @@ def _analyze_image_bracket(
     parsed, error = _read_image_fields(rest)
     if parsed is None:
         return None, error
-    numbers, click, offset, skip_on_miss = parsed
+    numbers, click, offset, miss_mode = parsed
     numbers, offset = _legacy_offset(numbers, click, offset)
     timing, error = _confidence_and_timeout(numbers)
     if timing is None:
@@ -136,7 +140,7 @@ def _analyze_image_bracket(
             click=click or "left",
             offset_x=offset[0] if offset else 0,
             offset_y=offset[1] if offset else 0,
-            skip_on_miss=skip_on_miss,
+            miss_mode=miss_mode,
             wait_only=wait_only,
         ),
         None,
@@ -155,15 +159,15 @@ def _skip_label(template_id: str, rest: list[str]) -> tuple[list[str], str | Non
     return rest, None
 
 
-_ImageFields = tuple[list[str], str | None, tuple[int, int] | None, bool]
+_ImageFields = tuple[list[str], str | None, tuple[int, int] | None, str]
 
 
 def _read_image_fields(rest: list[str]) -> tuple[_ImageFields | None, str | None]:
-    """ラベルより後ろの欄を読む。（数値の欄, クリック種別, 位置ずらし, 見つからなければ飛ばす）。"""
+    """ラベルより後ろの欄を読む。（数値の欄, クリック種別, 位置ずらし, 見つからないとき skip / rest / ""）。"""
     numbers: list[str] = []
     click: str | None = None
     offset: tuple[int, int] | None = None
-    skip_on_miss = False
+    miss_mode = ""
     index = 0
     while index < len(rest):
         field = rest[index]
@@ -173,7 +177,9 @@ def _read_image_fields(rest: list[str]) -> tuple[_ImageFields | None, str | None
                 return None, f"クリックの種類が 2 つあります（{click} と {lowered}）。"
             click = lowered
         elif lowered in IMAGE_MISS_MODES:
-            skip_on_miss = True
+            if miss_mode and miss_mode != lowered:
+                return None, f"見つからないときの指定が 2 つあります（{miss_mode} と {lowered}）。どちらか 1 つにしてください。"
+            miss_mode = lowered
         elif lowered == "offset":
             pair = rest[index + 1 : index + 3]
             if (
@@ -189,7 +195,7 @@ def _read_image_fields(rest: list[str]) -> tuple[_ImageFields | None, str | None
         else:
             return None, f"画像コマンドの指定として読めません: {field}。{IMAGE_SYNTAX_HINT}"
         index += 1
-    return (numbers, click, offset, skip_on_miss), None
+    return (numbers, click, offset, miss_mode), None
 
 
 def _legacy_offset(

@@ -599,6 +599,7 @@ def _build_image_token(
     offset_x: int = 0,
     offset_y: int = 0,
     skip_on_miss: bool = False,
+    miss_mode: str = "",
     wait_only: bool = False,
 ) -> str:
     prefix = WAIT_IMAGE_PREFIX if wait_only else IMAGE_PREFIX
@@ -613,8 +614,10 @@ def _build_image_token(
         parts.append("offset")
         parts.append(str(offset_x))
         parts.append(str(offset_y))
-    if skip_on_miss:
-        parts.append(IMAGE_MISS_SKIP)
+    if not miss_mode and skip_on_miss:
+        miss_mode = IMAGE_MISS_SKIP
+    if miss_mode:
+        parts.append(miss_mode)
     return f"{prefix}{':'.join(parts)}"
 
 
@@ -670,5 +673,13 @@ def image_token_parts(
 
 
 def image_token_skip_on_miss(token: str) -> bool:
-    """不一致時にスキップする画像トークンか。"""
+    """不一致時にエラーにせず続ける画像トークンか（skip / rest）。"""
     return image_token_parts(token)[6]
+
+
+def image_token_miss_mode(token: str) -> str:
+    """見つからないときの指定（skip / rest。無ければ ""）。"""
+    for part in token.split(":")[1:]:
+        if part in IMAGE_MISS_MODES:
+            return part
+    return ""

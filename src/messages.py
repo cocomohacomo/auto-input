@@ -48,6 +48,7 @@ def skip_notice_message(from_flow: int, to_flow: int) -> str:
     return f"フロー{from_flow}からフロー{to_flow}へスキップ"
 CURRENT_SHEET_NOT_SELECTED = "カレントシートが選択されていません。"
 IMAGE_MISS_SKIPPED = "画像が見つかりません（スキップ）"
+IMAGE_MISS_REST_SKIPPED = "画像が見つかりません（このフローの残りを飛ばします）"
 
 
 def invalid_command_message(flow_order: int, result: object) -> str:
