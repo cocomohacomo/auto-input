@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import csv
-import io
 from bisect import bisect_right
 from collections.abc import Mapping
 from datetime import datetime
@@ -350,13 +349,6 @@ def extract_cell_workbook(workbook: Workbook) -> CellWorkbook:
         _read_grid=read_grid,
         _close_source=close_source,
     )
-
-
-def _csv_replacement_ratio(text: str) -> float:
-    """デコード置換文字の割合。"""
-    if not text:
-        return 0.0
-    return text.count("\ufffd") / len(text)
 
 
 def _detect_csv_dialect(sample: str) -> type[csv.Dialect]:
