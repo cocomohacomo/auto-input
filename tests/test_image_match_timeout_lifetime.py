@@ -20,23 +20,32 @@ class TestRunLocateImageLifetime(unittest.TestCase):
         worker_errors: list[BaseException] = []
 
         class _Slow:
-            def locate(self, template, screen, **_kwargs):
-                worker_images.extend((template, screen))
+            def locate(
+                self,
+                worker_template: Image.Image,
+                worker_screen: Image.Image,
+                *,
+                confidence: float,
+                abort_check: Callable[[], None] | None = None,
+            ) -> MatchResult:
+                del confidence, abort_check
+                worker_images.extend((worker_template, worker_screen))
                 started.set()
-                if not release.wait(timeout=2):
-                    raise AssertionError("test did not release the worker")
-                # The caller has already closed its source images at this point.
-                self.assert_pixels(template, screen)
-                return MatchResult(0, 0, 1.0)
-            except BaseException as exc:
-                worker_errors.append(exc)
-                raise
+                try:
+                    if not release.wait(timeout=2):
+                        raise AssertionError("test did not release the worker")
+                    # The caller has already closed its source images at this point.
+                    self.assert_pixels(worker_template, worker_screen)
+                    return MatchResult(0, 0, 1.0)
+                except BaseException as exc:
+                    worker_errors.append(exc)
+                    raise
 
             @staticmethod
-            def assert_pixels(template, screen) -> None:
-                if template.getpixel((0, 0)) != (1, 2, 3):
+            def assert_pixels(worker_template: Image.Image, worker_screen: Image.Image) -> None:
+                if worker_template.getpixel((0, 0)) != (1, 2, 3):
                     raise AssertionError("worker template was closed or changed")
-                if screen.getpixel((0, 0)) != (4, 5, 6):
+                if worker_screen.getpixel((0, 0)) != (4, 5, 6):
                     raise AssertionError("worker screen was closed or changed")
 
         template = Image.new("RGB", (2, 2), color=(1, 2, 3))
