@@ -245,6 +245,8 @@ class DataSessionMixin(ControllerHost):
         names = self.data_sheet_names()
         if not names:
             return None
+        if excel.workbook is not None:
+            excel.workbook.validate_source()
         sheet = self.state.current_sheet_name
         if sheet not in names:
             sheet = names[0]
