@@ -2,7 +2,9 @@
 
 import json
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -630,6 +632,71 @@ class TestConfigDurability(unittest.TestCase):
             self.assertEqual(path.read_text(encoding="utf-8"), "new\n")
             self.assertFalse(path.with_name("scenario.json.tmp").exists())
 
+    def test_existing_fixed_tmp_file_is_never_overwritten(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scenario.json"
+            legacy_tmp = path.with_name("scenario.json.tmp")
+            legacy_tmp.write_text("keep-me", encoding="utf-8")
+
+            setting_store.atomic_write_text(path, "new\n")
+
+            self.assertEqual(path.read_text(encoding="utf-8"), "new\n")
+            self.assertEqual(legacy_tmp.read_text(encoding="utf-8"), "keep-me")
+            self.assertEqual(list(path.parent.glob(".scenario.json.*.tmp")), [])
+
+    def test_fdopen_failure_preserves_destination_and_cleans_temp(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scenario.json"
+            path.write_text("old", encoding="utf-8")
+
+            with patch(
+                "src.infra.setting_store.os.fdopen",
+                side_effect=OSError("open stream failed"),
+            ):
+                with self.assertRaisesRegex(OSError, "open stream failed"):
+                    setting_store.atomic_write_text(path, "new")
+
+            self.assertEqual(path.read_text(encoding="utf-8"), "old")
+            self.assertEqual(list(path.parent.glob(".scenario.json.*.tmp")), [])
+
+    def test_replace_failure_preserves_destination_and_cleans_temp(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scenario.json"
+            path.write_text("old", encoding="utf-8")
+
+            with patch(
+                "src.infra.setting_store.os.replace",
+                side_effect=OSError("replace failed"),
+            ):
+                with self.assertRaisesRegex(OSError, "replace failed"):
+                    setting_store.atomic_write_text(path, "new")
+
+            self.assertEqual(path.read_text(encoding="utf-8"), "old")
+            self.assertEqual(list(path.parent.glob(".scenario.json.*.tmp")), [])
+
+    def test_concurrent_writes_use_distinct_temporary_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scenario.json"
+            barrier = threading.Barrier(2)
+
+            def write_payload(payload: str) -> None:
+                barrier.wait()
+                setting_store.atomic_write_text(path, payload)
+
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                futures = [
+                    executor.submit(write_payload, "writer-a\n"),
+                    executor.submit(write_payload, "writer-b\n"),
+                ]
+                for future in futures:
+                    future.result()
+
+            self.assertIn(
+                path.read_text(encoding="utf-8"),
+                {"writer-a\n", "writer-b\n"},
+            )
+            self.assertEqual(list(path.parent.glob(".scenario.json.*.tmp")), [])
+
     def test_save_leaves_no_temp_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.json"
@@ -642,6 +709,7 @@ class TestConfigDurability(unittest.TestCase):
                 )
             self.assertTrue(path.is_file())
             self.assertFalse(path.with_name("config.json.tmp").exists())
+            self.assertEqual(list(path.parent.glob(".config.json.*.tmp")), [])
             data = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(data["flows"][0]["command"], "[Tab]")
 

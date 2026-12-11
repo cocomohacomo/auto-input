@@ -213,3 +213,9 @@ input_router.execute_token
 コンストラクタには `Path` または `Path` を返す provider を渡せる。既定インスタンスは `config_path()` を遅延評価するため、パス決定ロジックとテスト時の patch を維持できる。公開済みのモジュール関数（`load_settings` / `save_settings` / `reset_cache` 等）は既定インスタンスへの互換 facade であり、既存 controller の呼び出し方を変えない。モジュール側には可変状態ミラーを置かず、既定 instance の `clear_cache()` / `reset_cache()` を互換窓口として提供する。
 
 複数インスタンスはパス・キャッシュ・警告・書込禁止状態を共有しない。schema v3 の変換、破損 config の非上書き退避、読込不能時の保存停止は従来どおり維持する。実装検証は Linux / Windows CI の両方が成功してから完了とする。
+
+## Atomic file replacement（設定・シナリオ保存）
+
+`src/infra/setting_store.py` の `_atomic_write_text` は、保存先と同じディレクトリに `tempfile.mkstemp` で一意な一時ファイルを排他的に作る。テキストはUTF-8で書き、flushしてハンドルを閉じてから `os.replace` する。固定名 `<name>.tmp` を使わないため、複数writerが同じ一時ファイルを共有せず、既存の固定名ファイルも上書きしない。
+
+作成後のopen/write/close/replaceが失敗した場合は、作成した一時ファイルの削除を試みて元の例外を再送出する。置換前の保存先は維持される。削除自体が拒否されたときは一時ファイルが残る可能性がある。flush / close は行うが fsync や親ディレクトリ同期は行わないため、これは電源断・ストレージ障害に対する完全な耐久性保証ではなく、同一ボリューム内での原子的な置換と失敗時の元ファイル保全を目的とする。
