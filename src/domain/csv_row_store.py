@@ -101,6 +101,12 @@ class CsvRowStore(Sequence[list[str]]):
                 count += 1
         return count
 
+    def __eq__(self, other: object) -> bool:
+        """Keep legacy list-style equality for callers and existing tests."""
+        if isinstance(other, Sequence) and not isinstance(other, (str, bytes)):
+            return list(self) == list(other)
+        return NotImplemented
+
     def __len__(self) -> int:
         with self._lock:
             self._ensure_valid()
