@@ -34,7 +34,7 @@ infra/        Win32・永続化（setting_store, win_*。Win32 API の読み込�
 | `app_controller.py` | 状態管理、オートセーブ、実行開始 |
 | `input_engine.py` | トークン実行、クリップボードライフサイクル、フロー制御 |
 | `input_router.py` | トークン種別ごとの送信入口 |
-| `data_reader.py` | xlsx / xls はブック構造を保持して遅延セル参照。CSV / TSV はテキストストリームから行単位で読み、`raw_rows` と全セル格子を重複生成せず、`CellWorkbook` は `rows` からセルを遅延解決。シート表示は2,000行×100列以内 |
+| `data_reader.py` | xlsx / xls はブック構造を保持して遅延セル参照。CSV / TSV は元ファイルを正本とする非SQLiteのCsvRowStoreで管理。全行は保持せず、256行間隔のTextIOWrapper seek cookie疎索引と最大512行・概算8MiBのLRUでランダム/連続アクセスを提供。`raw_rows` と全セル格子は生成せず、`CellWorkbook` は対象セルを遅延解決。RowStoreはCellWorkbook.close()で解放。シート表示は2,000行×100列以内 |
 | `nav_parse.py` | コマンドパース・正規化（単独キー `*N` とホットキー `*N` を含む） |
 | `key_names.py` | キー名の表（正式名・別名・表示名・仮想キーコード・拡張キー）。コマンドの解析・開始ホットキー（`trigger_parse`）・キー送信（`win_keyboard`）が共通で使う |
 | `nav_suggestions.py` | 候補。`[Tab]` は `[tabl` まで `[Table]` と衝突しない |
