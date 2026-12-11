@@ -11,7 +11,7 @@ import threading
 from collections import OrderedDict
 from collections.abc import Iterator, Sequence
 from pathlib import Path
-from typing import overload, TextIO
+from typing import TextIO, overload
 
 CHECKPOINT_INTERVAL = 256
 CACHE_MAX_ROWS = 512
@@ -99,13 +99,14 @@ class CsvRowStore(Sequence[list[str]]):
                 if count % CHECKPOINT_INTERVAL == 0:
                     self._checkpoints.append((count, cookie))
                 count += 1
+        self._ensure_valid()
         return count
 
     def __eq__(self, other: object) -> bool:
         """Keep legacy list-style equality for callers and existing tests."""
         if isinstance(other, Sequence) and not isinstance(other, (str, bytes)):
             return list(self) == list(other)
-        return NotImplemented
+        return False
 
     def __len__(self) -> int:
         with self._lock:
@@ -160,13 +161,17 @@ class CsvRowStore(Sequence[list[str]]):
             self._ensure_valid()
             if isinstance(index, slice):
                 start, stop, step = index.indices(self._length)
-                return [list(self._read_at(i)) for i in range(start, stop, step)]
+                result = [list(self._read_at(i)) for i in range(start, stop, step)]
+                self._ensure_valid()
+                return result
             normalized_index = index
             if normalized_index < 0:
                 normalized_index += self._length
             if normalized_index < 0 or normalized_index >= self._length:
                 raise IndexError(index)
-            return list(self._read_at(normalized_index))
+            result = list(self._read_at(normalized_index))
+            self._ensure_valid()
+            return result
 
     def __iter__(self) -> Iterator[list[str]]:
         with self._lock:
