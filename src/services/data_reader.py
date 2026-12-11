@@ -402,6 +402,7 @@ def read_csv(path: str | Path) -> ExcelData:
                 encoding=encoding,
                 dialect=dialect,
                 column_count=len(headers),
+                expected_headers=headers,
             )
             data = ExcelData(headers=headers, rows=rows)
             try:
