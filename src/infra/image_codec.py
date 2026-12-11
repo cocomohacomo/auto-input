@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import base64
 import binascii
+import threading
 import zlib
-from functools import lru_cache
+from collections import OrderedDict, namedtuple
 from io import BytesIO
 
 from PIL import Image
@@ -16,6 +17,16 @@ MAX_IMAGE_SIDE = 900
 MAX_ENCODED_CHARS = 8 * 1024 * 1024
 MAX_PNG_BYTES = 32 * 1024 * 1024
 MAX_DECODE_SIDE = 4096
+# RGB/RGBA の展開済み画素バッファを合計 64 MiB まで保持する。
+# 予算を超える単一画像は decode_png の呼出し元へ返すが、キャッシュには残さない。
+DECODE_CACHE_MAX_BYTES = 64 * 1024 * 1024
+
+_CacheInfo = namedtuple("_CacheInfo", "hits misses maxsize currsize")
+_decode_cache: OrderedDict[str, tuple[Image.Image, int]] = OrderedDict()
+_decode_cache_lock = threading.RLock()
+_decode_cache_bytes = 0
+_decode_cache_hits = 0
+_decode_cache_misses = 0
 
 
 class ImageDataError(OSError):
@@ -57,9 +68,8 @@ def _inflate_limited(compressed: bytes) -> bytes:
     return raw
 
 
-@lru_cache(maxsize=32)
-def _decode_png_cached(data: str) -> Image.Image:
-    """同じテンプレート文字列の展開結果を再利用する。"""
+def _decode_png_uncached(data: str) -> Image.Image:
+    """キャッシュを介さず、検証済み PNG を RGB 画像へ復元する。"""
     if len(data) > MAX_ENCODED_CHARS:
         raise ImageDataError("画像データが大き過ぎます")
     try:
@@ -75,6 +85,75 @@ def _decode_png_cached(data: str) -> Image.Image:
         raise
     except (UnicodeEncodeError, binascii.Error, zlib.error, OSError, ValueError, Image.DecompressionBombError) as exc:
         raise ImageDataError(f"画像データを読めません（{exc}）") from exc
+
+
+def _image_nbytes(image: Image.Image) -> int:
+    """キャッシュが保持する画素バッファの概算バイト数。"""
+    return image.width * image.height * len(image.getbands())
+
+
+def _decode_png_cached(data: str) -> Image.Image:
+    """バイト予算付き LRU。キャッシュ画像は内部専用で、公開側は copy を返す。"""
+    global _decode_cache_bytes, _decode_cache_hits, _decode_cache_misses
+
+    with _decode_cache_lock:
+        cached = _decode_cache.get(data)
+        if cached is not None:
+            _decode_cache.move_to_end(data)
+            _decode_cache_hits += 1
+            return cached[0]
+        _decode_cache_misses += 1
+
+    decoded = _decode_png_uncached(data)
+    size = _image_nbytes(decoded)
+    if size > DECODE_CACHE_MAX_BYTES:
+        return decoded
+
+    with _decode_cache_lock:
+        # 同じキーを別スレッドが先に登録していた場合は、その値を再利用する。
+        cached = _decode_cache.get(data)
+        if cached is not None:
+            _decode_cache.move_to_end(data)
+            return cached[0]
+        while _decode_cache and _decode_cache_bytes + size > DECODE_CACHE_MAX_BYTES:
+            _old_key, (_old_image, old_size) = _decode_cache.popitem(last=False)
+            _decode_cache_bytes -= old_size
+        _decode_cache[data] = (decoded, size)
+        _decode_cache_bytes += size
+    return decoded
+
+
+def _decode_cache_clear() -> None:
+    """画像キャッシュと統計を初期化する。"""
+    global _decode_cache_bytes, _decode_cache_hits, _decode_cache_misses
+    with _decode_cache_lock:
+        _decode_cache.clear()
+        _decode_cache_bytes = 0
+        _decode_cache_hits = 0
+        _decode_cache_misses = 0
+
+
+def _decode_cache_info() -> tuple[int, int, int, int]:
+    """functools.lru_cache と互換の統計形式（maxsize はバイト予算）。"""
+    with _decode_cache_lock:
+        return _CacheInfo(
+            _decode_cache_hits,
+            _decode_cache_misses,
+            DECODE_CACHE_MAX_BYTES,
+            len(_decode_cache),
+        )
+
+
+def _decode_cache_bytes_used() -> int:
+    """テスト・診断用の現在保持バイト数。"""
+    with _decode_cache_lock:
+        return _decode_cache_bytes
+
+
+# 既存のセキュリティテスト／内部診断が使う lru_cache 互換フックを維持する。
+setattr(_decode_png_cached, "__wrapped__", _decode_png_uncached)
+setattr(_decode_png_cached, "cache_clear", _decode_cache_clear)
+setattr(_decode_png_cached, "cache_info", _decode_cache_info)
 
 
 def decode_png(data: str) -> Image.Image:
