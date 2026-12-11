@@ -204,9 +204,11 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 
 ### P2-07: 数万行CSVでのデータ表現重複
 
-**Stage C 実装中（PR準備ブランチ `refactor/stage-c-p2-07-csv-memory`）:** P2-04でファイル入力はストリーミング化したが、CSVの `rows` / `raw_rows` に加えて擬似Workbookの全セル格子を生成していた。CSVにはExcelのnumber format等のrawメタデータがないため、`raw_rows` を廃止し、`CellWorkbook` は `rows` から対象セルを遅延生成する。シート表示は既存の2,000行×100列上限内のみをmaterializeする。Excelのraw値・日付・数値書式は変更しない。
+<badge color="success">Stage 1 実装・マージ済み</badge> **PR #36 / merge `083fb4b`。** CSV/TSVの `raw_rows` 全件生成を廃止し、`CellWorkbook` は `headers` / `rows` からセルを遅延解決する。シート表示は2,000行×100列以内だけmaterialize。Excel/xls/xlsxのraw値・number formatは変更しない。
 
-**計画:** `docs/CSV_LARGE_DATA_PLAN_2026-12-11.md`。50,000行の機能テストと100,000行の性能測定を行い、Stage 1後もRSSが過大な場合のみCSV専用SQLite RowStoreを別段階で評価する。現時点でRSS改善量・性能値は未測定。
+**検証:** Linux / Windows PR CI成功。Linuxは1,173 passed / 4 skipped / 161 subtests passed。50,000行回帰テスト成功。100,000行×4列の合成CSVは読込0.1857秒、ピークRSS high-water 50,968 KiB（読込前）→92,952 KiB（読込・表示後）、差分41,984 KiB。raw_rows=0、セルキャッシュ=1、表示行=2,000。これは単発の現行実装測定であり、変更前比較ではないため、削減率や改善量は未確定。
+
+**残課題:** `ExcelData.rows` は全行をメモリ保持する。入力ファイルサイズ・行数・列数の上限も未定義。変更前後の同一条件比較、10k/50k/100kの複数規模測定、読込後の現在RSS・ランダムアクセス・長時間処理の測定を行い、必要性が確認された場合のみCSV専用SQLite RowStoreを別PRで評価する。詳細は `docs/CSV_LARGE_DATA_PLAN_2026-12-11.md`。
 
 **場所:** `src/services/data_reader.py` の `read_csv` / `_attach_table_workbook`、`cell_workbook_from_table_data`
 
