@@ -154,6 +154,11 @@ class CsvRowStore(Sequence[list[str]]):
             return list(self) == list(other)
         return False
 
+    def validate(self) -> None:
+        """Validate the source even when a caller can satisfy a read from cache."""
+        with self._lock:
+            self._ensure_valid()
+
     def __len__(self) -> int:
         with self._lock:
             self._ensure_valid()
