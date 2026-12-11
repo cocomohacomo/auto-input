@@ -219,3 +219,10 @@ input_router.execute_token
 `src/infra/setting_store.py` の `_atomic_write_text` は、保存先と同じディレクトリに `tempfile.mkstemp` で一意な一時ファイルを排他的に作る。テキストはUTF-8で書き、flushしてハンドルを閉じてから `os.replace` する。固定名 `<name>.tmp` を使わないため、複数writerが同じ一時ファイルを共有せず、既存の固定名ファイルも上書きしない。
 
 作成後のopen/write/close/replaceが失敗した場合は、作成した一時ファイルの削除を試みて元の例外を再送出する。置換前の保存先は維持される。削除自体が拒否されたときは一時ファイルが残る可能性がある。flush / close は行うが fsync や親ディレクトリ同期は行わないため、これは電源断・ストレージ障害に対する完全な耐久性保証ではなく、同一ボリューム内での原子的な置換と失敗時の元ファイル保全を目的とする。
+
+
+## CSV RowStore integrity and memory boundaries
+
+`CsvRowStore` revalidates path metadata (device, inode, size, mtime, ctime) plus fixed content samples from the beginning, middle, and end. New read streams are compared with the current path before use. Logical iterators revalidate every 256 records and at completion. `CellWorkbook` validates its source before returning cached cells or sheet grids, so its cell LRU cannot silently mask a changed CSV.
+
+The row cache has a 512-row / 8 MiB shallow Python-object-size budget. An individually oversized row is returned but not cached. This limits retained cache objects, not transient parser memory or total process RSS. A single huge CSV field must still be parsed and materialized. Sampled content hashing is best-effort and does not guarantee detection of arbitrary edits outside the samples when all metadata is also forged. No database, sidecar, or temporary database is used.
