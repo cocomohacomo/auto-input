@@ -480,7 +480,16 @@ def _validate_xlsx_complexity(path: Path) -> None:
                 count = 0
                 with archive.open(sheet_info) as stream:
                     for _event, element in ET.iterparse(stream, events=("end",)):
-                        if element.tag.rsplit("}", 1)[-1] == "c":
+                        local_name = element.tag.rsplit("}", 1)[-1]
+                        if local_name == "dimension":
+                            reference = element.attrib.get("ref", "")
+                            if reference:
+                                _min_col, _min_row, max_col, max_row = range_boundaries(reference)
+                                if max_row and max_row > MAX_XLSX_ROWS:
+                                    raise ValueError(f"XLSXの行数が上限を超えています（最大 {MAX_XLSX_ROWS:,} 行）")
+                                if max_col and max_col > MAX_XLSX_COLUMNS:
+                                    raise ValueError(f"XLSXの列数が上限を超えています（最大 {MAX_XLSX_COLUMNS:,} 列）")
+                        elif local_name == "c":
                             count += 1
                             if count + total_cells > MAX_XLSX_CELLS:
                                 raise ValueError(f"XLSXのセル数が上限を超えています（最大 {MAX_XLSX_CELLS:,} セル）")
