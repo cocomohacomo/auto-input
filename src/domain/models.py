@@ -39,6 +39,11 @@ class CellWorkbook:
         repr=False,
         compare=False,
     )
+    _read_grid: Callable[[str], SheetGrid | None] | None = field(
+        default=None,
+        repr=False,
+        compare=False,
+    )
     _cell_cache_order: OrderedDict[tuple[str, str], None] = field(
         default_factory=OrderedDict,
         repr=False,
