@@ -337,12 +337,19 @@ def load_settings() -> SettingFile:
 
 def get_recent_nav_tokens() -> list[str]:
     """最近使用したコマンドトークン。"""
-    return _default_repository.get_recent_nav_tokens()
+    global _active
+    _sync_legacy_cache_reset()
+    tokens = _default_repository.get_recent_nav_tokens()
+    _active = _default_repository._active
+    return tokens
 
 
 def record_recent_nav_tokens(normalized_line: str) -> None:
     """正規化済み行から最近使用トークンを更新する（メモリのみ）。"""
+    global _active
+    _sync_legacy_cache_reset()
     _default_repository.record_recent_nav_tokens(normalized_line)
+    _active = _default_repository._active
 
 
 def _clamp_confidence(value: object) -> float:
