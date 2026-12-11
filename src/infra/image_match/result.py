@@ -10,7 +10,7 @@ class ImageMatchError(Exception):
 
 
 class ImageMatchTimeout(ImageMatchError):
-    """一致処理が制限時間を超えた。ミスとして再検索しない。"""
+    """1 回の照合が上限時間を超えた。待ち時間が残っていれば、照合が終わるのを待って再検索する。"""
 
 
 @dataclass(frozen=True)

@@ -155,56 +155,46 @@ class TestLocateReleasesImages(unittest.TestCase):
         grab.close.assert_called()
         template.close.assert_called()
 
-    def test_locate_timeout_is_not_retried(self) -> None:
+    def test_locate_timeout_retries_until_the_wait_ends(self) -> None:
+        """1 回の照合が時間切れでも、待ち時間が残っていれば再検索する。"""
         from src.domain.image_template import ImageTemplate
         from src.infra.image_click import locate_image_token
         from src.infra.image_match.result import ImageMatchTimeout
 
         grab = MagicMock()
         cropped = MagicMock()
+        cropped.size = (3840, 2160)
         template = MagicMock()
         grab.crop.return_value = cropped
         grab.size = (4, 4)
         scale = MagicMock()
         scale.screen_to_image_bbox.return_value = (0, 0, 2, 2)
+        scale.image_to_screen.return_value = (1, 1)
         templates = {
             "1": ImageTemplate(template_id="1", label="a", data="x"),
         }
+        match = MatchResult(0, 0, 0.99, template_width=1, template_height=1)
         with (
-            patch(
-                "src.infra.image_click.decode_png",
-                return_value=template,
-            ),
-            patch(
-                "src.infra.image_click.grab_virtual_screen",
-                return_value=(grab, scale),
-            ),
-            patch(
-                "src.infra.image_click.clamp_bbox",
-                return_value=(0, 0, 2, 2),
-            ),
+            patch("src.infra.image_click.decode_png", return_value=template),
+            patch("src.infra.image_click.grab_virtual_screen", return_value=(grab, scale)),
+            patch("src.infra.image_click.clamp_bbox", return_value=(0, 0, 2, 2)),
+            patch("src.infra.image_click._own_window_boxes", return_value=[]),
             patch(
                 "src.infra.image_click.run_locate",
-                side_effect=ImageMatchTimeout("timeout"),
+                side_effect=[ImageMatchTimeout("timeout"), match],
             ) as locate,
             patch("src.infra.image_click._sleep_interruptible"),
-            patch(
-                "src.infra.image_click.time.monotonic",
-                side_effect=[0, 0, 0.1, 0.2],
-            ),
         ):
-            with self.assertRaises(ImageMatchTimeout):
-                locate_image_token(
-                    "image:1",
-                    templates=templates,
-                    window_rect=(0, 0, 2, 2),
-                    default_timeout_ms=1000,
-                )
-        self.assertEqual(locate.call_count, 1)
-        self.assertAlmostEqual(
-            locate.call_args.kwargs["timeout_sec"],
-            0.9,
-        )
+            x, y, template_id = locate_image_token(
+                "image:1",
+                templates=templates,
+                window_rect=(0, 0, 2, 2),
+                default_timeout_ms=5000,
+            )
+        self.assertEqual(template_id, "1")
+        self.assertEqual(locate.call_count, 2)
+        # 4K の範囲は Full HD の 4 倍の上限（12 秒）。待ち時間（5 秒）では削らない。
+        self.assertAlmostEqual(locate.call_args.kwargs["timeout_sec"], 12.0)
 
 
 class TestRunLocateTimeout(unittest.TestCase):

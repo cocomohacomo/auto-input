@@ -28,8 +28,8 @@ from src.infra.image_match.win32_capture import (
 )
 from src.infra.image_match.ncc_engine import get_image_match_engine
 from src.infra.image_match.runner import (
-    LOCATE_TIMEOUT_SEC,
     ImageMatchBusy,
+    locate_timeout_for,
     run_locate,
 )
 from src.paths import data_dir
@@ -73,6 +73,15 @@ def _sleep_interruptible(
         step = min(0.05, remaining)
         time.sleep(step)
         remaining -= step
+
+
+def _keep_error(last: Exception | None, new: ImageMatchError) -> ImageMatchError | Exception:
+    """最後に知らせる理由を選ぶ。照合の結果（見つからない・曖昧）を、待ち・時間切れより優先する。"""
+    if last is None or isinstance(last, (ImageMatchBusy, ImageMatchTimeout)):
+        return new
+    if isinstance(new, (ImageMatchBusy, ImageMatchTimeout)):
+        return last
+    return new
 
 
 def _resolve_image_token(
@@ -181,8 +190,10 @@ def _locate_image_token(
     last_error: Exception | None = None
     screen: Image.Image | None = None
     grab_image: Image.Image | None = None
+    searched = False
     try:
-        while time.monotonic() <= deadline:
+        # 待ち時間 0（[WaitImageGone] の確認など）でも、少なくとも 1 回は画面を調べる。
+        while not searched or time.monotonic() <= deadline:
             if abort_check is not None:
                 abort_check()
             _close_image(screen)
@@ -202,21 +213,22 @@ def _locate_image_token(
                 grab_image.size,
             )
             if region_box is None:
-                last_error = ImageMatchError("検索範囲が画面外です")
+                searched = True
+                last_error = _keep_error(last_error, ImageMatchError("検索範囲が画面外です"))
                 _sleep_interruptible(0.15, abort_check)
                 continue
             screen = grab_image.crop(region_box)
-            remaining_sec = deadline - time.monotonic()
-            if remaining_sec <= 0:
-                break
+            searched = True
             try:
+                # 照合 1 回の上限は待ち時間で削らない。待ち時間の終わり際に始めた照合も最後まで
+                # 調べ、「見つかりません（最高一致度）」で知らせる（削ると時間切れの文言になる）。
                 match = run_locate(
                     engine,
                     template_image,
                     screen,
                     confidence=confidence,
                     abort_check=abort_check,
-                    timeout_sec=min(LOCATE_TIMEOUT_SEC, remaining_sec),
+                    timeout_sec=locate_timeout_for(screen.size),
                 )
                 tw = match.template_width or template_image.width
                 th = match.template_height or template_image.height
@@ -231,12 +243,12 @@ def _locate_image_token(
                     offset_y=offset_y,
                 )
                 return click_x, click_y, item.template_id
-            except ImageMatchTimeout:
-                raise
-            except ImageMatchBusy:
+            except ImageMatchBusy as exc:
+                # 先の照合（時間切れで中断を頼んだもの）が終わるのを待ってから再検索する。
+                last_error = _keep_error(last_error, exc)
                 _sleep_interruptible(0.05, abort_check)
             except ImageMatchError as exc:
-                last_error = exc
+                last_error = _keep_error(last_error, exc)
                 _sleep_interruptible(0.15, abort_check)
         message = str(last_error) if last_error else "画像が見つかりません"
         if os.environ.get("AUTO_INPUT_IMAGE_DEBUG", "").strip() == "1":
@@ -258,6 +270,9 @@ def _locate_image_token(
                     error=repr(exc),
                     template_id=item.template_id,
                 )
+        if isinstance(last_error, (ImageMatchBusy, ImageMatchTimeout)):
+            # 一度も照合の結果が出なかった。呼び出し側が「見つからない」と区別できるよう種類を保つ。
+            raise type(last_error)(message)
         raise ImageMatchError(message)
     finally:
         _close_image(screen)

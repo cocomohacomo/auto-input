@@ -24,6 +24,7 @@ from src.domain.empty_data_policy import (
 )
 from src.domain.models import ExecutionContext, InputStep, WindowTarget
 from src.domain.nav_parse import format_nav_line, image_token_parts, is_action_token
+from src.domain.nav_parse.constants import WAIT_IMAGE_PREFIX
 from src.domain.nav_parse.actions import (
     ACTION_CLICK,
     ACTION_DRAG,
@@ -46,7 +47,6 @@ from src.domain.loop_control import (
 )
 from src.domain.nav_parse import (
     action_parts,
-    parse_nav_line,
     current_row_token_action,
     current_row_token_amount,
     is_current_row_token,
@@ -73,7 +73,8 @@ from src.infra.image_click import (
     wait_image_token,
 )
 from src.infra.image_match.win32_capture import virtual_screen_rect
-from src.infra.image_match.result import ImageMatchError
+from src.infra.image_match.result import ImageMatchError, ImageMatchTimeout
+from src.infra.image_match.runner import ImageMatchBusy
 from src.infra.win_clipboard import ClipboardError
 from src.infra.win_keyboard import FailSafeError, KeyboardError
 from src.infra.win_window import WindowError
@@ -716,7 +717,9 @@ class InputEngine(LoopMachineMixin):
         if template_id not in context.image_templates:
             raise ValueError(f"未登録の画像 ID: {template_id}")
         timeout = int(args[1]) if len(args) > 1 else max(context.image_timeout_ms, DEFAULT_WAIT_WINDOW_MS)
-        probe = parse_nav_line(f"[WaitImage:{template_id},0]")[0]
+        # 内部トークンを直接作る（書き方の解析を通すと、一致度の指定と取り違える）。
+        # 一致度はテンプレートの既定、待ち時間 0 で 1 回だけ調べる。
+        probe = f"{WAIT_IMAGE_PREFIX}{template_id}"
         full_desktop = context.image_match_full_desktop
 
         def gone() -> bool:
@@ -730,6 +733,8 @@ class InputEngine(LoopMachineMixin):
                     target_hwnd=None if full_desktop else self._target_hwnd(target),
                     full_desktop=full_desktop,
                 )
+            except (ImageMatchBusy, ImageMatchTimeout):
+                return False  # 照合が終わらず、見えているか決められない。次の確認を待つ
             except ImageMatchError:
                 return True
             return False
