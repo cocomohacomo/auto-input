@@ -26,7 +26,11 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image
 
-from src.infra.image_match.result import ImageMatchError, ImageMatchNotFound, MatchResult
+from src.infra.image_match.result import (
+    ImageMatchError,
+    ImageMatchNotFound,
+    MatchResult,
+)
 
 # 100% を中心に縮小・拡大（DPI / ウィンドウ倍率の差を吸収）。
 MATCH_SCALES: tuple[float, ...] = (
