@@ -2,7 +2,7 @@
 
 作成日: 2026-12-11
 対象: Stage C / CSV・TSV読み込み
-状態: Stage 1 実装中
+状態: Stage 1 実装・PRマージ済み。実測比較とStage 2判断は未完了
 
 ## 背景
 
@@ -33,6 +33,15 @@ CSVにはExcelの数値・日付書式メタデータがない。CSVの `raw_row
 4. 文字コード判定、区切り推定、引用符内改行、空行除去、列幅正規化、既存セル参照の回帰テストを維持する。
 5. 50,000行テストを追加し、100,000行は性能測定対象とする。
 
+## Stage 1 実装・CI測定結果（2026-12-11）
+
+- PR #36 squash merge: `083fb4ba7067e7c72d1a3d79f751dfe258c1ad1a`。
+- Linux / Windows PR CI成功。Linux pytest: 1,173 passed / 4 skipped / 161 subtests passed。
+- 50,000行回帰テスト成功。CSV `raw_rows` は空、セル参照は遅延解決、表示は2,000行上限。
+- Linux / Python 3.12 / 100,000行×4列の合成CSV: ファイルサイズはCIログで確認可能、read_csv時間 0.1857秒、ピークRSS high-water 50,968 KiB（読込前）→92,952 KiB（読込・表示後）、差分41,984 KiB。raw_rows=0、セルキャッシュ=1、表示行=2,000。
+- この値は現行実装の単発測定であり、変更前ベースラインとの比較ではない。ru_maxrssはプロセス起動後のhigh-water値であり、読込後の現在RSSそのものではない。改善率・本番性能の合格値として扱わない。
+- 合成CSVはTemporaryDirectory内で生成し、ベンチマーク終了時に削除する。永続fixtureではない。
+
 ## Stage 2: 大規模データストアの評価（Stage 1測定後に判断）
 
 Stage 1の後もRSSが許容できない場合、CSVだけを対象にSQLite一時DBを使う `RowStore` を検討する。必要なAPIは行数、指定行取得、順次走査、close/cleanup。UI・実行エンジンから直接SQLiteへ依存させず、既存の `ExcelData` 相当のprotocol/adapterで隔離する。
@@ -62,6 +71,6 @@ SQLite導入はStage 1の測定結果と実行エンジンの全件リスト依�
 - Linux / Windows CIの全ジョブ成功。
 - CSV/TSVの既存互換テスト成功。Excelのraw値・number format関連テストに差分なし。
 - 50,000行の自動テスト成功。100,000行の性能測定結果を記録。
-- 変更前後のピークRSS・読込後RSSを同一環境・同一データで比較。
+- 変更前後のピークRSS・読込後RSSを同一環境・同一データで比較（未実施。Stage 2判断前に必要）。
 - SPEC / ARCHITECTURE / CODE_REVIEW / PRODUCT_REVIEWを同時更新。
 - 実測していない性能目標や未実施の検証を完了扱いしない。
