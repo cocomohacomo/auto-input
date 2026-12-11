@@ -237,7 +237,7 @@ class RunControlMixin(ControllerHost):
             self.state.current_row_index = bounded
             self.notify_change()
 
-        self._schedule_main(apply)
+        self._schedule_main(apply, key="current_row")
 
     def _trigger_enabled(self) -> bool:
         return (
@@ -251,7 +251,7 @@ class RunControlMixin(ControllerHost):
         return f"待機中（{hotkey} で実行）"
 
     def _on_hotkey_fired(self) -> None:
-        self._schedule_main(self._handle_hotkey_fired)
+        self._schedule_main(self._handle_hotkey_fired, key="hotkey", important=True)
 
     def _handle_hotkey_fired(self) -> None:
         debug_log(
@@ -467,7 +467,7 @@ class RunControlMixin(ControllerHost):
             self.state.status_message = message
             self.notify_change()
 
-        self._schedule_main(apply)
+        self._schedule_main(apply, key="status")
 
     def _on_execution_warning(self, message: str) -> None:
         """実行は継続しつつ、完了後に確認ダイアログを出す。"""
@@ -477,7 +477,7 @@ class RunControlMixin(ControllerHost):
             self.pending_error = message
             self.notify_change()
 
-        self._schedule_main(apply)
+        self._schedule_main(apply, key="warning", important=True)
 
     def _on_evaluated_value(self, flow_order: int, text: str) -> None:
         def apply() -> None:
@@ -487,7 +487,7 @@ class RunControlMixin(ControllerHost):
                 self.state.flow_evaluated_values[idx] = text
             self.notify_change()
 
-        self._schedule_main(apply)
+        self._schedule_main(apply, key=("evaluated", flow_order))
 
     def _on_input_progress(self, flow_order: int) -> None:
         def apply() -> None:
@@ -496,7 +496,7 @@ class RunControlMixin(ControllerHost):
             self.state.processing_flow_order = max(0, int(flow_order))
             self.notify_change()
 
-        self._schedule_main(apply)
+        self._schedule_main(apply, key="progress")
 
     def status_view(self) -> StatusView:
         """ステータスバーの表示（状態・開始/停止の方法・対象範囲）。"""
@@ -621,7 +621,7 @@ class RunControlMixin(ControllerHost):
             )
             self.notify_change()
 
-        self._schedule_main(apply)
+        self._schedule_main(apply, key="terminal", important=True)
 
     def _on_input_ended(self, reason: str) -> None:
         """終了: シナリオの指示で途中で終えた（[Stop] / フロー制御 / 行の端）。
@@ -645,7 +645,7 @@ class RunControlMixin(ControllerHost):
             self._queue_finish_notice(FINISH_NOTIFY_ENDED_TITLE, text, "info")
             self.notify_change()
 
-        self._schedule_main(apply)
+        self._schedule_main(apply, key="terminal", important=True)
 
     def _on_input_error(self, message: str) -> None:
         from src.infra.app_log import write
@@ -670,7 +670,7 @@ class RunControlMixin(ControllerHost):
                 self.pending_error = message
             self.notify_change()
 
-        self._schedule_main(apply)
+        self._schedule_main(apply, key="terminal", important=True)
 
     def _on_input_stopped(self, reason: str | None = None) -> None:
         from src.infra.app_log import write
@@ -699,4 +699,4 @@ class RunControlMixin(ControllerHost):
                 self.pending_error = reason
             self.notify_change()
 
-        self._schedule_main(apply)
+        self._schedule_main(apply, key="terminal", important=True)
