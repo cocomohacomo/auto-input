@@ -270,7 +270,7 @@ def _locate_image_token(
                     error=repr(exc),
                     template_id=item.template_id,
                 )
-        if isinstance(last_error, (ImageMatchBusy, ImageMatchTimeout)):
+        if isinstance(last_error, (ImageMatchBusy, ImageMatchTimeout, ImageMatchNotFound)):
             # 一度も照合の結果が出なかった。呼び出し側が「見つからない」と区別できるよう種類を保つ。
             raise type(last_error)(message)
         raise ImageMatchError(message)
@@ -301,7 +301,7 @@ def wait_image_token(
             target_hwnd=target_hwnd,
             full_desktop=full_desktop,
         )
-    except ImageMatchError:
+    except ImageMatchNotFound:
         if image_token_skip_on_miss(token):
             return None
         raise
