@@ -17,6 +17,7 @@ OpenCV の matchTemplate(TM_CCOEFF_NORMED) と同じ式を numpy の FFT で計�
 
 from __future__ import annotations
 
+import hashlib
 import os
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -174,6 +175,7 @@ class ImageMatchEngine:
 
     def __init__(self) -> None:
         self._prepared_image: Image.Image | None = None
+        self._prepared_key: tuple[str, tuple[int, int], bytes] | None = None
         self._prepared: list[tuple[float, np.ndarray]] = []
 
     def _template_variants(
@@ -182,7 +184,13 @@ class ImageMatchEngine:
         abort_check: Callable[[], None] | None = None,
     ) -> list[tuple[float, np.ndarray]]:
         """同じテンプレート画像の拡大縮小結果を再利用する。"""
-        if self._prepared_image is template and self._prepared:
+        # run_locate はタイムアウト後の画像寿命を分離するため、毎回テンプレートをコピーする。
+        # オブジェクト同一性だけでキャッシュするとコピーごとに全倍率を再生成してしまうため、
+        # 画像内容の fingerprint で同一テンプレートを識別する。
+        fingerprint = hashlib.blake2b(template.tobytes(), digest_size=16).digest()
+        cache_key = (template.mode, template.size, fingerprint)
+        if self._prepared_key == cache_key and self._prepared:
+            self._prepared_image = template
             return self._prepared
         if abort_check is not None:
             abort_check()
@@ -197,6 +205,7 @@ class ImageMatchEngine:
         if abort_check is not None:
             abort_check()
         self._prepared_image = template
+        self._prepared_key = cache_key
         self._prepared = prepared
         return prepared
 
