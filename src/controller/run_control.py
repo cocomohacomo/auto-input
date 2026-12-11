@@ -84,11 +84,9 @@ class RunControlMixin(ControllerHost):
         def schedule_important(callback: Callable[[], None]) -> None:
             runner = self._main_thread_runner
             if runner is not None:
-                runner(
-                    callback,
-                    key=("sync", id(callback)),
-                    important=True,
-                )
+                setattr(callback, "_dispatcher_key", ("sync", id(callback)))
+                setattr(callback, "_dispatcher_important", True)
+                runner(callback)
 
         invoke_sync(
             schedule_important,
