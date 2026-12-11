@@ -189,6 +189,47 @@ class TestCsvRowStore(unittest.TestCase):
                 if data.workbook is not None:
                     data.workbook.close()
 
+    def test_file_size_limit_is_checked_before_indexing(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "large.csv"
+            path.write_text("a,b\\n1,2\\n", encoding="utf-8")
+            with patch("src.services.data_reader.MAX_CSV_FILE_BYTES", 4):
+                with self.assertRaisesRegex(ValueError, "大き過ぎます"):
+                    read_csv(path)
+
+    def test_column_limit_is_enforced(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "wide.csv"
+            path.write_text("a,b,c\\n1,2,3\\n", encoding="utf-8")
+            with patch("src.services.data_reader.MAX_CSV_COLUMNS", 2):
+                with self.assertRaisesRegex(ValueError, "列数"):
+                    read_csv(path)
+
+    def test_row_limit_is_enforced_during_index_build(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "many.csv"
+            path.write_text("a,b\\n1,2\\n3,4\\n", encoding="utf-8")
+            with patch("src.domain.csv_row_store.MAX_CSV_ROWS", 1):
+                with self.assertRaisesRegex(ValueError, "行数"):
+                    read_csv(path)
+
+    def test_field_size_limit_is_enforced(self) -> None:
+        import csv
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "wide-field.csv"
+            path.write_text("a,b\\n1," + ("x" * 32) + "\\n", encoding="utf-8")
+            with patch("src.domain.csv_row_store.MAX_CSV_FIELD_CHARS", 16):
+                with self.assertRaises(csv.Error):
+                    read_csv(path)
+
     def test_close_is_idempotent_and_clears_cache(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "close-twice.csv"
