@@ -160,4 +160,4 @@ UI リファクタの前に、壊れにくい順に進める。各段階でテ�
 | 後回し可 | コマンドの型付き表現 | R-35 | 大 |
 | 後回し可 | xlsx 読込の高速化、CSV 区切り判定 | R-13, R-14 | 中（計測してから） |
 
-| R-18（⏳ Stage B-1）| ⚡ | NCC画像マッチのFFT・積分画像・倍率workerの作業配列が画面サイズに応じて増えるが、並列数にメモリ予算がない | 4K・複数画面相当でピークメモリが増大する可能性 | FFT shape / dtypeから画面保持分とworker単位の配列量を推定し、768 MiBのソフト予算でworker数を1〜3へ適応。合成負荷で時間・ピークRSSを別途計測 |
+| R-18（✅ Stage B-1 / PR #31）| ⚡ | NCC画像マッチのFFT・積分画像・倍率workerの作業配列が画面サイズに応じて増えるが、並列数にメモリ予算がない | 4K・複数画面相当でピークメモリが増大する可能性 | FFT shape / dtypeから画面保持分とworker単位の配列量を推定し、768 MiBのソフト予算でworker数を1〜3へ適応。Linux / Windows CI成功。実画面・ピークRSS測定は未実施 |\n| R-19（⏳ Stage B-2）| 🐛 | MainThreadDispatcherの無制限キューとclose/post競合 | UI更新遅延・メモリ増加・close後callback残留 | 通常2,048件 / 重要128件の有限キュー、通知種別ごとのcoalesce、重要通知のbackpressure、Conditionによるclose/post同期、pending/age/dropメトリクスを追加。Linux / Windows CI待ち |
