@@ -149,7 +149,7 @@ class ExcelData:
     """Excel / CSV から読み込んだヘッダーとデータ行。"""
 
     headers: list[str]
-    rows: Sequence[list[str]]]
+    rows: Sequence[list[str]]
     workbook: CellWorkbook | None = None
     raw_rows: list[list[CellRaw]] = field(default_factory=list)
 
