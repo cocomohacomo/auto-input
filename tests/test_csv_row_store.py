@@ -94,6 +94,141 @@ class TestCsvRowStore(unittest.TestCase):
             with self.assertRaises(ValueError):
                 len(store)
 
+    def test_same_size_edit_with_restored_mtime_is_detected(self) -> None:
+        import os
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "same-size.csv"
+            path.write_text("a,b\n11,22\n", encoding="utf-8")
+            data = read_csv(path)
+            try:
+                before = path.stat()
+                path.write_text("a,b\n33,44\n", encoding="utf-8")
+                os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+                with self.assertRaises(RuntimeError):
+                    _ = data.rows[0]
+            finally:
+                if data.workbook is not None:
+                    data.workbook.close()
+
+    def test_atomic_file_replacement_is_detected(self) -> None:
+        import os
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "replace.csv"
+            replacement = Path(directory) / "replacement.csv"
+            path.write_text("a,b\n1,2\n", encoding="utf-8")
+            data = read_csv(path)
+            replacement.write_text("a,b\n3,4\n", encoding="utf-8")
+            os.replace(replacement, path)
+            try:
+                with self.assertRaises(RuntimeError):
+                    len(data.rows)
+            finally:
+                if data.workbook is not None:
+                    data.workbook.close()
+
+    def test_iterator_detects_mutation_during_long_scan(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "during-iteration.csv"
+            path.write_text(
+                "a,b\n" + "".join(f"{i},v{i}\n" for i in range(600)),
+                encoding="utf-8",
+            )
+            data = read_csv(path)
+            iterator = iter(data.rows)
+            self.assertEqual(next(iterator), ["0", "v0"])
+            path.write_text("a,b\n" + "".join(f"{i},x{i}\n" for i in range(600)), encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                while True:
+                    next(iterator)
+            if data.workbook is not None:
+                data.workbook.close()
+
+    def test_concurrent_iteration_and_random_access_are_isolated(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "concurrent.csv"
+            path.write_text(
+                "id,value\n" + "".join(f"{i},value-{i}\n" for i in range(1200)),
+                encoding="utf-8",
+            )
+            data = read_csv(path)
+            try:
+                def scan() -> list[str]:
+                    return [row[0] for row in data.rows]
+
+                def random_reads() -> list[str]:
+                    return [data.rows[index][1] for index in range(1199, -1, -7)]
+
+                with ThreadPoolExecutor(max_workers=2) as executor:
+                    scan_future = executor.submit(scan)
+                    random_future = executor.submit(random_reads)
+                    scanned = scan_future.result()
+                    random_values = random_future.result()
+                self.assertEqual(scanned, [str(i) for i in range(1200)])
+                self.assertEqual(random_values, [f"value-{i}" for i in range(1199, -1, -7)])
+            finally:
+                if data.workbook is not None:
+                    data.workbook.close()
+
+    def test_oversized_row_is_not_retained_in_cache(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "oversized.csv"
+            path.write_text("id,value\n1," + ("x" * 2048) + "\n", encoding="utf-8")
+            data = read_csv(path)
+            try:
+                with patch("src.domain.csv_row_store.CACHE_MAX_BYTES", 256):
+                    self.assertEqual(len(data.rows[0][1]), 2048)
+                    self.assertEqual(data.rows.cached_row_count, 0)
+                    self.assertEqual(data.rows.cached_bytes, 0)
+            finally:
+                if data.workbook is not None:
+                    data.workbook.close()
+
+    def test_close_is_idempotent_and_clears_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "close-twice.csv"
+            path.write_text("a,b\n1,2\n", encoding="utf-8")
+            data = read_csv(path)
+            store = data.rows
+            _ = store[0]
+            store.close()
+            store.close()
+            self.assertEqual(store.cached_row_count, 0)
+            self.assertEqual(store.cached_bytes, 0)
+            with self.assertRaises(ValueError):
+                _ = store[0]
+
+    def test_cached_cell_lookup_still_validates_source(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cached-cell.csv"
+            path.write_text("a,b\n1,2\n", encoding="utf-8")
+            data = read_csv(path)
+            assert data.workbook is not None
+            self.assertEqual(data.workbook.resolve("cached-cell", "B2"), "2")
+            path.write_text("a,b\n3,4\n", encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                data.workbook.resolve("cached-cell", "B2")
+            data.workbook.close()
+
+    def test_sequence_reverse_and_slice_step(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sequence.csv"
+            path.write_text("a,b\n" + "".join(f"{i},v{i}\n" for i in range(8)), encoding="utf-8")
+            data = read_csv(path)
+            try:
+                self.assertEqual(list(reversed(data.rows)), [[str(i), f"v{i}"] for i in range(7, -1, -1)])
+                self.assertEqual(data.rows[1:7:2], [["1", "v1"], ["3", "v3"], ["5", "v5"]])
+                with self.assertRaises(IndexError):
+                    _ = data.rows[8]
+            finally:
+                if data.workbook is not None:
+                    data.workbook.close()
+
 
 if __name__ == "__main__":
     unittest.main()

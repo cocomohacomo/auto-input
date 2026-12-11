@@ -2,7 +2,7 @@
 
 作成日: 2026-12-11
 対象: Stage C / CSV・TSV読み込み
-状態: Stage 1実装・PRマージ済み。Stage 2はSQLite不採用のCSVファイルバックドRowStore方式で設計確定、実装前
+状態: Stage 1 / Stage 2A-2Eの基本実装はPR #39でmainへ反映済み。残課題のhardeningはPR準備中
 
 ## 背景
 
@@ -117,3 +117,33 @@ CSVにはExcelの数値・日付書式メタデータがない。CSVの `raw_row
 - 変更前後のピークRSS・読込後RSSを同一環境・同一データで比較（未実施。Stage 2判断前に必要）。
 - SPEC / ARCHITECTURE / CODE_REVIEW / PRODUCT_REVIEWを同時更新。
 - 実測していない性能目標や未実施の検証を完了扱いしない。
+
+
+## Stage 2 hardening implementation (PR review in progress)
+
+Implementation branch: `hardening/csv-rowstore-residuals`, PR #40. Linux / Windows CI Run `48810560916` succeeded; merge is pending.
+
+- Source mutation checks now compare device/inode/size/mtime/ctime and a BLAKE2b digest over fixed samples at the beginning, middle, and end of the source. This catches ordinary replacement, append/truncate, timestamp-restored edits at sampled regions, and common same-size edits. It is deliberately **not** a cryptographic proof that every byte is unchanged; arbitrary edits outside sampled regions on filesystems with weak metadata remain a documented residual limit.
+- Opened read streams are checked against current path metadata to close the stat/open race. The header captured by the initial encoding/dialect pass is compared with the header seen by index construction and iteration.
+- Iterators revalidate the source every 256 yielded logical records and on completion. Thus mutation detection during a long scan is bounded to at most one validation interval, not every row.
+- CellWorkbook now validates its backing source before returning even a cached cell or cached sheet grid. This closes the stale-value path that row-only checks could not detect.
+- Cache accounting uses shallow Python object sizes without UTF-8 re-encoding/copying values. A single row larger than the 8 MiB cache budget is returned but never retained. Parsing and returning that one field still requires memory proportional to the field size; the cache is not a hard process-RSS limit.
+- Added tests for restored-mtime edits, atomic replacement, mutation during iteration, concurrent sequential/random reads, oversized-row eviction, idempotent close, cached-cell invalidation, reverse iteration, stepped slices, and bounds errors.
+- Linux CI Run `48810560916` measured 100k / 500k / 1m rows. Environment: Ubuntu 26.04, Python 3.12, 4 columns. Results are below; values are one CI run, not a statistical benchmark.
+- The existing 100k benchmark is a post-change measurement only. No same-host/same-input legacy baseline is currently available, so no speedup percentage or memory-reduction ratio is claimed.
+- The rows usage audit found no production `append` / `extend` / item-assignment dependency in the searched call sites; production use is indexed access, length checks, iteration, and Sequence-based workbook access. CI type checks and the full suite remain the final compatibility gate.
+- The CSV source is reopened for bounded reads rather than holding a long-lived Windows file handle. Replacement behavior is exercised with `os.replace`; actual interactive Windows desktop behavior is outside this automated test.
+
+### Stage 2 completion status
+- Implementation and targeted regression tests: committed to the feature branch.
+- Linux: 1,189 passed / 4 skipped / 161 subtests; pyflakes, mypy, pip-audit passed. Windows: 1,191 passed / 2 skipped / 161 subtests; EXE build, `--self-check`, and ProductVersion `2.9.0` passed.
+- Linux performance (single CI run):
+
+| Rows | CSV bytes | Index/read (s) | Random 1,000 reads (s) | Peak RSS delta (KiB) | Checkpoints |
+|---:|---:|---:|---:|---:|---:|
+| 100,000 | 8,288,914 | 1.6091 | 0.3427 | 1,792 | 391 |
+| 500,000 | 41,888,914 | 8.1186 | 0.3452 | 2,176 | 1,954 |
+| 1,000,000 | 83,888,914 | 16.2679 | 0.3419 | 2,176 | 3,907 |
+
+Cache estimate remained 185,856 bytes / 512 rows in all three runs. `ru_maxrss` delta is a process high-water delta, not post-read current RSS. No same-environment legacy baseline exists, so relative memory reduction and speedup remain unquantified.
+- PR #40 merge is pending final diff review.

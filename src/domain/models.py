@@ -39,6 +39,11 @@ class CellWorkbook:
         repr=False,
         compare=False,
     )
+    _validate_source: Callable[[], None] | None = field(
+        default=None,
+        repr=False,
+        compare=False,
+    )
     _read_grid: Callable[[str], SheetGrid | None] | None = field(
         default=None,
         repr=False,
@@ -87,6 +92,7 @@ class CellWorkbook:
 
         if self._closed:
             return None
+        self.validate_source()
         key = sheet_name.casefold()
         if key not in self.sheet_name_map:
             return None
@@ -109,7 +115,16 @@ class CellWorkbook:
         """シート全体（使用範囲）を表示用グリッドで返す。"""
         if self._closed or self._read_grid is None:
             return None
+        self.validate_source()
         return self._read_grid(sheet_name)
+
+    def validate_source(self) -> None:
+        """遅延データソースが有効か確認する。キャッシュ返却前にも呼ぶ。"""
+        if self._closed:
+            return
+        validator = self._validate_source
+        if validator is not None:
+            validator()
 
     def close(self) -> None:
         """遅延読込用ブックとセルキャッシュを解放する。close は冪等。"""
@@ -120,6 +135,7 @@ class CellWorkbook:
         self._read_cell = None
         self._read_grid = None
         self._close_source = None
+        self._validate_source = None
         self.cells.clear()
         self._cell_cache_order.clear()
         if closer is not None:

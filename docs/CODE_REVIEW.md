@@ -176,3 +176,12 @@ UI リファクタの前に、壊れにくい順に進める。各段階でテ�
 **検証結果:** Linux / Windows PR CI成功。Linux pytest 1,173 passed / 4 skipped / 161 subtests passed。50,000行回帰テスト成功。Linux / Python 3.12の100,000行×4列合成CSVは読込0.1857秒、ピークRSS high-waterは読込前50,968 KiB、読込・表示後92,952 KiB（差分41,984 KiB）。raw_rows=0、キャッシュ1セル、シート表示2,000行。単発の現行測定であり、変更前比較・読込後current RSSではないため、メモリ削減率は未確定。
 
 **残課題:** `ExcelData.rows` は全件メモリ保持のまま。製品仕様としてSQLiteは不採用。次段階は元CSVを正本とするファイルバックドCsvRowStore（256行間隔の不透明seek cookie疎索引、最大512行・概算8MiBのLRU、Sequence互換API、ファイル変更検知、CellWorkbook.close()連動）。設計・必須テストは `docs/CSV_LARGE_DATA_PLAN_2026-12-11.md` を参照。rows参照監査とquoted newlineを含むtell/seek実証が未完了のため、まだ実装済みとは扱わない。
+
+
+## 2026-12-12 follow-up: CsvRowStore residual hardening
+
+PR implementation is in progress on `hardening/csv-rowstore-residuals`. Added source metadata plus sampled-content fingerprints, open/path race checks, expected-header consistency, periodic iterator validation, and source validation before cached CellWorkbook values/grids are returned. Cache size accounting no longer re-encodes strings, and individually oversized rows are not retained.
+
+Regression coverage now includes same-size edits with restored mtime, atomic replace, edits during a long iterator, parallel iterator/random reads, oversized cache rows, close idempotency, cached-cell invalidation, and Sequence reverse/slice behavior. Linux CI adds 500,000- and 1,000,000-row benchmark runs after the existing 100,000-row run.
+
+**Limitations stated explicitly:** sampled hashing does not detect arbitrary modifications outside sampled regions when filesystem metadata is also forged; parsing a huge individual field still requires proportional transient memory; 8 MiB is a shallow cache estimate, not an RSS cap. PR CI Run `48810560916` succeeded on Linux and Windows. Linux: 1,189 passed / 4 skipped / 161 subtests; pyflakes, mypy, and pip-audit passed. Windows: 1,191 passed / 2 skipped / 161 subtests; EXE build, `--self-check`, and ProductVersion `2.9.0` passed. Linux 100k / 500k / 1m read times were 1.6091 / 8.1186 / 16.2679 seconds; random 1,000-access times were 0.3427 / 0.3452 / 0.3419 seconds; peak RSS high-water deltas were 1,792 / 2,176 / 2,176 KiB. These are single-run CI values, not current RSS. No same-environment legacy baseline exists, so no relative improvement claim is made. SQLite, DB, sidecar, and temporary DB remain excluded.
