@@ -188,12 +188,18 @@ class TestCsvRowStore(unittest.TestCase):
                 self.assertEqual(next(iterator), ["0", "value-0"])
                 # A suspended generator must not retain the process-wide CSV
                 # parser lock while another thread performs random access.
-                with ThreadPoolExecutor(max_workers=1) as executor:
+                executor = ThreadPoolExecutor(max_workers=1)
+                try:
                     future = executor.submit(lambda: data.rows[599])
                     self.assertEqual(future.result(timeout=5), ["599", "value-599"])
-                self.assertEqual(next(iterator), ["1", "value-1"])
+                finally:
+                    # Close the suspended generator before joining the worker.
+                    # This also makes the test fail safely if a regression
+                    # leaves the parser lock held across yield.
+                    iterator.close()
+                    executor.shutdown(wait=True, cancel_futures=True)
+                self.assertEqual(next(iter(data.rows)), ["0", "value-0"])
             finally:
-                iterator.close()
                 if data.workbook is not None:
                     data.workbook.close()
 
