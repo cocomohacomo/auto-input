@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -233,16 +234,30 @@ def atomic_write_text(path: Path, text: str) -> None:
 
 
 def _atomic_write_text(path: Path, text: str) -> None:
-    """同じフォルダの一時ファイルへ書いてから置換する。"""
+    """同一ディレクトリの一意な一時ファイルへ書き、閉じてから置換する。"""
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".tmp")
-    temporary.write_text(text, encoding="utf-8")
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{path.name}.",
+        suffix=".tmp",
+        dir=path.parent,
+    )
+    temporary = Path(temporary_name)
     try:
+        stream = os.fdopen(descriptor, "w", encoding="utf-8")
+        descriptor = -1
+        with stream:
+            stream.write(text)
+            stream.flush()
+        # Windows では開いたままの一時ファイルを replace できないため、close 後に置換する。
         os.replace(temporary, path)
-    except OSError:
+    except BaseException:
+        if descriptor >= 0:
+            try:
+                os.close(descriptor)
+            except OSError:
+                pass
         try:
-            if temporary.exists():
-                temporary.unlink()
+            temporary.unlink()
         except OSError:
             pass
         raise
