@@ -15,7 +15,7 @@ Auto-Input は実行の記録を `Auto-Input.log`（データフォルダ。既�
 ## 書くもの
 
 - 起動・終了、シナリオの開始・終了・停止の理由、行ごとの結果（成功・失敗・飛ばした）
-- エラーの種類と文言、呼び出し位置（traceback。ファイルの場所は上と同じく伏せる）
+- エラーの種類と呼び出し位置（ファイル名・行番号・関数名）。例外メッセージ、例外repr、traceback本文は記録しない
 - 設定の変更（ログ段階など、値そのものではない項目）
 - 仮想キーコード（ホットキーの登録失敗など）
 
@@ -29,5 +29,6 @@ Auto-Input は実行の記録を `Auto-Input.log`（データフォルダ。既�
 ## 開発者向け
 
 - 広い `except Exception` で例外を受けるときは、必ずログへ書くか投げ直す（`tests/test_exception_policy.py` で確かめる）
-- 例外を書くときは `app_log.write_exception(level, event, exc)` を使う
+- 例外を書くときは `app_log.write_exception(level, event, exc)` を使う。例外メッセージ・repr・traceback本文はログへ渡さず、型と安全なスタック位置だけを記録する
+- `app_log.write` / `debug_log` の `error`・`exception`・`traceback` フィールドは出力境界で伏せる。stdout・独自debugファイルも同じ加工を通す
 - 新しいログ項目に、送る値・ファイルの場所・ウィンドウのタイトルを入れない。ファイルの場所は自動で伏せられるが、値は伏せられない

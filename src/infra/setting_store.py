@@ -6,6 +6,8 @@ import json
 import os
 import shutil
 import tempfile
+import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -233,6 +235,25 @@ def atomic_write_text(path: Path, text: str) -> None:
 
 
 
+# 一時ファイルの作成は並行化し、Windowsで競合しやすい最終置換だけを直列化する。
+_ATOMIC_REPLACE_LOCK = threading.Lock()
+
+
+def _replace_atomically_with_retry(temporary: Path, destination: Path) -> None:
+    """Windows の一時的な共有違反を限定的に再試行して置換する。"""
+    delays = (0.01, 0.02, 0.04, 0.08, 0.16)
+    for attempt, delay in enumerate((*delays, None)):
+        try:
+            with _ATOMIC_REPLACE_LOCK:
+                os.replace(temporary, destination)
+            return
+        except PermissionError as exc:
+            # Windows の共有違反・アクセス競合だけを再試行する。
+            if getattr(exc, "winerror", None) not in (5, 32) or delay is None:
+                raise
+            time.sleep(delay)
+
+
 def _atomic_write_text(path: Path, text: str) -> None:
     """同一ディレクトリの一意な一時ファイルへ書き、閉じてから置換する。"""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -249,7 +270,7 @@ def _atomic_write_text(path: Path, text: str) -> None:
             stream.write(text)
             stream.flush()
         # Windows では開いたままの一時ファイルを replace できないため、close 後に置換する。
-        os.replace(temporary, path)
+        _replace_atomically_with_retry(temporary, path)
     except BaseException:
         if descriptor >= 0:
             try:

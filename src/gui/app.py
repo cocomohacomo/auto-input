@@ -129,18 +129,18 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
 
     def _report_callback_exception(self, exc_type, exc, tb) -> None:  # noqa: ANN001 - Tk の決まった引数
         """ボタンなどの処理で起きた想定外のエラーを、ログとステータスバーへ出す。"""
-        import traceback
+        from src.infra.app_log import write_exception
+        from src.infra.log_privacy import safe_exception_fields
 
-        from src.infra.app_log import write
-
-        detail = "".join(traceback.format_exception(exc_type, exc, tb))
-        write("error", "gui.callback_exception", error=repr(exc), traceback=detail)
-        debug_log("gui.callback_exception", error=repr(exc), traceback=detail)
+        write_exception("error", "gui.callback_exception", exc, with_traceback=True)
+        debug_log("gui.callback_exception", **safe_exception_fields(exc, tb))
         try:
-            self.controller.state.status_message = f"操作中にエラーが起きました: {exc}（ログに記録しました）"
+            self.controller.state.status_message = (
+                f"操作中にエラーが起きました（{exc_type.__name__}）。ログに記録しました。"
+            )
             self.controller.notify_change()
         except Exception as report_exc:  # noqa: BLE001 - 報告の失敗で二重に落とさない
-            write("warning", "gui.callback_exception_report_failed", error=repr(report_exc))
+            write_exception("warning", "gui.callback_exception_report_failed", report_exc)
 
     def _ui_alive(self) -> bool:
         """ウィンドウが破棄されたあとの更新を止める。画面スレッドからだけ呼ぶ。"""

@@ -12,11 +12,11 @@ from __future__ import annotations
 
 import sys
 import threading
-import traceback
 from collections.abc import Callable
 from types import TracebackType
 
 from src.infra import app_log
+from src.infra.log_privacy import safe_exception_fields
 
 TITLE = "Auto-Input"
 MB_ICONERROR = 0x10
@@ -24,16 +24,12 @@ MB_ICONERROR = 0x10
 _installed = False
 
 
-def _detail(exc_type: type[BaseException], exc: BaseException, tb: TracebackType | None) -> str:
-    return "".join(traceback.format_exception(exc_type, exc, tb))
-
-
 def failure_message(exc: BaseException, *, starting: bool) -> str:
     """想定外のエラーで止まったときに出す文言。"""
     head = "Auto-Input を起動できませんでした。" if starting else "Auto-Input で想定外のエラーが起きました。"
     return (
         f"{head}\n\n"
-        f"{type(exc).__name__}: {exc}\n\n"
+        f"エラー種別: {type(exc).__name__}\n\n"
         f"詳しい内容はログに記録しました:\n{app_log.log_path()}\n\n"
         "解決しないときは、このログを添えてお問い合わせください。"
     )
@@ -55,7 +51,8 @@ def log_exception(event: str, exc_type: type[BaseException], exc: BaseException,
     if previous == "off":
         app_log.configure("error")
     try:
-        app_log.write("error", event, error=f"{exc_type.__name__}: {exc}", traceback=_detail(exc_type, exc, tb))
+        fields = safe_exception_fields(exc, tb)
+        app_log.write("error", event, **fields)
     finally:
         if previous == "off":
             app_log.configure(previous)
