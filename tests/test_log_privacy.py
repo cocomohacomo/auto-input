@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from src.domain.nav_parse import parse_nav_line
 from src.infra import app_log
-from src.infra.log_privacy import loggable_token, mask_paths
+from src.infra.log_privacy import loggable_token, mask_paths, safe_exception_fields, safe_log_fields
 
 
 class TestLogPrivacy(unittest.TestCase):
@@ -25,6 +25,29 @@ class TestLogPrivacy(unittest.TestCase):
         self.assertEqual(loggable_token("text:秘密の値"), "text:<4 chars>")
         self.assertEqual(loggable_token("tab"), "tab")
         self.assertEqual([loggable_token(t) for t in parse_nav_line("[Tab],[Data:1]")], ["tab", "table:1"])
+
+    def test_exception_fields_do_not_include_message_or_source_line(self) -> None:
+        secret = "CUSTOMER_CELL_SECRET_7391"
+        try:
+            raise ValueError(f"invalid value: {secret}")
+        except ValueError as exc:
+            fields = safe_exception_fields(exc)
+        rendered = repr(fields)
+        self.assertIn("ValueError", rendered)
+        self.assertNotIn(secret, rendered)
+        self.assertNotIn("invalid value", rendered)
+
+    def test_sensitive_field_names_are_redacted(self) -> None:
+        fields = safe_log_fields({
+            "error": "cell secret",
+            "traceback": "traceback with secret",
+            "error_type": "ValueError",
+            "event_id": "E123",
+        })
+        self.assertEqual(fields["error"], "<redacted>")
+        self.assertEqual(fields["traceback"], "<redacted>")
+        self.assertEqual(fields["error_type"], "ValueError")
+        self.assertEqual(fields["event_id"], "E123")
 
     def test_log_lines_are_masked(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
