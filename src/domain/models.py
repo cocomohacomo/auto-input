@@ -7,6 +7,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 import threading
+from typing import Any
 
 from src.domain.cell_value import CellRaw
 from src.domain.flow_control import FlowControl
@@ -57,7 +58,7 @@ class CellWorkbook:
         compare=False,
     )
     _closed: bool = field(default=False, init=False, repr=False, compare=False)
-    _lock: threading.RLock = field(
+    _lock: Any = field(
         default_factory=threading.RLock,
         init=False,
         repr=False,
