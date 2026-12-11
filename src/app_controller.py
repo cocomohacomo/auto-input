@@ -93,10 +93,20 @@ class AppController(
         self._main_thread_runner = runner
         self._engine.set_ui_thread_invoke(self._invoke_on_main_sync)
 
-    def _schedule_main(self, callback: Callable[[], None]) -> None:
+    def _schedule_main(
+        self,
+        callback: Callable[[], None],
+        *,
+        key: object | None = None,
+        important: bool = False,
+    ) -> None:
         if self._closing:
             return
         if self._main_thread_runner:
+            if key is not None:
+                setattr(callback, "_dispatcher_key", key)
+            if important:
+                setattr(callback, "_dispatcher_important", True)
             self._main_thread_runner(callback)
         else:
             callback()

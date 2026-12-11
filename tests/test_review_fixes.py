@@ -62,6 +62,102 @@ class TestMainThreadDispatcher(unittest.TestCase):
         self.assertEqual(len(scheduled), 1)  # 閉じたあとは予約し直さない
 
 
+    def test_queue_is_bounded_and_counts_dropped_normal_tasks(self) -> None:
+        dispatcher = MainThreadDispatcher(lambda _ms, _fn: None, max_pending=2)
+        ran: list[int] = []
+        self.assertTrue(dispatcher.post(lambda: ran.append(1)))
+        self.assertTrue(dispatcher.post(lambda: ran.append(2)))
+        self.assertFalse(dispatcher.post(lambda: ran.append(3)))
+        self.assertEqual(dispatcher.pending_count, 2)
+        self.assertEqual(dispatcher.dropped_count, 1)
+        self.assertEqual(dispatcher.run_pending(), 2)
+        self.assertEqual(ran, [1, 2])
+
+    def test_coalesced_updates_keep_latest_callback_and_one_queue_slot(self) -> None:
+        dispatcher = MainThreadDispatcher(lambda _ms, _fn: None, max_pending=2)
+        ran: list[int] = []
+        self.assertTrue(dispatcher.post(lambda: ran.append(1), key="progress"))
+        self.assertTrue(dispatcher.post(lambda: ran.append(2), key="progress"))
+        self.assertTrue(dispatcher.post(lambda: ran.append(3), key="row"))
+        self.assertEqual(dispatcher.pending_count, 2)
+        self.assertEqual(dispatcher.run_pending(), 2)
+        self.assertEqual(ran, [2, 3])
+
+    def test_important_tasks_run_before_normal_tasks(self) -> None:
+        dispatcher = MainThreadDispatcher(lambda _ms, _fn: None)
+        ran: list[str] = []
+        dispatcher.post(lambda: ran.append("normal"))
+        dispatcher.post(lambda: ran.append("terminal"), key="terminal", important=True)
+        self.assertEqual(dispatcher.run_pending(), 2)
+        self.assertEqual(ran, ["terminal", "normal"])
+
+    def test_important_tasks_apply_backpressure_instead_of_dropping(self) -> None:
+        dispatcher = MainThreadDispatcher(lambda _ms, _fn: None, max_important=1)
+        ran: list[int] = []
+        accepted: list[bool] = []
+        self.assertTrue(dispatcher.post(lambda: ran.append(1), key="terminal", important=True))
+
+        worker = threading.Thread(
+            target=lambda: accepted.append(
+                dispatcher.post(lambda: ran.append(2), key="warning", important=True)
+            )
+        )
+        worker.start()
+        # The producer cannot exceed the reserved queue capacity.
+        self.assertEqual(dispatcher.pending_count, 1)
+        dispatcher.run_pending(limit=1)
+        worker.join(timeout=2)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(accepted, [True])
+        self.assertEqual(dispatcher.pending_count, 1)
+        dispatcher.run_pending()
+        self.assertEqual(ran, [1, 2])
+
+    def test_close_releases_important_producer_waiting_for_capacity(self) -> None:
+        dispatcher = MainThreadDispatcher(lambda _ms, _fn: None, max_important=1)
+        accepted: list[bool] = []
+        dispatcher.post(lambda: None, key="first", important=True)
+        worker = threading.Thread(
+            target=lambda: accepted.append(
+                dispatcher.post(lambda: None, key="second", important=True)
+            )
+        )
+        worker.start()
+        dispatcher.close()
+        worker.join(timeout=2)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(accepted, [False])
+        self.assertEqual(dispatcher.pending_count, 0)
+
+    def test_close_and_post_are_synchronized(self) -> None:
+        dispatcher = MainThreadDispatcher(lambda _ms, _fn: None, max_pending=5000)
+        barrier = threading.Barrier(3)
+        accepted: list[bool] = []
+
+        def producer() -> None:
+            barrier.wait()
+            for _ in range(1000):
+                accepted.append(dispatcher.post(lambda: None))
+
+        workers = [threading.Thread(target=producer) for _ in range(2)]
+        for worker in workers:
+            worker.start()
+        barrier.wait()
+        dispatcher.close()
+        for worker in workers:
+            worker.join()
+        self.assertTrue(dispatcher.closed)
+        self.assertEqual(dispatcher.pending_count, 0)
+        self.assertFalse(dispatcher.post(lambda: None))
+        self.assertEqual(dispatcher.run_pending(), 0)
+
+    def test_queue_age_metric_updates_when_task_is_drained(self) -> None:
+        dispatcher = MainThreadDispatcher(lambda _ms, _fn: None)
+        dispatcher.post(lambda: None)
+        dispatcher.run_pending()
+        self.assertGreaterEqual(dispatcher.max_queue_age_ms, 0.0)
+
+
 class TestRecentTokens(unittest.TestCase):
     """R-10: カンマを含むコマンドを分断しない。"""
 
