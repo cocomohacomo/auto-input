@@ -11,7 +11,7 @@ from src.domain.nav_parse import (
     normalize_nav_line,
     parse_nav_line,
 )
-from src.infra.image_match.result import ImageMatchError
+from src.infra.image_match.result import ImageMatchError, ImageMatchNotFound
 from src.messages import IMAGE_MISS_SKIPPED
 
 
@@ -68,7 +68,7 @@ class TestImageSkipExecution(unittest.TestCase):
     ) -> None:
         from src.infra.image_click import press_image_token
 
-        locate.side_effect = ImageMatchError("画像が見つかりません")
+        locate.side_effect = ImageMatchNotFound("画像が見つかりません")
         result = press_image_token(
             "image:1:skip",
             templates={},
