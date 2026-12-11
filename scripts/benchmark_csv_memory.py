@@ -88,6 +88,7 @@ def main() -> int:
             "random_access_seconds": round(random_access_seconds, 4),
             "row_cache_entries": data.rows.cached_row_count,
             "row_checkpoint_count": data.rows.checkpoint_count,
+            "row_cache_estimated_bytes": data.rows.cached_bytes,
             "peak_rss_kib_before_read": rss_before,
             "peak_rss_kib_after_read_and_view": peak_rss_kib(),
             "peak_rss_delta_kib": max(0, peak_rss_kib() - rss_before),
