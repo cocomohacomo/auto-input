@@ -55,8 +55,11 @@ _MIN_TEMPLATE_SIDE = 4
 _EXACT_MATCH_SCORE = 0.98
 _AMBIGUITY_MARGIN = 0.03
 _EPSILON = np.finfo(np.float64).eps
-# 並列に調べる倍率の数の上限（1 倍率あたり、画面の数倍の作業配列を使う）。
+# 並列に調べる倍率の数の上限。
 _MAX_WORKERS = 3
+# 画面FFT・積分画像・倍率ごとの一時配列を含む推定作業メモリの予算。
+# worker 数を絞るためのソフト上限で、プロセス全体のRSS上限ではない。
+_MATCH_MEMORY_BUDGET_BYTES = 768 * 1024 * 1024
 
 
 def _fast_len(n: int) -> int:
@@ -256,7 +259,13 @@ class ImageMatchEngine:
         rest = fitting[1:]
         exact = first_scale == 1.0 and first.score >= max(confidence, _EXACT_MATCH_SCORE)
         if rest and not exact:
-            matches.extend(_map_in_order(evaluate, [tpl for _, tpl in rest]))
+            matches.extend(
+                _map_in_order(
+                    evaluate,
+                    [tpl for _, tpl in rest],
+                    workers=_worker_count(len(rest), sh, sw),
+                )
+            )
 
         best = matches[0]
         for match in matches[1:]:
@@ -307,19 +316,54 @@ class _ScaleMatch:
         return cls(score=score, x=x, y=y, width=tw, height=th, second=second)
 
 
-def _worker_count(tasks: int) -> int:
-    return max(1, min(tasks, _MAX_WORKERS, os.cpu_count() or 1))
+def _estimate_screen_memory_bytes(height: int, width: int) -> int:
+    """_Screen が保持する FFT スペクトルと2枚の積分画像の概算バイト数。"""
+    fft_h, fft_w = _fast_len(height), _fast_len(width)
+    spectrum = fft_h * (fft_w // 2 + 1) * np.dtype(np.complex128).itemsize
+    integral = (height + 1) * (width + 1) * np.dtype(np.float64).itemsize * 2
+    return spectrum + integral
+
+
+def _estimate_worker_memory_bytes(height: int, width: int) -> int:
+    """1倍率のFFT・相関・窓統計で同時に必要となる配列の保守的概算。"""
+    fft_h, fft_w = _fast_len(height), _fast_len(width)
+    fft_spectrum = fft_h * (fft_w // 2 + 1) * np.dtype(np.complex128).itemsize
+    fft_result = fft_h * fft_w * np.dtype(np.float64).itemsize
+    # numerator/result/window sums と NumPy の式評価時の一時領域を見込む。
+    window_arrays = height * width * np.dtype(np.float64).itemsize * 5
+    return fft_spectrum + fft_result + window_arrays
+
+
+def _worker_count(
+    tasks: int,
+    height: int | None = None,
+    width: int | None = None,
+    *,
+    budget_bytes: int | None = None,
+) -> int:
+    """画面サイズに応じ、推定作業メモリ予算内で倍率の並列数を決める。"""
+    workers = max(1, min(tasks, _MAX_WORKERS, os.cpu_count() or 1))
+    if height is None or width is None or tasks <= 1:
+        return workers
+    budget = _MATCH_MEMORY_BUDGET_BYTES if budget_bytes is None else budget_bytes
+    base = _estimate_screen_memory_bytes(height, width)
+    per_worker = max(1, _estimate_worker_memory_bytes(height, width))
+    available = max(0, budget - base)
+    budget_workers = max(1, available // per_worker)
+    return min(workers, int(budget_workers))
 
 
 def _map_in_order(
     fn: Callable[[np.ndarray], _ScaleMatch],
     items: list[np.ndarray],
+    *,
+    workers: int | None = None,
 ) -> list[_ScaleMatch]:
     """fn を並列に適用し、items の順に結果を返す。1 つでも例外なら残りを取り消して送出。"""
-    workers = _worker_count(len(items))
-    if workers == 1:
+    worker_count = _worker_count(len(items)) if workers is None else max(1, min(len(items), workers))
+    if worker_count == 1:
         return [fn(item) for item in items]
-    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="image-match") as pool:
+    with ThreadPoolExecutor(max_workers=worker_count, thread_name_prefix="image-match") as pool:
         futures = [pool.submit(fn, item) for item in items]
         try:
             return [future.result() for future in futures]
