@@ -220,9 +220,7 @@ class SettingsRepository:
 
 # 既存呼び出し元向けの互換ファサード。可変状態の正本は repository 側に置く。
 _default_repository = SettingsRepository()
-_active: SettingFile | None = None
-_load_warning: str | None = None
-_config_write_blocked = False
+_active: SettingFile | None = None  # private legacy-test compatibility mirror
 
 
 def _sync_legacy_cache_reset() -> None:
@@ -232,8 +230,6 @@ def _sync_legacy_cache_reset() -> None:
 
 
 def consume_load_warning() -> str | None:
-    global _load_warning
-    _load_warning = None
     return _default_repository.consume_load_warning()
 
 
@@ -317,11 +313,9 @@ def _load_from_disk() -> SettingFile:
 
 def reset_cache() -> None:
     """テスト用にメモリキャッシュをクリアする（従来どおり config も削除）。"""
-    global _active, _load_warning, _config_write_blocked
+    global _active
     _default_repository.reset_cache()
     _active = None
-    _load_warning = None
-    _config_write_blocked = False
 
 
 def load_settings() -> SettingFile:
@@ -329,9 +323,6 @@ def load_settings() -> SettingFile:
     global _active
     _sync_legacy_cache_reset()
     _active = _default_repository.load_settings()
-    global _load_warning, _config_write_blocked
-    _load_warning = _default_repository._load_warning
-    _config_write_blocked = _default_repository._config_write_blocked
     return _active
 
 
@@ -436,7 +427,7 @@ def save_settings(
     **changes: Any,
 ) -> None:
     """既定リポジトリへの互換ファサード。"""
-    global _active, _config_write_blocked
+    global _active
     _sync_legacy_cache_reset()
     _default_repository.save_settings(
         data_folder,
@@ -447,7 +438,6 @@ def save_settings(
         **changes,
     )
     _active = _default_repository._active
-    _config_write_blocked = _default_repository._config_write_blocked
 
 
 def scenario_json_text(settings: SettingFile | None = None) -> str:
