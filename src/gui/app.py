@@ -159,7 +159,10 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
         """
         if self._closed:
             return
-        self._dispatcher.post(fn)  # type: ignore[arg-type]
+        self._dispatcher.post(
+            fn,  # type: ignore[arg-type]
+            key="refresh" if getattr(fn, "__name__", "") == "_refresh_ui" else None,
+        )
 
     def _run_pane_column_sync(self) -> None:
         self._resize_sync_after_id = None
