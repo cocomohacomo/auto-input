@@ -707,7 +707,7 @@ class TestConfigBackwardCompatibility(unittest.TestCase):
                     loaded.commands,
                 )
                 saved = json.loads(path.read_text(encoding="utf-8"))
-                setting_store._active = None
+                setting_store.clear_cache()
                 again = setting_store.load_settings()
             self.assertEqual(saved["version"], 3)
             self.assertNotIn("app_mode", saved)
@@ -818,7 +818,7 @@ class TestConfigBackwardCompatibility(unittest.TestCase):
                     [""],
                     log_level="debug",
                 )
-                setting_store._active = None
+                setting_store.clear_cache()
                 again = setting_store.load_settings()
             self.assertEqual(again.log_level, "debug")
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -836,7 +836,7 @@ class TestConfigBackwardCompatibility(unittest.TestCase):
                 "src.infra.setting_store.config_path",
                 return_value=path,
             ):
-                setting_store._active = None
+                setting_store.clear_cache()
                 setting_store.save_settings(
                     "",
                     "Ctrl+Shift+I",
@@ -847,7 +847,7 @@ class TestConfigBackwardCompatibility(unittest.TestCase):
                     notify_on_finish=True,
                     hardware_key_step_delay_ms=75,
                 )
-                setting_store._active = None
+                setting_store.clear_cache()
                 loaded = setting_store.load_settings()
             self.assertEqual(loaded.on_empty_data, "error")
             self.assertTrue(loaded.stop_on_user_input)
@@ -906,3 +906,65 @@ class TestSaveSettingsTable(unittest.TestCase):
         state = AppState()
         for name in setting_store.STATE_FIELDS:
             self.assertTrue(hasattr(state, name), name)
+
+class TestSettingsRepositoryIsolation(unittest.TestCase):
+    """SettingsRepository のインスタンス間で状態が混線しないこと。"""
+
+    def test_paths_and_cached_settings_are_independent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path_a = Path(tmp) / "a" / "config.json"
+            path_b = Path(tmp) / "b" / "config.json"
+            repo_a = setting_store.SettingsRepository(path_a)
+            repo_b = setting_store.SettingsRepository(lambda: path_b)
+
+            loaded_a = repo_a.load_settings()
+            loaded_b = repo_b.load_settings()
+            self.assertIsNot(loaded_a, loaded_b)
+
+            repo_a.save_settings("folder-a", "Ctrl+Shift+I", 100, ["[Tab]"])
+            self.assertEqual(repo_a.load_settings().data_folder, "folder-a")
+            self.assertEqual(repo_b.load_settings().data_folder, "")
+            self.assertTrue(path_a.exists())
+            self.assertFalse(path_b.exists())
+
+    def test_load_warning_is_independent_between_instances(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            corrupt_path = Path(tmp) / "corrupt.json"
+            valid_path = Path(tmp) / "valid.json"
+            corrupt_path.write_text("{broken", encoding="utf-8")
+            valid_path.write_text(
+                json.dumps({"version": 3, "flows": [{"command": ""}]}),
+                encoding="utf-8",
+            )
+            corrupt_repo = setting_store.SettingsRepository(corrupt_path)
+            valid_repo = setting_store.SettingsRepository(valid_path)
+
+            corrupt_repo.load_settings()
+            valid_repo.load_settings()
+
+            warning = corrupt_repo.consume_load_warning()
+            self.assertIsNotNone(warning)
+            self.assertIn("壊れていた", warning or "")
+            self.assertIsNone(valid_repo.consume_load_warning())
+            self.assertIsNone(corrupt_repo.consume_load_warning())
+
+    def test_write_blocked_state_is_independent_between_instances(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            blocked_path = Path(tmp) / "config.json"
+            blocked_path.mkdir()
+            writable_path = Path(tmp) / "other" / "config.json"
+            blocked_repo = setting_store.SettingsRepository(blocked_path)
+            writable_repo = setting_store.SettingsRepository(writable_path)
+
+            blocked_repo.load_settings()
+            with self.assertRaises(OSError):
+                blocked_repo.save_settings("", "Ctrl+Shift+I", 100, [""])
+            writable_repo.save_settings(
+                "writable",
+                "Ctrl+Shift+I",
+                100,
+                [""],
+            )
+            self.assertTrue(writable_path.exists())
+            self.assertEqual(writable_repo.load_settings().data_folder, "writable")
+
