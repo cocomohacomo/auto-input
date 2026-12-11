@@ -19,7 +19,12 @@ from PIL import Image
 
 from src.domain.image_template import ImageTemplate
 from src.domain.models import ExecutionContext, WindowTarget
-from src.infra.image_match.result import ImageMatchError, ImageMatchNotFound, ImageMatchTimeout, MatchResult
+from src.infra.image_match.result import (
+    ImageMatchError,
+    ImageMatchNotFound,
+    ImageMatchTimeout,
+    MatchResult,
+)
 from src.infra.image_match.runner import (
     LOCATE_TIMEOUT_MAX_SEC,
     LOCATE_TIMEOUT_SEC,
