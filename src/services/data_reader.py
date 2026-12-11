@@ -363,7 +363,7 @@ def read_csv(path: str | Path) -> ExcelData:
     """CSV をストリーミング読込する（1 行目 = ヘッダー）。
 
     文字コード候補と区切り推定は従来どおり。全ファイルの bytes / decoded text /
-    parsed rows を同時に保持せず、最終的な ExcelData.rows だけを蓄積する。
+    parsed rows を同時に保持せず、最終的な ExcelData.rows / raw_rows を直接生成する。
     """
     file_path = Path(path)
     if not file_path.exists():
@@ -388,7 +388,7 @@ def read_csv(path: str | Path) -> ExcelData:
                     nonlocal total_chars, replacement_chars
                     for line in stream:
                         total_chars += len(line)
-                        replacement_chars += line.count("\\ufffd")
+                        replacement_chars += line.count("\ufffd")
                         yield line
 
                 reader = csv.reader(counted_lines(), dialect)
