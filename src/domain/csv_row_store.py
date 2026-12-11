@@ -107,8 +107,12 @@ class CsvRowStore(Sequence[list[str]]):
         try:
             stat = os.fstat(stream.fileno())
             path_stat = self.path.stat()
-            opened = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
-            current = (path_stat.st_dev, path_stat.st_ino, path_stat.st_size, path_stat.st_mtime_ns, path_stat.st_ctime_ns)
+            # Windows may report different inode/ctime metadata for a path
+            # lookup and an already-open handle. Compare stable content metadata
+            # here; the path fingerprint below additionally checks identity and
+            # sampled contents to detect replacement without rejecting valid files.
+            opened = (stat.st_size, stat.st_mtime_ns)
+            current = (path_stat.st_size, path_stat.st_mtime_ns)
             if opened != current or self._stat_fingerprint() != self._fingerprint:
                 raise RuntimeError("CSVファイルが読み込み後に変更されました。再読込してください。")
             return stream
