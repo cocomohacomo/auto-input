@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import csv
 import io
+from bisect import bisect_right
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -69,22 +71,60 @@ def _normalize_rows(
     )
 
 
-def _merge_origin_map(
-    sheet: Worksheet,
-) -> dict[tuple[int, int], tuple[int, int]]:
-    mapping: dict[tuple[int, int], tuple[int, int]] = {}
-    for merged in sheet.merged_cells.ranges:
-        origin = (merged.min_row, merged.min_col)
-        for row, col in merged.cells:
-            mapping[(row, col)] = origin
-    return mapping
+class _MergeOriginIndex:
+    """結合範囲を矩形のまま保持し、セル座標から左上原点を検索する。"""
+
+    def __init__(
+        self,
+        ranges: list[tuple[int, int, int, int, tuple[int, int]]],
+    ) -> None:
+        # (min_row, min_col, max_row, max_col, origin)。セル数ではなく
+        # 結合範囲数に比例するメモリだけを使用する。
+        self._ranges = sorted(ranges, key=lambda item: (item[0], item[1]))
+        self._min_rows = [item[0] for item in self._ranges]
+        self._prefix_max_rows: list[int] = []
+        max_row = 0
+        for item in self._ranges:
+            max_row = max(max_row, item[2])
+            self._prefix_max_rows.append(max_row)
+
+    def __len__(self) -> int:
+        return len(self._ranges)
+
+    def get(
+        self,
+        coordinate: tuple[int, int],
+        default: tuple[int, int] | None = None,
+    ) -> tuple[int, int] | None:
+        row, column = coordinate
+        index = bisect_right(self._min_rows, row) - 1
+        while index >= 0 and self._prefix_max_rows[index] >= row:
+            min_row, min_col, max_row, max_col, origin = self._ranges[index]
+            if min_row <= row <= max_row and min_col <= column <= max_col:
+                return origin
+            index -= 1
+        return default
+
+
+def _merge_origin_map(sheet: Worksheet) -> _MergeOriginIndex:
+    ranges = [
+        (
+            merged.min_row,
+            merged.min_col,
+            merged.max_row,
+            merged.max_col,
+            (merged.min_row, merged.min_col),
+        )
+        for merged in sheet.merged_cells.ranges
+    ]
+    return _MergeOriginIndex(ranges)
 
 
 def _cell_raw_value(
     sheet: Worksheet,
     row: int,
     column: int,
-    merge_map: dict[tuple[int, int], tuple[int, int]],
+    merge_map: Mapping[tuple[int, int], tuple[int, int]] | _MergeOriginIndex,
 ) -> CellRaw:
     origin = merge_map.get((row, column), (row, column))
     cell = sheet.cell(origin[0], origin[1])
@@ -95,7 +135,7 @@ def _cell_display_value(
     sheet: Worksheet,
     row: int,
     column: int,
-    merge_map: dict[tuple[int, int], tuple[int, int]],
+    merge_map: Mapping[tuple[int, int], tuple[int, int]] | _MergeOriginIndex,
 ) -> str:
     raw = _cell_raw_value(sheet, row, column, merge_map)
     return format_cell_value(raw.value, raw.number_format, "display")
@@ -440,17 +480,19 @@ def _require_xlrd() -> Any:
     return xlrd
 
 
-def _xls_merge_origin_map(
-    sheet: Any,
-) -> dict[tuple[int, int], tuple[int, int]]:
-    mapping: dict[tuple[int, int], tuple[int, int]] = {}
+def _xls_merge_origin_map(sheet: Any) -> _MergeOriginIndex:
     ranges = getattr(sheet, "merged_cells", None) or []
-    for rlo, rhi, clo, chi in ranges:
-        origin = (int(rlo) + 1, int(clo) + 1)
-        for row in range(int(rlo), int(rhi)):
-            for col in range(int(clo), int(chi)):
-                mapping[(row + 1, col + 1)] = origin
-    return mapping
+    rectangles = [
+        (
+            int(rlo) + 1,
+            int(clo) + 1,
+            int(rhi),
+            int(chi),
+            (int(rlo) + 1, int(clo) + 1),
+        )
+        for rlo, rhi, clo, chi in ranges
+    ]
+    return _MergeOriginIndex(rectangles)
 
 
 def _xls_typed_value(cell: Any, datemode: int, xlrd_mod: Any) -> object:
@@ -483,7 +525,7 @@ def _xls_cell_raw(
     sheet: Any,
     row: int,
     column: int,
-    merge_map: dict[tuple[int, int], tuple[int, int]],
+    merge_map: Mapping[tuple[int, int], tuple[int, int]] | _MergeOriginIndex,
     datemode: int,
     xlrd_mod: Any,
 ) -> CellRaw:
