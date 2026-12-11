@@ -1,5 +1,6 @@
 """実行ログの段階と 5MB 上限。"""
 
+import io
 import os
 import tempfile
 import unittest
@@ -89,6 +90,22 @@ class TestAppLog(unittest.TestCase):
         text = self.path.read_text(encoding="utf-8")
         self.assertNotIn(secret, text)
         self.assertEqual(text.count("<redacted>"), 2)
+
+    def test_debug_sinks_redact_exception_fields(self) -> None:
+        secret = "DEBUG_CELL_SECRET_6842"
+        debug_path = Path(self.tmp.name) / "debug.log"
+        stdout = io.StringIO()
+        with (
+            patch.dict(os.environ, {
+                "AUTO_INPUT_DEBUG": "1",
+                "AUTO_INPUT_DEBUG_LOG": str(debug_path),
+            }),
+            patch("sys.stdout", stdout),
+        ):
+            debug_log("test.debug", error=secret, traceback=secret)
+        self.assertNotIn(secret, stdout.getvalue())
+        self.assertNotIn(secret, debug_path.read_text(encoding="utf-8"))
+        self.assertEqual(stdout.getvalue().count("<redacted>"), 2)
 
     def test_debug_log_follows_level(self) -> None:
         with patch.dict(os.environ, {"AUTO_INPUT_DEBUG": ""}, clear=False):
