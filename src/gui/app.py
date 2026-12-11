@@ -504,6 +504,13 @@ def run_app() -> int:
     crash_report.install()
     instance = SingleInstance()
     if not instance.acquire():
+        if instance.acquire_failed:
+            app_log.write("error", "app.single_instance_unavailable")
+            crash_report.show_error_box(
+                "二重起動防止機能を初期化できなかったため、安全のため起動を中止しました。"
+                "Windows を再起動しても解決しない場合は、管理者またはサポートへお問い合わせください。"
+            )
+            return 1
         app_log.write("info", "app.already_running")
         if not bring_existing_to_front():
             crash_report.show_error_box("Auto-Input はすでに起動しています。")
