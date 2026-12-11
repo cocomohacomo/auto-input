@@ -203,6 +203,32 @@ class TestCsvRowStore(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _ = store[0]
 
+    def test_cached_cell_lookup_still_validates_source(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cached-cell.csv"
+            path.write_text("a,b\n1,2\n", encoding="utf-8")
+            data = read_csv(path)
+            assert data.workbook is not None
+            self.assertEqual(data.workbook.resolve("cached-cell", "B2"), "2")
+            path.write_text("a,b\n3,4\n", encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                data.workbook.resolve("cached-cell", "B2")
+            data.workbook.close()
+
+    def test_sequence_reverse_and_slice_step(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sequence.csv"
+            path.write_text("a,b\n" + "".join(f"{i},v{i}\n" for i in range(8)), encoding="utf-8")
+            data = read_csv(path)
+            try:
+                self.assertEqual(list(reversed(data.rows)), [[str(i), f"v{i}"] for i in range(7, -1, -1)])
+                self.assertEqual(data.rows[1:7:2], [["1", "v1"], ["3", "v3"], ["5", "v5"]])
+                with self.assertRaises(IndexError):
+                    _ = data.rows[8]
+            finally:
+                if data.workbook is not None:
+                    data.workbook.close()
+
 
 if __name__ == "__main__":
     unittest.main()
