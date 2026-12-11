@@ -81,8 +81,17 @@ class RunControlMixin(ControllerHost):
             return
         from src.infra.ui_invoke import invoke_sync
 
+        def schedule_important(callback: Callable[[], None]) -> None:
+            runner = self._main_thread_runner
+            if runner is not None:
+                runner(
+                    callback,
+                    key=("sync", id(callback)),
+                    important=True,
+                )
+
         invoke_sync(
-            self._main_thread_runner,
+            schedule_important,
             fn,
             timeout_sec=UI_INVOKE_TIMEOUT_SEC,
         )
