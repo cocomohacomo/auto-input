@@ -56,6 +56,9 @@ def run_locate(
 ) -> MatchResult:
     """locate を別スレッドで実行し、タイムアウト時は中断する。
 
+    ワーカーへ画像のコピーを渡す。タイムアウト後に呼び出し元が元画像を閉じても、
+    まだ動いている照合スレッドの画像が無効にならないよう、コピーの寿命はワーカーが管理する。
+
     タイムアウト後は abort を立て、短い追加待機でロック解放を待つ。
     先行マッチが残っている間は、新しいマッチを足さない。
     """
@@ -63,28 +66,40 @@ def run_locate(
         raise ImageMatchBusy(
             "前回の画像マッチ終了を待っています。少し待って再試行します"
         )
+
+    try:
+        worker_template = template.copy()
+        worker_screen = screen.copy()
+    except BaseException:
+        _LOCATE_LOCK.release()
+        raise
+
     holder: dict[str, object] = {"result": None, "error": None}
     caller_owns_lock = True
     timed_out = threading.Event()
 
-    def wrapped_abort() -> None:
-        if timed_out.is_set():
-            raise ImageMatchTimeout("画像マッチがタイムアウトしました")
-        if abort_check is not None:
-            abort_check()
-
     def target() -> None:
         try:
             holder["result"] = engine.locate(
-                template,
-                screen,
+                worker_template,
+                worker_screen,
                 confidence=confidence,
                 abort_check=wrapped_abort,
             )
         except Exception as exc:
             holder["error"] = exc
         finally:
-            _LOCATE_LOCK.release()
+            try:
+                worker_template.close()
+                worker_screen.close()
+            finally:
+                _LOCATE_LOCK.release()
+
+    def wrapped_abort() -> None:
+        if timed_out.is_set():
+            raise ImageMatchTimeout("画像マッチがタイムアウトしました")
+        if abort_check is not None:
+            abort_check()
 
     thread = threading.Thread(target=target, daemon=True)
     try:
@@ -93,7 +108,12 @@ def run_locate(
         thread.join(timeout_sec)
     finally:
         if caller_owns_lock:
-            _LOCATE_LOCK.release()
+            try:
+                worker_template.close()
+                worker_screen.close()
+            finally:
+                _LOCATE_LOCK.release()
+
     if thread.is_alive():
         timed_out.set()
         thread.join(_ABORT_JOIN_SEC)
