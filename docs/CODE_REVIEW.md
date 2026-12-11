@@ -166,7 +166,7 @@ UI リファクタの前に、壊れにくい順に進める。各段階でテ�
 | R-19（✅ Stage B-2 / PR #32）| 🐛 | MainThreadDispatcherの無制限キューとclose/post競合 | UI更新遅延・メモリ増加・close後callback残留 | 通常2,048件 / 重要128件の有限キュー、意味キーcoalesce、重要通知backpressure、Conditionによるclose/post同期、pending/age/dropメトリクスを実装。CI Run #81 Linux / Windows 成功 |
 | R-20（✅ Stage C / P2-04 / PR #33）| ⚡ | CSV読込でファイル全体のbytes・decoded text・中間行配列を重複保持 | 大容量CSVでピークメモリがファイルサイズの数倍になる可能性 | csv.reader のストリーミング読込へ変更し、最終ExcelData.rows / raw_rowsを同時生成。UTF-8 BOM / UTF-8 / CP932、TSV、引用符内改行、空行・列幅正規化をテスト。PR #33 merge `8f24808`、CI Run #83 Linux / Windows成功、main CI Run `48776972939` も成功。入力上限は未決定 |
 | R-21（✅ Stage C / P2-05 / PR #34）| 🧩 | setting_store の設定パス・キャッシュ・読込警告・書込禁止状態がモジュールに結合 | 複数設定パス・再初期化・テスト間で状態が混線する | SettingsRepositoryへ可変状態を集約。Path / provider 注入、既定repository互換facade、複数インスタンス分離テスト。モジュールグローバルの可変状態を除去。PR #34 merge `131ce0c`、Linux / Windows CI Run `48787659510` 成功、main post-merge Run `48788335606` も両環境成功。 |
-| R-25（🔄 Stage C / P2-06 / PR #35）| 🛡️ | `_atomic_write_text` が固定名 `.tmp` を共有し、作成・書込例外後の一時ファイル残存も限定的にしか処理しない | 複数writerの衝突、他の一時ファイル上書き、失敗時の残骸 | `mkstemp` で同一ディレクトリに一意作成し、flush / close後にreplace。fdopen / replace失敗時の旧ファイル保持とtemp cleanup、既存 `.tmp` 保護、並行writerテストを追加。fsyncは行わず、電源断耐久性は対象外。CI待ち |
+| R-25（✅ Stage C / P2-06 / PR #35）| 🛡️ | `_atomic_write_text` が固定名 `.tmp` を共有し、作成・書込例外後の一時ファイル残存も限定的にしか処理しない | 複数writerの衝突、他の一時ファイル上書き、失敗時の残骸 | `mkstemp` で同一ディレクトリに一意作成し、flush / close後にreplace。fdopen / replace失敗時の旧ファイル保持とtemp cleanup、既存 `.tmp` 保護、並行writerテストを追加。PR #35 squash merge `ca37837`、PR CIおよびmain post-merge Run `48794697227` のLinux / Windows成功。fsyncは行わず、電源断耐久性は対象外。 |
 
 
 ## 2026-12-11 追加レビュー: P2-07 大容量CSV
