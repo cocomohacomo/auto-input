@@ -375,7 +375,7 @@ def read_csv(path: str | Path) -> ExcelData:
     """CSV をストリーミング読込する（1 行目 = ヘッダー）。
 
     文字コード候補と区切り推定は従来どおり。全ファイルの bytes / decoded text /
-    parsed rows を同時に保持せず、最終的な ExcelData.rows / raw_rows を直接生成する。
+    parsed rowsやCSV用raw_rowsを保持せず、ExcelData.rowsだけを生成する。
     """
     file_path = Path(path)
     if not file_path.exists():
