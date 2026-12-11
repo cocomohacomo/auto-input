@@ -546,7 +546,7 @@ def extract_xls_cell_workbook(book: Any, xlrd_mod: Any) -> CellWorkbook:
     """xlrd ブックからシート名を抽出し、セルは遅延解決する。"""
     sheet_names: list[str] = []
     sheet_name_map: dict[str, str] = {}
-    merge_maps: dict[str, dict[tuple[int, int], tuple[int, int]]] = {}
+    merge_maps: dict[str, _MergeOriginIndex] = {}
     for sheet in book.sheets():
         title = str(sheet.name)
         key = title.casefold()
