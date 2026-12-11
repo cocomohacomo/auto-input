@@ -618,7 +618,7 @@ class RunControlMixin(ControllerHost):
                 if self._batch_should_continue(advanced=True):
                     self.state.status_message = f"連続実行中: 行 {self.state.current_row_index + 1} へ"
                     self.notify_change()
-                    self._schedule_main(self._continue_batch)
+                    self._schedule_main(self._continue_batch, key="batch_continue", important=True)
                     return
             if self.state.batch_mode:
                 self.state.batch_mode = False
