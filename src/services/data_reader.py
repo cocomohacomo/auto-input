@@ -368,35 +368,63 @@ def _detect_csv_dialect(sample: str) -> type[csv.Dialect]:
 
 
 def read_csv(path: str | Path) -> ExcelData:
-    """CSV を読込む（1 行目 = ヘッダー）。
+    """CSV をストリーミング読込する（1 行目 = ヘッダー）。
 
-    区切りは Sniffer で推定。文字コードは utf-8-sig / utf-8 / cp932。
+    文字コード候補と区切り推定は従来どおり。全ファイルの bytes / decoded text /
+    parsed rows を同時に保持せず、最終的な ExcelData.rows だけを蓄積する。
     """
     file_path = Path(path)
     if not file_path.exists():
         raise FileNotFoundError(f"CSVファイルが見つかりません: {file_path}")
 
-    raw = file_path.read_bytes()
     for encoding in ("utf-8-sig", "utf-8", "cp932"):
         try:
-            text = raw.decode(encoding)
+            with file_path.open(
+                "r",
+                encoding=encoding,
+                errors="strict",
+                newline="",
+            ) as stream:
+                sample = stream.read(8192)
+                dialect = _detect_csv_dialect(sample)
+                stream.seek(0)
+
+                total_chars = 0
+                replacement_chars = 0
+
+                def counted_lines() -> Any:
+                    nonlocal total_chars, replacement_chars
+                    for line in stream:
+                        total_chars += len(line)
+                        replacement_chars += line.count("\\ufffd")
+                        yield line
+
+                reader = csv.reader(counted_lines(), dialect)
+                header_row = next(reader, None)
+                if header_row is None:
+                    return ExcelData(headers=[], rows=[])
+
+                headers = [cell.strip() for cell in header_row]
+                col_count = len(headers)
+                rows: list[list[str]] = []
+                for row in reader:
+                    values = [cell.strip() for cell in row[:col_count]]
+                    if len(values) < col_count:
+                        values.extend([""] * (col_count - len(values)))
+                    if not any(values):
+                        continue
+                    rows.append(values)
+
+                if total_chars and replacement_chars / total_chars > 0.01:
+                    continue
+
+                return _attach_table_workbook(
+                    ExcelData(headers=headers, rows=rows),
+                    file_path.stem or "CSV",
+                )
         except UnicodeDecodeError:
             continue
-        if _csv_replacement_ratio(text) > 0.01:
-            continue
-        sample = text[:8192]
-        dialect = _detect_csv_dialect(sample)
-        reader = csv.reader(io.StringIO(text), dialect)
-        header_row = next(reader, None)
-        if header_row is None:
-            return ExcelData(headers=[], rows=[])
-        headers = [cell.strip() for cell in header_row]
-        rows = [[cell.strip() for cell in row] for row in reader]
-        data = _normalize_rows(headers, rows)
-        return _attach_table_workbook(
-            data,
-            file_path.stem or "CSV",
-        )
+
     raise ValueError(f"CSVの文字コードを判別できません: {file_path}")
 
 
