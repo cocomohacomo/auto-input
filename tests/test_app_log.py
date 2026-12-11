@@ -72,6 +72,24 @@ class TestAppLog(unittest.TestCase):
                 path = app_log.log_path()
         self.assertEqual(path, Path(self.tmp.name) / "Auto-Input.log")
 
+    def test_exception_message_is_never_written(self) -> None:
+        secret = "CELL_SECRET_4815"
+        try:
+            raise ValueError(f"bad cell: {secret}")
+        except ValueError as exc:
+            app_log.write_exception("error", "test.exception", exc, with_traceback=True)
+        text = self.path.read_text(encoding="utf-8")
+        self.assertIn("error_type='ValueError'", text)
+        self.assertNotIn(secret, text)
+        self.assertNotIn("bad cell", text)
+
+    def test_raw_exception_fields_are_redacted(self) -> None:
+        secret = "CLIPBOARD_SECRET_5927"
+        app_log.write("error", "test.raw_exception", error=secret, traceback=secret)
+        text = self.path.read_text(encoding="utf-8")
+        self.assertNotIn(secret, text)
+        self.assertEqual(text.count("<redacted>"), 2)
+
     def test_debug_log_follows_level(self) -> None:
         with patch.dict(os.environ, {"AUTO_INPUT_DEBUG": ""}, clear=False):
             debug_log("hidden-debug")
