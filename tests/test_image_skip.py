@@ -86,8 +86,8 @@ class TestImageSkipExecution(unittest.TestCase):
     ) -> None:
         from src.infra.image_click import press_image_token
 
-        locate.side_effect = ImageMatchError("画像が見つかりません")
-        with self.assertRaises(ImageMatchError):
+        locate.side_effect = ImageMatchNotFound("画像が見つかりません")
+        with self.assertRaises(ImageMatchNotFound):
             press_image_token(
                 "image:1",
                 templates={},
