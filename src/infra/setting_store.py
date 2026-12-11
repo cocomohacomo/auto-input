@@ -220,13 +220,6 @@ class SettingsRepository:
 
 # 既存呼び出し元向けの互換ファサード。可変状態の正本は repository 側に置く。
 _default_repository = SettingsRepository()
-_active: SettingFile | None = None  # private legacy-test compatibility mirror
-
-
-def _sync_legacy_cache_reset() -> None:
-    # 旧テストコードが private な _active を None に戻す操作を互換維持する。
-    if _active is None and _default_repository._active is not None:
-        _default_repository._active = None
 
 
 def consume_load_warning() -> str | None:
@@ -311,36 +304,29 @@ def _load_from_disk() -> SettingFile:
     return _default_repository._load_from_disk()
 
 
+def clear_cache() -> None:
+    """設定ファイルは残したまま、既定リポジトリのメモリ状態だけを初期化する。"""
+    _default_repository.clear_cache()
+
+
 def reset_cache() -> None:
-    """テスト用にメモリキャッシュをクリアする（従来どおり config も削除）。"""
-    global _active
+    """テスト用にキャッシュを初期化し、従来どおり config ファイルも削除する。"""
     _default_repository.reset_cache()
-    _active = None
 
 
 def load_settings() -> SettingFile:
     """config.json を読込む。"""
-    global _active
-    _sync_legacy_cache_reset()
-    _active = _default_repository.load_settings()
-    return _active
+    return _default_repository.load_settings()
 
 
 def get_recent_nav_tokens() -> list[str]:
     """最近使用したコマンドトークン。"""
-    global _active
-    _sync_legacy_cache_reset()
-    tokens = _default_repository.get_recent_nav_tokens()
-    _active = _default_repository._active
-    return tokens
+    return _default_repository.get_recent_nav_tokens()
 
 
 def record_recent_nav_tokens(normalized_line: str) -> None:
     """正規化済み行から最近使用トークンを更新する（メモリのみ）。"""
-    global _active
-    _sync_legacy_cache_reset()
     _default_repository.record_recent_nav_tokens(normalized_line)
-    _active = _default_repository._active
 
 
 def _clamp_confidence(value: object) -> float:
@@ -427,8 +413,6 @@ def save_settings(
     **changes: Any,
 ) -> None:
     """既定リポジトリへの互換ファサード。"""
-    global _active
-    _sync_legacy_cache_reset()
     _default_repository.save_settings(
         data_folder,
         trigger_command,
@@ -437,7 +421,6 @@ def save_settings(
         options=options,
         **changes,
     )
-    _active = _default_repository._active
 
 
 def scenario_json_text(settings: SettingFile | None = None) -> str:
@@ -566,7 +549,4 @@ def _scenario_templates_error(data: dict) -> str | None:
 
 def replace_settings(settings: SettingFile) -> None:
     """既定リポジトリへの互換ファサード。"""
-    global _active
-    _sync_legacy_cache_reset()
     _default_repository.replace_settings(settings)
-    _active = _default_repository._active
