@@ -86,7 +86,8 @@ class TestDataReader(unittest.TestCase):
                     data.rows,
                     [["山田", "1 行目\\r\\n2 行目"], ["佐藤", "東京"]],
                 )
-                self.assertEqual(data.raw_rows, [])
+                self.assertEqual(len(data.raw_rows), 2)
+                self.assertEqual(data.raw_rows[0][1].value, "1 行目\\r\\n2 行目")
                 assert data.workbook is not None
                 self.assertEqual(
                     data.workbook.resolve("legacy", "B2"),
