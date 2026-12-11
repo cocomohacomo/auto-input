@@ -1,6 +1,7 @@
 """data_reader のテスト。"""
 
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -408,6 +409,44 @@ class TestDataReader(unittest.TestCase):
             finally:
                 if data.workbook is not None:
                     data.workbook.close()
+
+
+class TestCellWorkbookConcurrency(unittest.TestCase):
+    def test_close_waits_for_inflight_lazy_read(self) -> None:
+        entered = threading.Event()
+        release = threading.Event()
+        closed = threading.Event()
+
+        def read_cell(_sheet: str, _coord: str) -> object:
+            entered.set()
+            if not release.wait(2):
+                raise TimeoutError("test read was not released")
+            return "value"
+
+        def close_source() -> None:
+            closed.set()
+
+        workbook = cell_workbook_from_grids({"unused": [["x"]]})
+        workbook._read_cell = read_cell
+        workbook._close_source = close_source
+        result: list[str | None] = []
+        reader = threading.Thread(
+            target=lambda: result.append(workbook.resolve("unused", "A1"))
+        )
+        reader.start()
+        self.assertTrue(entered.wait(1))
+        closer = threading.Thread(target=workbook.close)
+        closer.start()
+        self.assertFalse(closed.wait(0.05))
+        release.set()
+        reader.join(2)
+        closer.join(2)
+        self.assertFalse(reader.is_alive())
+        self.assertFalse(closer.is_alive())
+        self.assertEqual(result, ["value"])
+        self.assertTrue(closed.is_set())
+        self.assertIsNone(workbook.resolve("unused", "A1"))
+        self.assertEqual(workbook.cached_cell_count, 0)
 
 
 class TestMergeOriginRectangleIndex(unittest.TestCase):
