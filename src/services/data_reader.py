@@ -352,10 +352,22 @@ def extract_cell_workbook(workbook: Workbook) -> CellWorkbook:
 
 
 def _detect_csv_dialect(sample: str) -> type[csv.Dialect]:
-    """カンマ／タブ／セミコロン／パイプを推定する。失敗時は excel。"""
+    """カンマ／タブ／セミコロン／パイプを推定する。"""
+    delimiters = ",\t;|"
     try:
-        return csv.Sniffer().sniff(sample, delimiters=",\t;|")
+        return csv.Sniffer().sniff(sample, delimiters=delimiters)
     except csv.Error:
+        # Sniffer は列数が不揃いな TSV や空セルを含む短いサンプルで
+        # 判定に失敗することがある。先頭の非空行を使って補完する。
+        first_line = next((line for line in sample.splitlines() if line.strip()), "")
+        counts = {delimiter: first_line.count(delimiter) for delimiter in delimiters}
+        delimiter = max(counts, key=counts.get)
+        if counts[delimiter] > 0:
+            return type(
+                "DetectedDialect",
+                (csv.excel,),
+                {"delimiter": delimiter},
+            )
         return csv.excel
 
 
