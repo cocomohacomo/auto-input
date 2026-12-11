@@ -56,6 +56,9 @@ def run_locate(
 ) -> MatchResult:
     """locate を別スレッドで実行し、タイムアウト時は中断する。
 
+    ワーカーへ画像のコピーを渡す。タイムアウト後に呼び出し元が元画像を閉じても、
+    まだ動いている照合スレッドの画像が無効にならないよう、コピーの寿命はワーカーが管理する。
+
     タイムアウト後は abort を立て、短い追加待機でロック解放を待つ。
     先行マッチが残っている間は、新しいマッチを足さない。
     """
@@ -63,9 +66,43 @@ def run_locate(
         raise ImageMatchBusy(
             "前回の画像マッチ終了を待っています。少し待って再試行します"
         )
+
+    worker_template: Image.Image | None = None
+    worker_screen: Image.Image | None = None
+    try:
+        worker_template = template.copy()
+        worker_screen = screen.copy()
+    except BaseException:
+        try:
+            if worker_template is not None:
+                worker_template.close()
+        finally:
+            _LOCATE_LOCK.release()
+        raise
+    assert worker_template is not None and worker_screen is not None
+
     holder: dict[str, object] = {"result": None, "error": None}
     caller_owns_lock = True
     timed_out = threading.Event()
+
+    def target() -> None:
+        try:
+            holder["result"] = engine.locate(
+                worker_template,
+                worker_screen,
+                confidence=confidence,
+                abort_check=wrapped_abort,
+            )
+        except Exception as exc:
+            holder["error"] = exc
+        finally:
+            try:
+                try:
+                    worker_template.close()
+                finally:
+                    worker_screen.close()
+            finally:
+                _LOCATE_LOCK.release()
 
     def wrapped_abort() -> None:
         if timed_out.is_set():
@@ -73,27 +110,21 @@ def run_locate(
         if abort_check is not None:
             abort_check()
 
-    def target() -> None:
-        try:
-            holder["result"] = engine.locate(
-                template,
-                screen,
-                confidence=confidence,
-                abort_check=wrapped_abort,
-            )
-        except Exception as exc:
-            holder["error"] = exc
-        finally:
-            _LOCATE_LOCK.release()
-
-    thread = threading.Thread(target=target, daemon=True)
     try:
+        thread = threading.Thread(target=target, daemon=True)
         thread.start()
         caller_owns_lock = False
         thread.join(timeout_sec)
     finally:
         if caller_owns_lock:
-            _LOCATE_LOCK.release()
+            try:
+                try:
+                    worker_template.close()
+                finally:
+                    worker_screen.close()
+            finally:
+                _LOCATE_LOCK.release()
+
     if thread.is_alive():
         timed_out.set()
         thread.join(_ABORT_JOIN_SEC)
