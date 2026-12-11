@@ -177,7 +177,7 @@ class TestCsvRowStore(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "paused-iterator.csv"
             path.write_text(
-                "id,value\\n" + "".join(f"{i},value-{i}\\n" for i in range(600)),
+                "id,value\n" + "".join(f"{i},value-{i}\n" for i in range(600)),
                 encoding="utf-8",
             )
             data = read_csv(path)
@@ -213,7 +213,7 @@ class TestCsvRowStore(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "large.csv"
-            path.write_text("a,b\\n1,2\\n", encoding="utf-8")
+            path.write_text("a,b\n1,2\n", encoding="utf-8")
             with patch("src.services.data_reader.MAX_CSV_FILE_BYTES", 4):
                 with self.assertRaisesRegex(ValueError, "大き過ぎます"):
                     read_csv(path)
@@ -223,7 +223,7 @@ class TestCsvRowStore(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "wide.csv"
-            path.write_text("a,b,c\\n1,2,3\\n", encoding="utf-8")
+            path.write_text("a,b,c\n1,2,3\n", encoding="utf-8")
             with patch("src.services.data_reader.MAX_CSV_COLUMNS", 2):
                 with self.assertRaisesRegex(ValueError, "列数"):
                     read_csv(path)
@@ -233,7 +233,7 @@ class TestCsvRowStore(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "many.csv"
-            path.write_text("a,b\\n1,2\\n3,4\\n", encoding="utf-8")
+            path.write_text("a,b\n1,2\n3,4\n", encoding="utf-8")
             with patch("src.domain.csv_row_store.MAX_CSV_ROWS", 1):
                 with self.assertRaisesRegex(ValueError, "行数"):
                     read_csv(path)
@@ -244,7 +244,7 @@ class TestCsvRowStore(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "wide-field.csv"
-            path.write_text("a,b\\n1," + ("x" * 32) + "\\n", encoding="utf-8")
+            path.write_text("a,b\n1," + ("x" * 32) + "\n", encoding="utf-8")
             with patch("src.domain.csv_row_store.MAX_CSV_FIELD_CHARS", 16):
                 with self.assertRaises(csv.Error):
                     read_csv(path)
