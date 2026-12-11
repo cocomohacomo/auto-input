@@ -77,7 +77,7 @@ class TestDataReader(unittest.TestCase):
     def test_read_csv_does_not_read_entire_file_as_bytes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "stream.csv"
-            path.write_text("a,b\\n1,2\\n", encoding="utf-8")
+            path.write_text("a,b\n1,2\n", encoding="utf-8")
             with patch.object(
                 Path,
                 "read_bytes",
@@ -92,21 +92,21 @@ class TestDataReader(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "legacy.csv"
             path.write_bytes(
-                '氏名,備考\\r\\n山田,"1 行目\\r\\n2 行目"\\r\\n佐藤,東京\\r\\n'.encode("cp932"),
+                '氏名,備考\r\n山田,"1 行目\r\n2 行目"\r\n佐藤,東京\r\n'.encode("cp932"),
             )
             data = read_csv(path)
             try:
                 self.assertEqual(data.headers, ["氏名", "備考"])
                 self.assertEqual(
                     data.rows,
-                    [["山田", "1 行目\\r\\n2 行目"], ["佐藤", "東京"]],
+                    [["山田", "1 行目\r\n2 行目"], ["佐藤", "東京"]],
                 )
                 self.assertEqual(len(data.raw_rows), 2)
-                self.assertEqual(data.raw_rows[0][1].value, "1 行目\\r\\n2 行目")
+                self.assertEqual(data.raw_rows[0][1].value, "1 行目\r\n2 行目")
                 assert data.workbook is not None
                 self.assertEqual(
                     data.workbook.resolve("legacy", "B2"),
-                    "1 行目\\r\\n2 行目",
+                    "1 行目\r\n2 行目",
                 )
             finally:
                 if data.workbook is not None:
@@ -116,7 +116,7 @@ class TestDataReader(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "sample.tsv"
             path.write_text(
-                "a\\tb\\tc\\n1\\t2\\n\\t\\t\\n3\\t4\\t5\\tignored\\n",
+                "a\tb\tc\n1\t2\n\t\t\n3\t4\t5\tignored\n",
                 encoding="utf-8",
             )
             data = read_csv(path)
