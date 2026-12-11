@@ -152,7 +152,13 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
             debug_log("gui.app.ui_alive_failed", error=repr(exc))
             return False
 
-    def _call_on_main(self, fn: object) -> None:
+    def _call_on_main(
+        self,
+        fn: object,
+        *,
+        key: object | None = None,
+        important: bool = False,
+    ) -> None:
         """ワーカーから画面スレッドへ処理を渡す。破棄後は渡さない。
 
         どのスレッドから呼ばれても Tk には触れず、キューに入れるだけにする。
@@ -161,7 +167,8 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
             return
         self._dispatcher.post(
             fn,  # type: ignore[arg-type]
-            key="refresh" if getattr(fn, "__name__", "") == "_refresh_ui" else None,
+            key=key,
+            important=important,
         )
 
     def _run_pane_column_sync(self) -> None:
@@ -362,7 +369,7 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
     def _refresh_ui(self) -> None:
         if not self._on_ui_thread():
             # コントローラの通知がワーカーから来た場合も、Tk は画面スレッドでだけ触る。
-            self._call_on_main(self._refresh_ui)
+            self._call_on_main(self._refresh_ui, key="refresh")
             return
         if self._refresh_pending or not self._ui_alive():
             return
