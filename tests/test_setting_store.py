@@ -915,7 +915,7 @@ class TestSettingsRepositoryIsolation(unittest.TestCase):
             path_a = Path(tmp) / "a" / "config.json"
             path_b = Path(tmp) / "b" / "config.json"
             repo_a = setting_store.SettingsRepository(path_a)
-            repo_b = setting_store.SettingsRepository(path_b)
+            repo_b = setting_store.SettingsRepository(lambda: path_b)
 
             loaded_a = repo_a.load_settings()
             loaded_b = repo_b.load_settings()
