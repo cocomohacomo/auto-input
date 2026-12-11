@@ -14,9 +14,20 @@ from src.infra.image_match.result import (
     MatchResult,
 )
 
+# 1 回の照合の上限（照合が止まらなくなったときの安全弁。見つからないときの待ち時間ではない）。
+# 全倍率を調べる時間は画面の画素数にほぼ比例する（Full HD で 1 秒前後、4K で 3〜4 秒）ため、
+# Full HD を基準に画素数に合わせて広げる。
 LOCATE_TIMEOUT_SEC = 3.0
+LOCATE_TIMEOUT_MAX_SEC = 30.0
+_BASE_PIXELS = 1920 * 1080
 _LOCATE_LOCK = threading.Lock()
 _ABORT_JOIN_SEC = 0.2
+
+
+def locate_timeout_for(size: tuple[int, int]) -> float:
+    """検索範囲の大きさ (幅, 高さ) に応じた、1 回の照合の上限（秒）。"""
+    pixels = max(1, int(size[0])) * max(1, int(size[1]))
+    return min(LOCATE_TIMEOUT_MAX_SEC, LOCATE_TIMEOUT_SEC * max(1.0, pixels / _BASE_PIXELS))
 
 
 class ImageMatchBusy(ImageMatchError):
