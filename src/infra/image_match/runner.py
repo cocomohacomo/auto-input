@@ -67,11 +67,17 @@ def run_locate(
             "前回の画像マッチ終了を待っています。少し待って再試行します"
         )
 
+    worker_template: Image.Image | None = None
+    worker_screen: Image.Image | None = None
     try:
         worker_template = template.copy()
         worker_screen = screen.copy()
     except BaseException:
-        _LOCATE_LOCK.release()
+        try:
+            if worker_template is not None:
+                worker_template.close()
+        finally:
+            _LOCATE_LOCK.release()
         raise
 
     holder: dict[str, object] = {"result": None, "error": None}
@@ -103,8 +109,8 @@ def run_locate(
         if abort_check is not None:
             abort_check()
 
-    thread = threading.Thread(target=target, daemon=True)
     try:
+        thread = threading.Thread(target=target, daemon=True)
         thread.start()
         caller_owns_lock = False
         thread.join(timeout_sec)
