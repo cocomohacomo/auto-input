@@ -129,7 +129,7 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
 
     def _report_callback_exception(self, exc_type, exc, tb) -> None:  # noqa: ANN001 - Tk の決まった引数
         """ボタンなどの処理で起きた想定外のエラーを、ログとステータスバーへ出す。"""
-        from src.infra.app_log import write, write_exception
+        from src.infra.app_log import write_exception
         from src.infra.log_privacy import safe_exception_fields
 
         write_exception("error", "gui.callback_exception", exc, with_traceback=True)
