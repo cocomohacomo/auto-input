@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import shutil
@@ -72,6 +73,7 @@ class SettingsRepository:
             self._path_provider = path
         else:
             self._path_provider = lambda: path
+        self._lock = threading.RLock()
         self._active: SettingFile | None = None
         self._load_warning: str | None = None
         self._config_write_blocked = False
@@ -141,11 +143,16 @@ class SettingsRepository:
             except OSError:
                 pass
 
-    def load_settings(self) -> SettingFile:
-        """このリポジトリが管理する config.json を読み込む。"""
+    def _load_active_locked(self) -> SettingFile:
+        """Lock 保持中に内部の正本を取得する。"""
         if self._active is None:
             self._active = self._load_from_disk()
         return self._active
+
+    def load_settings(self) -> SettingFile:
+        """設定の独立snapshotを返す。返却後の変更はRepositoryへ波及しない。"""
+        with self._lock:
+            return copy.deepcopy(self._load_active_locked())
 
     def save_settings(
         self,
@@ -165,60 +172,60 @@ class SettingsRepository:
             raise TypeError(
                 f"save_settings() got unexpected keyword argument(s): {', '.join(unknown)}"
             )
-        current = self.load_settings()
-        values: dict[str, Any] = {}
-        for name, normalize in _FIELD_NORMALIZERS.items():
-            given = name in changes and not (
-                changes[name] is None and name in _NONE_MEANS_KEEP
-            )
-            values[name] = normalize(
-                changes[name] if given else getattr(current, name)
-            )
-        count = len(commands)
-        for name, fill in _PER_FLOW_FILL.items():
-            items = values[name]
-            items.extend(fill() for _ in range(count - len(items)))
-            values[name] = items[:count]
-        values["recent_nav_tokens"] = values["recent_nav_tokens"][:_MAX_RECENT]
+        with self._lock:
+            current = self._load_active_locked()
+            values: dict[str, Any] = {}
+            for name, normalize in _FIELD_NORMALIZERS.items():
+                given = name in changes and not (
+                    changes[name] is None and name in _NONE_MEANS_KEEP
+                )
+                values[name] = normalize(
+                    changes[name] if given else getattr(current, name)
+                )
+            count = len(commands)
+            for name, fill in _PER_FLOW_FILL.items():
+                items = values[name]
+                items.extend(fill() for _ in range(count - len(items)))
+                values[name] = items[:count]
+            values["recent_nav_tokens"] = values["recent_nav_tokens"][:_MAX_RECENT]
 
-        self._active = SettingFile(
-            data_folder=data_folder,
-            trigger_command=format_hotkey(parse_hotkey(trigger_command)),
-            command_interval_ms=max(0, command_interval_ms),
-            commands=list(commands),
-            **values,
-        )
-        for name in OPTION_FIELDS:
-            value = (options or {}).get(name, getattr(current, name))
-            setattr(
-                self._active,
-                name,
-                list(value) if isinstance(value, list) else value,
+            self._active = SettingFile(
+                data_folder=data_folder,
+                trigger_command=format_hotkey(parse_hotkey(trigger_command)),
+                command_interval_ms=max(0, command_interval_ms),
+                commands=list(commands),
+                **values,
             )
-        self._write_json(self._active)
+            for name in OPTION_FIELDS:
+                value = (options or {}).get(name, getattr(current, name))
+                setattr(
+                    self._active,
+                    name,
+                    list(value) if isinstance(value, list) else value,
+                )
+            self._write_json(self._active)
 
     def replace_settings(self, settings: SettingFile) -> None:
-        """検証済み設定で、このリポジトリの config.json を上書きする。"""
-        previous = self._active
-        self._active = settings
-        try:
-            self._write_json(settings)
-        except Exception:
-            self._active = previous
-            raise
+        """検証済み設定のsnapshotを原子的に置き換える。"""
+        candidate = copy.deepcopy(settings)
+        with self._lock:
+            self._write_json(candidate)
+            self._active = candidate
 
     def get_recent_nav_tokens(self) -> list[str]:
-        return list(self.load_settings().recent_nav_tokens)
+        with self._lock:
+            return list(self._load_active_locked().recent_nav_tokens)
 
     def record_recent_nav_tokens(self, normalized_line: str) -> None:
         if not split_recent_tokens(normalized_line):
             return
-        settings = self.load_settings()
-        settings.recent_nav_tokens = merge_recent_tokens(
-            settings.recent_nav_tokens,
-            normalized_line,
-            limit=_MAX_RECENT,
-        )
+        with self._lock:
+            settings = self._load_active_locked()
+            settings.recent_nav_tokens = merge_recent_tokens(
+                settings.recent_nav_tokens,
+                normalized_line,
+                limit=_MAX_RECENT,
+            )
 
 
 # 既存呼び出し元向けの互換ファサード。可変状態の正本は repository 側に置く。
