@@ -26,7 +26,7 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image
 
-from src.infra.image_match.result import ImageMatchError, MatchResult
+from src.infra.image_match.result import ImageMatchError, ImageMatchNotFound, MatchResult
 
 # 100% を中心に縮小・拡大（DPI / ウィンドウ倍率の差を吸収）。
 MATCH_SCALES: tuple[float, ...] = (
@@ -232,7 +232,7 @@ class ImageMatchEngine:
         sh, sw = screen_pixels.shape
         fitting = [(scale, tpl) for scale, tpl in variants if tpl.shape[0] <= sh and tpl.shape[1] <= sw]
         if not fitting:
-            raise ImageMatchError("画像が見つかりません（最高一致度 -1.00）")
+            raise ImageMatchNotFound("画像が見つかりません（最高一致度 -1.00）")
         prepared_screen = _Screen(screen_pixels)
         if abort_check is not None:
             abort_check()
@@ -261,7 +261,7 @@ class ImageMatchEngine:
         if abort_check is not None:
             abort_check()
         if best.score < confidence:
-            raise ImageMatchError(f"画像が見つかりません（最高一致度 {best.score:.2f}）")
+            raise ImageMatchNotFound(f"画像が見つかりません（最高一致度 {best.score:.2f}）")
         if best.second >= confidence and (best.score - best.second) < _AMBIGUITY_MARGIN:
             raise ImageMatchError(
                 "画像の一致位置が曖昧です"
@@ -331,15 +331,25 @@ def _second_peak_score(
     template_w: int,
     template_h: int,
 ) -> float:
-    """勝ちピークの近傍を潰し、別位置の次点スコアを返す。"""
-    masked = result.copy()
+    """勝ちピークの近傍を除いた次点を、結果配列のコピーを作らず返す。"""
     x, y = max_loc
     y0 = max(0, y - template_h)
-    y1 = min(masked.shape[0], y + template_h + 1)
+    y1 = min(result.shape[0], y + template_h + 1)
     x0 = max(0, x - template_w)
-    x1 = min(masked.shape[1], x + template_w + 1)
-    masked[y0:y1, x0:x1] = -1.0
-    return float(masked.max())
+    x1 = min(result.shape[1], x + template_w + 1)
+    # 近傍以外は 4 つのスライスに分けて最大値を取る。
+    # 4K 画面では相関結果だけで数十 MB になるため、配列全体の copy を避ける。
+    regions = (
+        result[:y0, :],
+        result[y1:, :],
+        result[y0:y1, :x0],
+        result[y0:y1, x1:],
+    )
+    best = -1.0
+    for region in regions:
+        if region.size:
+            best = max(best, float(region.max()))
+    return best
 
 
 _ENGINE: ImageMatchEngine | None = None
