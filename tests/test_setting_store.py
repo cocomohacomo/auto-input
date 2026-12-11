@@ -975,6 +975,31 @@ class TestSaveSettingsTable(unittest.TestCase):
         for name in setting_store.STATE_FIELDS:
             self.assertTrue(hasattr(state, name), name)
 
+
+class TestSettingsRepositorySnapshotSafety(unittest.TestCase):
+    def test_load_settings_returns_isolated_mutable_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = setting_store.SettingsRepository(Path(tmp) / "config.json")
+            first = repo.load_settings()
+            first.commands.append("[Tab]")
+            first.flow_labels.append("external")
+            first.flow_column_widths["order"] = 999
+            second = repo.load_settings()
+            self.assertEqual(second.commands, [""])
+            self.assertEqual(second.flow_labels, [])
+            self.assertNotIn("order", second.flow_column_widths)
+
+    def test_concurrent_recent_token_updates_are_serialized(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = setting_store.SettingsRepository(Path(tmp) / "config.json")
+            lines = ["[Tab]", "[Enter]", "[Space]", "[Esc]"] * 20
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                list(pool.map(repo.record_recent_nav_tokens, lines))
+            tokens = repo.get_recent_nav_tokens()
+            self.assertTrue(tokens)
+            self.assertLessEqual(len(tokens), setting_store._MAX_RECENT)
+            self.assertEqual(len(tokens), len(set(tokens)))
+
 class TestSettingsRepositoryIsolation(unittest.TestCase):
     """SettingsRepository のインスタンス間で状態が混線しないこと。"""
 

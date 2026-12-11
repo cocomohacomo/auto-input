@@ -26,16 +26,20 @@ class SingleInstance:
         self._name = name
         self._handle: object = None
         self.already_running = False
+        self.acquire_failed = False
+        self.acquire_error: int | None = None
 
     def acquire(self) -> bool:
         """自分が 1 つ目なら True。2 つ目なら False（ミューテックスは持たない）。
 
-        ミューテックスを作れない（権限・API の失敗）ときは、起動を止めないため True を返す。
+        ミューテックスを作れない（権限・API の失敗）ときは安全側に倒して False を返す。
         """
         handle = kernel32.CreateMutexW(None, False, self._name)
         last_error = ctypes.get_last_error()
         if not handle:
-            return True
+            self.acquire_failed = True
+            self.acquire_error = last_error
+            return False
         if last_error == ERROR_ALREADY_EXISTS:
             kernel32.CloseHandle(handle)
             self.already_running = True

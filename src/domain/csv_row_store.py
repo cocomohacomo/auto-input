@@ -11,10 +11,30 @@ import hashlib
 import os
 import sys
 import threading
+from contextlib import contextmanager
 from collections import OrderedDict
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import TextIO, overload
+
+MAX_CSV_FILE_BYTES = 512 * 1024 * 1024
+MAX_CSV_FIELD_CHARS = 8 * 1024 * 1024
+MAX_CSV_COLUMNS = 16_384
+MAX_CSV_ROWS = 10_000_000
+_CSV_PARSE_LOCK = threading.RLock()
+
+
+@contextmanager
+def _bounded_csv_field_size():
+    """csv.field_size_limit はプロセス全体なので、変更中のparseを直列化する。"""
+    with _CSV_PARSE_LOCK:
+        previous = csv.field_size_limit()
+        csv.field_size_limit(MAX_CSV_FIELD_CHARS)
+        try:
+            yield
+        finally:
+            csv.field_size_limit(previous)
+
 
 CHECKPOINT_INTERVAL = 256
 CACHE_MAX_ROWS = 512
@@ -61,6 +81,13 @@ class CsvRowStore(Sequence[list[str]]):
         self.dialect = dialect
         self.column_count = column_count
         self._expected_headers = tuple(expected_headers) if expected_headers is not None else None
+        if column_count < 1 or column_count > MAX_CSV_COLUMNS:
+            raise ValueError(f"CSVの列数が上限を超えています（最大 {MAX_CSV_COLUMNS:,} 列）")
+        try:
+            if self.path.stat().st_size > MAX_CSV_FILE_BYTES:
+                raise ValueError(f"CSVファイルが大き過ぎます（最大 {MAX_CSV_FILE_BYTES // (1024 * 1024)} MiB）")
+        except OSError as exc:
+            raise RuntimeError("CSVファイルを確認できません。再読込してください。") from exc
         self._lock = threading.RLock()
         self._checkpoints: list[tuple[int, int]] = []
         self._cache: OrderedDict[int, tuple[str, ...]] = OrderedDict()
@@ -131,7 +158,7 @@ class CsvRowStore(Sequence[list[str]]):
     def _build_index(self) -> int:
         """Scan once, retaining only one opaque cookie per checkpoint interval."""
         count = 0
-        with self._open() as stream:
+        with _bounded_csv_field_size(), self._open() as stream:
             reader = csv.reader(_ReadlineIterator(stream), self.dialect)
             header = next(reader, None)
             if self._expected_headers is not None and tuple(
@@ -149,6 +176,8 @@ class CsvRowStore(Sequence[list[str]]):
                 if count % CHECKPOINT_INTERVAL == 0:
                     self._checkpoints.append((count, cookie))
                 count += 1
+                if count > MAX_CSV_ROWS:
+                    raise ValueError(f"CSVの行数が上限を超えています（最大 {MAX_CSV_ROWS:,} 行）")
         self._ensure_valid()
         return count
 
@@ -193,7 +222,7 @@ class CsvRowStore(Sequence[list[str]]):
 
         checkpoint_number = index // CHECKPOINT_INTERVAL
         start_index, cookie = self._checkpoints[checkpoint_number]
-        with self._open() as stream:
+        with _bounded_csv_field_size(), self._open() as stream:
             stream.seek(cookie)
             reader = csv.reader(_ReadlineIterator(stream), self.dialect)
             current = start_index
@@ -237,15 +266,24 @@ class CsvRowStore(Sequence[list[str]]):
         with self._lock:
             self._ensure_valid()
         # A dedicated stream avoids sharing a mutable cursor with random access.
+        # csv.field_size_limit is process-global. Hold its guard only while
+        # parsing one logical record, never across a generator yield: callers
+        # may pause an iterator while another thread performs random access.
         with self._open() as stream:
             reader = csv.reader(_ReadlineIterator(stream), self.dialect)
-            header = next(reader, None)
+            with _bounded_csv_field_size():
+                header = next(reader, None)
             if self._expected_headers is not None and tuple(
                 cell.strip() for cell in (header or [])
             ) != self._expected_headers:
                 raise RuntimeError("CSVヘッダーが読み込み後に変更されました。再読込してください。")
             yielded = 0
-            for raw in reader:
+            while True:
+                with _bounded_csv_field_size():
+                    try:
+                        raw = next(reader)
+                    except StopIteration:
+                        break
                 normalized = self._normalize(raw)
                 if normalized is None:
                     continue

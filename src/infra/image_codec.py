@@ -24,6 +24,7 @@ DECODE_CACHE_MAX_BYTES = 64 * 1024 * 1024
 _CacheInfo = namedtuple("_CacheInfo", "hits misses maxsize currsize")
 _decode_cache: OrderedDict[str, tuple[Image.Image, int]] = OrderedDict()
 _decode_cache_lock = threading.RLock()
+_decode_inflight: dict[str, threading.Event] = {}
 _decode_cache_bytes = 0
 _decode_cache_hits = 0
 _decode_cache_misses = 0
@@ -93,35 +94,46 @@ def _image_nbytes(image: Image.Image) -> int:
 
 
 def _decode_png_cached(data: str) -> Image.Image:
-    """バイト予算付き LRU。キャッシュ画像は内部専用で、公開側は copy を返す。"""
+    """バイト予算付き LRU。同一キーの同時 decode は single-flight に集約する。"""
     global _decode_cache_bytes, _decode_cache_hits, _decode_cache_misses
 
-    with _decode_cache_lock:
-        cached = _decode_cache.get(data)
-        if cached is not None:
-            _decode_cache.move_to_end(data)
-            _decode_cache_hits += 1
-            return cached[0]
-        _decode_cache_misses += 1
+    while True:
+        with _decode_cache_lock:
+            cached = _decode_cache.get(data)
+            if cached is not None:
+                _decode_cache.move_to_end(data)
+                _decode_cache_hits += 1
+                return cached[0]
+            event = _decode_inflight.get(data)
+            if event is None:
+                event = threading.Event()
+                _decode_inflight[data] = event
+                _decode_cache_misses += 1
+                owner = True
+            else:
+                owner = False
 
-    decoded = _decode_png_uncached(data)
-    size = _image_nbytes(decoded)
-    if size > DECODE_CACHE_MAX_BYTES:
-        return decoded
+        if not owner:
+            event.wait()
+            continue
 
-    with _decode_cache_lock:
-        # 同じキーを別スレッドが先に登録していた場合は、その値を再利用する。
-        cached = _decode_cache.get(data)
-        if cached is not None:
-            _decode_cache.move_to_end(data)
-            return cached[0]
-        while _decode_cache and _decode_cache_bytes + size > DECODE_CACHE_MAX_BYTES:
-            _old_key, (_old_image, old_size) = _decode_cache.popitem(last=False)
-            _decode_cache_bytes -= old_size
-        _decode_cache[data] = (decoded, size)
-        _decode_cache_bytes += size
-    return decoded
-
+        try:
+            decoded = _decode_png_uncached(data)
+            size = _image_nbytes(decoded)
+            if size > DECODE_CACHE_MAX_BYTES:
+                return decoded
+            with _decode_cache_lock:
+                while _decode_cache and _decode_cache_bytes + size > DECODE_CACHE_MAX_BYTES:
+                    _old_key, (_old_image, old_size) = _decode_cache.popitem(last=False)
+                    _decode_cache_bytes -= old_size
+                _decode_cache[data] = (decoded, size)
+                _decode_cache_bytes += size
+            return decoded
+        finally:
+            with _decode_cache_lock:
+                waiter = _decode_inflight.pop(data, None)
+                if waiter is not None:
+                    waiter.set()
 
 def _decode_cache_clear() -> None:
     """画像キャッシュと統計を初期化する。"""

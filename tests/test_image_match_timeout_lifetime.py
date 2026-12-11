@@ -9,7 +9,7 @@ from collections.abc import Callable
 from PIL import Image
 
 from src.infra.image_match.result import ImageMatchTimeout, MatchResult
-from src.infra.image_match.runner import _LOCATE_LOCK, run_locate
+from src.infra.image_match.runner import ImageMatchBusy, _LOCATE_LOCK, run_locate
 
 
 class TestRunLocateImageLifetime(unittest.TestCase):
@@ -18,6 +18,7 @@ class TestRunLocateImageLifetime(unittest.TestCase):
         release = threading.Event()
         worker_images: list[Image.Image] = []
         worker_errors: list[BaseException] = []
+        worker_done = threading.Event()
 
         class _Slow:
             def locate(
@@ -40,6 +41,8 @@ class TestRunLocateImageLifetime(unittest.TestCase):
                 except BaseException as exc:
                     worker_errors.append(exc)
                     raise
+                finally:
+                    worker_done.set()
 
             @staticmethod
             def assert_pixels(worker_template: Image.Image, worker_screen: Image.Image) -> None:
@@ -63,11 +66,22 @@ class TestRunLocateImageLifetime(unittest.TestCase):
             self.assertEqual(len(worker_images), 2)
             self.assertIsNot(worker_images[0], template)
             self.assertIsNot(worker_images[1], screen)
+            # A timed-out native FFT cannot be force-cancelled. Keep the global
+            # slot occupied so repeated requests cannot create unbounded workers.
+            with self.assertRaises(ImageMatchBusy):
+                run_locate(
+                    _Slow(),
+                    template,
+                    screen,
+                    confidence=0.5,
+                    timeout_sec=0.02,
+                )
 
             template.close()
             screen.close()
             release.set()
 
+            self.assertTrue(worker_done.wait(timeout=2))
             self.assertTrue(_LOCATE_LOCK.acquire(timeout=2))
             _LOCATE_LOCK.release()
             self.assertEqual(worker_errors, [])

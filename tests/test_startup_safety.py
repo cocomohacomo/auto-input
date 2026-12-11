@@ -134,11 +134,22 @@ class TestDataFolder(unittest.TestCase):
         (self.exe_dir / "config.json").write_text("{}", encoding="utf-8")
         self.assertEqual(paths.migrate_legacy_data(), [])
 
-    def test_migration_failure_does_not_stop_startup(self) -> None:
-        (self.exe_dir / "config.json").write_text("{}", encoding="utf-8")
+    def test_migration_failure_does_not_publish_partial_config(self) -> None:
+        old = self.exe_dir / "config.json"
+        old.write_bytes(b'{"version": 3, "value": "original"}')
         self._deny_exe_dir()
-        with patch("src.paths.shutil.copy2", side_effect=PermissionError("denied")):
+
+        def copy_partial(_source: Path, destination: Path) -> None:
+            destination.write_bytes(b'{"version":')
+            raise OSError("simulated interrupted copy")
+
+        with patch("src.paths.shutil.copy2", side_effect=copy_partial):
             self.assertEqual(paths.migrate_legacy_data(), [])
+
+        new = self.appdata / "Auto-Input" / "config.json"
+        self.assertFalse(new.exists())
+        self.assertEqual(old.read_bytes(), b'{"version": 3, "value": "original"}')
+        self.assertEqual(list(new.parent.glob("*.migration.tmp")), [])
 
 
 class TestCrashReport(unittest.TestCase):
@@ -211,9 +222,29 @@ class TestSingleInstance(unittest.TestCase):
             guard.release()
         close.assert_called_once_with(9)
 
-    def test_mutex_failure_does_not_block_startup(self) -> None:
-        with patch.object(single_instance.kernel32, "CreateMutexW", return_value=None):
-            self.assertTrue(single_instance.SingleInstance().acquire())
+    def test_mutex_failure_fails_closed(self) -> None:
+        with patch.object(single_instance.kernel32, "CreateMutexW", return_value=None), patch(
+            "src.infra.single_instance.ctypes.get_last_error", return_value=5
+        ):
+            guard = single_instance.SingleInstance()
+            self.assertFalse(guard.acquire())
+        self.assertTrue(guard.acquire_failed)
+        self.assertEqual(guard.acquire_error, 5)
+
+    def test_run_app_stops_when_mutex_creation_fails(self) -> None:
+        from src.gui import app
+
+        def fail_acquire(instance: single_instance.SingleInstance) -> bool:
+            instance.acquire_failed = True
+            instance.acquire_error = 5
+            return False
+
+        with patch.object(single_instance.SingleInstance, "acquire", autospec=True, side_effect=fail_acquire), patch(
+            "src.infra.crash_report.show_error_box"
+        ) as show, patch("src.gui.app.tk.Tk") as tk_root:
+            self.assertEqual(app.run_app(), 1)
+        show.assert_called_once()
+        tk_root.assert_not_called()
 
     def test_run_app_brings_the_first_window_forward(self) -> None:
         from src.gui import app

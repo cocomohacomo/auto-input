@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import csv
+import zipfile
 from bisect import bisect_right
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
+import xml.etree.ElementTree as ET
 from typing import Any
 
 from openpyxl import Workbook, load_workbook
@@ -19,7 +21,12 @@ from openpyxl.utils.datetime import (
 from openpyxl.worksheet.worksheet import Worksheet
 
 from src.domain.cell_value import CellRaw, format_cell_value
-from src.domain.csv_row_store import CsvRowStore
+from src.domain.csv_row_store import (
+    MAX_CSV_COLUMNS,
+    MAX_CSV_FILE_BYTES,
+    CsvRowStore,
+    _bounded_csv_field_size,
+)
 from src.domain.models import (
     SHEET_VIEW_MAX_COLS,
     SHEET_VIEW_MAX_ROWS,
@@ -377,6 +384,8 @@ def read_csv(path: str | Path) -> ExcelData:
     file_path = Path(path)
     if not file_path.exists():
         raise FileNotFoundError(f"CSVファイルが見つかりません: {file_path}")
+    if file_path.stat().st_size > MAX_CSV_FILE_BYTES:
+        raise ValueError(f"CSVファイルが大き過ぎます（最大 {MAX_CSV_FILE_BYTES // (1024 * 1024)} MiB）")
 
     last_decode_error: UnicodeDecodeError | None = None
     for encoding in ("utf-8-sig", "utf-8", "cp932"):
@@ -390,13 +399,16 @@ def read_csv(path: str | Path) -> ExcelData:
                 sample = stream.read(8192)
                 dialect = _detect_csv_dialect(sample)
                 stream.seek(0)
-                header_row = next(csv.reader(stream, dialect), None)
+                with _bounded_csv_field_size():
+                    header_row = next(csv.reader(stream, dialect), None)
                 if header_row is None:
                     return ExcelData(headers=[], rows=[])
 
             headers = [cell.strip() for cell in header_row]
             if not headers:
                 return ExcelData(headers=[], rows=[])
+            if len(headers) > MAX_CSV_COLUMNS:
+                raise ValueError(f"CSVの列数が上限を超えています（最大 {MAX_CSV_COLUMNS:,} 列）")
             rows = CsvRowStore(
                 file_path,
                 encoding=encoding,
@@ -423,11 +435,75 @@ def read_csv(path: str | Path) -> ExcelData:
     raise ValueError(f"CSVの文字コードを判別できません: {file_path}")
 
 
+MAX_XLSX_FILE_BYTES = 128 * 1024 * 1024
+MAX_XLSX_UNCOMPRESSED_BYTES = 512 * 1024 * 1024
+MAX_XLSX_ZIP_ENTRIES = 10_000
+MAX_XLSX_SHEETS = 128
+MAX_XLSX_MEMBER_BYTES = 128 * 1024 * 1024
+MAX_XLSX_COMPRESSION_RATIO = 200
+MAX_XLSX_CELLS = 10_000_000
+MAX_XLSX_ROWS = 1_048_576
+MAX_XLSX_COLUMNS = 16_384
+MAX_XLS_SHEETS = 128
+MAX_XLS_CELLS = 10_000_000
+
+
+def _validate_xlsx_complexity(path: Path) -> None:
+    """展開前に XLSX ZIP のサイズ・要素数・シート複雑度を制限する。"""
+    if path.stat().st_size > MAX_XLSX_FILE_BYTES:
+        raise ValueError("XLSXファイルが大き過ぎます（最大 128 MiB）")
+    try:
+        with zipfile.ZipFile(path) as archive:
+            entries = archive.infolist()
+            if len(entries) > MAX_XLSX_ZIP_ENTRIES:
+                raise ValueError("XLSXのZIP要素数が上限を超えています")
+            total = 0
+            for entry in entries:
+                if entry.file_size > MAX_XLSX_MEMBER_BYTES:
+                    raise ValueError("XLSX内の単一データが大き過ぎます")
+                total += entry.file_size
+                if total > MAX_XLSX_UNCOMPRESSED_BYTES:
+                    raise ValueError("XLSXの展開後サイズが上限を超えています")
+                if entry.file_size and entry.compress_size == 0:
+                    raise ValueError("XLSXの圧縮情報が不正です")
+                if entry.compress_size and entry.file_size / entry.compress_size > MAX_XLSX_COMPRESSION_RATIO:
+                    raise ValueError("XLSXの圧縮率が安全上限を超えています")
+            sheets = [
+                item for item in entries
+                if item.filename.startswith("xl/worksheets/sheet")
+                and item.filename.endswith(".xml")
+            ]
+            if len(sheets) > MAX_XLSX_SHEETS:
+                raise ValueError(f"XLSXのシート数が上限を超えています（最大 {MAX_XLSX_SHEETS}）")
+            total_cells = 0
+            for sheet_info in sheets:
+                count = 0
+                with archive.open(sheet_info) as stream:
+                    for _event, element in ET.iterparse(stream, events=("end",)):
+                        local_name = element.tag.rsplit("}", 1)[-1]
+                        if local_name == "dimension":
+                            reference = element.attrib.get("ref", "")
+                            if reference:
+                                _min_col, _min_row, max_col, max_row = range_boundaries(reference)
+                                if max_row and max_row > MAX_XLSX_ROWS:
+                                    raise ValueError(f"XLSXの行数が上限を超えています（最大 {MAX_XLSX_ROWS:,} 行）")
+                                if max_col and max_col > MAX_XLSX_COLUMNS:
+                                    raise ValueError(f"XLSXの列数が上限を超えています（最大 {MAX_XLSX_COLUMNS:,} 列）")
+                        elif local_name == "c":
+                            count += 1
+                            if count + total_cells > MAX_XLSX_CELLS:
+                                raise ValueError(f"XLSXのセル数が上限を超えています（最大 {MAX_XLSX_CELLS:,} セル）")
+                        element.clear()
+                total_cells += count
+    except zipfile.BadZipFile as exc:
+        raise ValueError("XLSXファイルのZIP構造が壊れています") from exc
+
 def read_excel(path: str | Path) -> ExcelData:
     """xlsx を読込む。"""
     file_path = Path(path)
     if not file_path.exists():
         raise FileNotFoundError(f"Excelファイルが見つかりません: {file_path}")
+    _validate_xlsx_complexity(file_path)
 
     wb = load_workbook(file_path, read_only=False, data_only=True)
     try:
@@ -732,6 +808,8 @@ def read_xls(path: str | Path) -> ExcelData:
         raise FileNotFoundError(
             f"Excelファイルが見つかりません: {file_path}",
         )
+    if file_path.stat().st_size > MAX_XLSX_FILE_BYTES:
+        raise ValueError("XLSファイルが大き過ぎます（最大 128 MiB）")
     xlrd_mod = _require_xlrd()
     try:
         book = xlrd_mod.open_workbook(str(file_path))
@@ -745,8 +823,13 @@ def read_xls(path: str | Path) -> ExcelData:
         _release_xlrd_book(book)
         raise
     try:
+        if book.nsheets > MAX_XLS_SHEETS:
+            raise ValueError(f"XLSのシート数が上限を超えています（最大 {MAX_XLS_SHEETS}）")
         if book.nsheets < 1:
             return ExcelData(headers=[], rows=[], workbook=cell_book)
+        total_cells = sum(int(sheet.nrows) * int(sheet.ncols) for sheet in book.sheets())
+        if total_cells > MAX_XLS_CELLS:
+            raise ValueError(f"XLSのセル数が上限を超えています（最大 {MAX_XLS_CELLS:,} セル）")
         sheet = book.sheet_by_index(0)
         datemode = int(getattr(book, "datemode", 0) or 0)
         if sheet.nrows < 1:

@@ -1,6 +1,7 @@
 """data_reader のテスト。"""
 
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -35,6 +36,27 @@ def _create_sample_xlsx(path: Path) -> None:
 
 class TestDataReader(unittest.TestCase):
     """Excel / CSV 読込。"""
+
+    def test_xlsx_cell_complexity_limit_is_checked_before_loading(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "too-many-cells.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.append(["a", "b", "c"])
+            ws.append([1, 2, 3])
+            wb.save(path)
+            wb.close()
+            with patch("src.services.data_reader.MAX_XLSX_CELLS", 5):
+                with self.assertRaisesRegex(ValueError, "セル数"):
+                    read_excel(path)
+
+    def test_xlsx_file_size_limit_is_enforced(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "too-large.xlsx"
+            _create_sample_xlsx(path)
+            with patch("src.services.data_reader.MAX_XLSX_FILE_BYTES", 1):
+                with self.assertRaisesRegex(ValueError, "大き過ぎます"):
+                    read_excel(path)
 
     def test_read_excel_skips_empty_rows(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -408,6 +430,44 @@ class TestDataReader(unittest.TestCase):
             finally:
                 if data.workbook is not None:
                     data.workbook.close()
+
+
+class TestCellWorkbookConcurrency(unittest.TestCase):
+    def test_close_waits_for_inflight_lazy_read(self) -> None:
+        entered = threading.Event()
+        release = threading.Event()
+        closed = threading.Event()
+
+        def read_cell(_sheet: str, _coord: str) -> object:
+            entered.set()
+            if not release.wait(2):
+                raise TimeoutError("test read was not released")
+            return "value"
+
+        def close_source() -> None:
+            closed.set()
+
+        workbook = cell_workbook_from_grids({"unused": [["x"]]})
+        workbook._read_cell = read_cell
+        workbook._close_source = close_source
+        result: list[str | None] = []
+        reader = threading.Thread(
+            target=lambda: result.append(workbook.resolve("unused", "A1"))
+        )
+        reader.start()
+        self.assertTrue(entered.wait(1))
+        closer = threading.Thread(target=workbook.close)
+        closer.start()
+        self.assertFalse(closed.wait(0.05))
+        release.set()
+        reader.join(2)
+        closer.join(2)
+        self.assertFalse(reader.is_alive())
+        self.assertFalse(closer.is_alive())
+        self.assertEqual(result, ["value"])
+        self.assertTrue(closed.is_set())
+        self.assertIsNone(workbook.resolve("unused", "A1"))
+        self.assertEqual(workbook.cached_cell_count, 0)
 
 
 class TestMergeOriginRectangleIndex(unittest.TestCase):

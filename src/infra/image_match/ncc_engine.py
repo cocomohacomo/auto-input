@@ -321,7 +321,9 @@ def _estimate_screen_memory_bytes(height: int, width: int) -> int:
     fft_h, fft_w = _fast_len(height), _fast_len(width)
     spectrum = fft_h * (fft_w // 2 + 1) * np.dtype(np.complex128).itemsize
     integral = (height + 1) * (width + 1) * np.dtype(np.float64).itemsize * 2
-    return spectrum + integral
+    # NumPy FFT workspaces and allocator fragmentation are not represented by
+    # ndarray.nbytes. Reserve a 25% headroom for the shared screen allocation.
+    return int((spectrum + integral) * 1.25)
 
 
 def _estimate_worker_memory_bytes(height: int, width: int) -> int:
@@ -331,7 +333,9 @@ def _estimate_worker_memory_bytes(height: int, width: int) -> int:
     fft_result = fft_h * fft_w * np.dtype(np.float64).itemsize
     # numerator/result/window sums と NumPy の式評価時の一時領域を見込む。
     window_arrays = height * width * np.dtype(np.float64).itemsize * 5
-    return fft_spectrum + fft_result + window_arrays
+    # Include FFT implementation workspaces, expression temporaries and allocator
+    # overhead. This remains a conservative planning estimate, not an RSS limit.
+    return int((fft_spectrum + fft_result + window_arrays) * 1.5)
 
 
 def _worker_count(

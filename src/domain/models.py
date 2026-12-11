@@ -6,6 +6,8 @@ from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+import threading
+from typing import Any
 
 from src.domain.cell_value import CellRaw
 from src.domain.flow_control import FlowControl
@@ -56,12 +58,19 @@ class CellWorkbook:
         compare=False,
     )
     _closed: bool = field(default=False, init=False, repr=False, compare=False)
+    _lock: Any = field(
+        default_factory=threading.RLock,
+        init=False,
+        repr=False,
+        compare=False,
+    )
 
     def __post_init__(self) -> None:
         """初期セルも LRU 管理下に置き、上限を適用する。"""
-        for sheet_key, sheet_cells in list(self.cells.items()):
-            for coord in list(sheet_cells):
-                self._touch_cell_cache(sheet_key, coord)
+        with self._lock:
+            for sheet_key, sheet_cells in list(self.cells.items()):
+                for coord in list(sheet_cells):
+                    self._touch_cell_cache(sheet_key, coord)
 
     def _touch_cell_cache(self, sheet_key: str, coord: str) -> None:
         """セルを LRU の末尾へ移動し、上限を超えた古い値を退避する。"""
@@ -79,7 +88,8 @@ class CellWorkbook:
     @property
     def cached_cell_count(self) -> int:
         """現在キャッシュしているセル数（診断・テスト用）。"""
-        return len(self._cell_cache_order)
+        with self._lock:
+            return len(self._cell_cache_order)
 
     def resolve(
         self,
@@ -90,56 +100,64 @@ class CellWorkbook:
         """シートと番地の値を値型つきで返す。close 後は None。"""
         from src.domain.cell_value import format_cached_cell
 
-        if self._closed:
-            return None
-        self.validate_source()
-        key = sheet_name.casefold()
-        if key not in self.sheet_name_map:
-            return None
-        coord = address.replace("$", "").upper()
-        sheet_cells = self.cells.setdefault(key, {})
-        if coord not in sheet_cells:
-            if self._read_cell is None:
-                value: object = ""
-            else:
-                value = self._read_cell(key, coord)
-            sheet_cells[coord] = value
-        self._touch_cell_cache(key, coord)
-        return format_cached_cell(
-            sheet_cells[coord],
-            kind,
-            epoch=self.epoch,
-        )
+        # Keep validation, lazy reads, LRU mutation and close mutually exclusive.
+        # The lock is reentrant because validators/read callbacks may call back into
+        # this object on the same thread. Callbacks must not wait for another thread
+        # that is itself waiting for this workbook lock.
+        with self._lock:
+            if self._closed:
+                return None
+            self.validate_source()
+            key = sheet_name.casefold()
+            if key not in self.sheet_name_map:
+                return None
+            coord = address.replace("$", "").upper()
+            sheet_cells = self.cells.setdefault(key, {})
+            if coord not in sheet_cells:
+                if self._read_cell is None:
+                    value: object = ""
+                else:
+                    value = self._read_cell(key, coord)
+                sheet_cells[coord] = value
+            self._touch_cell_cache(key, coord)
+            return format_cached_cell(
+                sheet_cells[coord],
+                kind,
+                epoch=self.epoch,
+            )
 
     def load_grid(self, sheet_name: str) -> SheetGrid | None:
         """シート全体（使用範囲）を表示用グリッドで返す。"""
-        if self._closed or self._read_grid is None:
-            return None
-        self.validate_source()
-        return self._read_grid(sheet_name)
+        with self._lock:
+            if self._closed or self._read_grid is None:
+                return None
+            self.validate_source()
+            return self._read_grid(sheet_name)
 
     def validate_source(self) -> None:
         """遅延データソースが有効か確認する。キャッシュ返却前にも呼ぶ。"""
-        if self._closed:
-            return
-        validator = self._validate_source
-        if validator is not None:
-            validator()
+        with self._lock:
+            if self._closed:
+                return
+            validator = self._validate_source
+            if validator is not None:
+                validator()
 
     def close(self) -> None:
         """遅延読込用ブックとセルキャッシュを解放する。close は冪等。"""
-        if self._closed:
-            return
-        self._closed = True
-        closer = self._close_source
-        self._read_cell = None
-        self._read_grid = None
-        self._close_source = None
-        self._validate_source = None
-        self.cells.clear()
-        self._cell_cache_order.clear()
-        if closer is not None:
-            closer()
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            closer = self._close_source
+            self._read_cell = None
+            self._read_grid = None
+            self._close_source = None
+            self._validate_source = None
+            self.cells.clear()
+            self._cell_cache_order.clear()
+            if closer is not None:
+                closer()
 
     def __enter__(self) -> CellWorkbook:
         """with 文で明示的に close する。"""

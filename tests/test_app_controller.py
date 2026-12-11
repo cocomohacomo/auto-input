@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from src.app_controller import AppController
-from src.domain.models import CellWorkbook, ExcelData
+from src.domain.models import CellWorkbook, ExcelData, SheetGrid
 from src.infra import setting_store
 from src.infra.hotkey_listener import HotkeyListener
 from src.messages import (
@@ -353,6 +353,40 @@ class TestAppControllerRowNav(unittest.TestCase):
             self.controller.pending_error,
             "対象ウィンドウが見つかりません。",
         )
+
+    def test_sheet_grid_cache_retains_only_active_sheet(self) -> None:
+        workbook = CellWorkbook(
+            sheet_names=["one", "two", "three"],
+            sheet_name_map={"one": "one", "two": "two", "three": "three"},
+            _read_grid=lambda name: SheetGrid(
+                name=name,
+                values=[[name]],
+                row_count=1,
+                column_count=1,
+            ),
+        )
+        self.controller.state.excel = ExcelData(
+            headers=[],
+            rows=[],
+            workbook=workbook,
+        )
+        self.controller.state.current_sheet_name = "one"
+        first = self.controller.current_sheet_grid()
+        self.assertIsNotNone(first)
+        self.assertEqual(set(self.controller._sheet_grid_cache), {"one"})
+
+        self.controller.set_current_sheet("two")
+        self.assertEqual(self.controller._sheet_grid_cache, {})
+        second = self.controller.current_sheet_grid()
+        self.assertIsNotNone(second)
+        self.assertEqual(set(self.controller._sheet_grid_cache), {"two"})
+
+        self.controller.set_current_sheet("three")
+        self.assertEqual(self.controller._sheet_grid_cache, {})
+        third = self.controller.current_sheet_grid()
+        self.assertIsNotNone(third)
+        self.assertEqual(set(self.controller._sheet_grid_cache), {"three"})
+        workbook.close()
 
     def test_sheet_view_for_table_data(self) -> None:
         self.assertEqual(self.controller.data_sheet_names(), ["CSV"])

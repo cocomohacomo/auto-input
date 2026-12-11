@@ -173,6 +173,36 @@ class TestCsvRowStore(unittest.TestCase):
                 if data.workbook is not None:
                     data.workbook.close()
 
+    def test_paused_iterator_does_not_block_random_access(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "paused-iterator.csv"
+            path.write_text(
+                "id,value\n" + "".join(f"{i},value-{i}\n" for i in range(600)),
+                encoding="utf-8",
+            )
+            data = read_csv(path)
+            iterator = iter(data.rows)
+            try:
+                self.assertEqual(next(iterator), ["0", "value-0"])
+                # A suspended generator must not retain the process-wide CSV
+                # parser lock while another thread performs random access.
+                executor = ThreadPoolExecutor(max_workers=1)
+                try:
+                    future = executor.submit(lambda: data.rows[599])
+                    self.assertEqual(future.result(timeout=5), ["599", "value-599"])
+                    self.assertEqual(next(iterator), ["1", "value-1"])
+                finally:
+                    # Close the suspended generator before joining the worker.
+                    # This also makes the test fail safely if a regression
+                    # leaves the parser lock held across yield.
+                    iterator.close()
+                    executor.shutdown(wait=True, cancel_futures=True)
+            finally:
+                if data.workbook is not None:
+                    data.workbook.close()
+
     def test_oversized_row_is_not_retained_in_cache(self) -> None:
         from unittest.mock import patch
 
@@ -188,6 +218,47 @@ class TestCsvRowStore(unittest.TestCase):
             finally:
                 if data.workbook is not None:
                     data.workbook.close()
+
+    def test_file_size_limit_is_checked_before_indexing(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "large.csv"
+            path.write_text("a,b\n1,2\n", encoding="utf-8")
+            with patch("src.services.data_reader.MAX_CSV_FILE_BYTES", 4):
+                with self.assertRaisesRegex(ValueError, "大き過ぎます"):
+                    read_csv(path)
+
+    def test_column_limit_is_enforced(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "wide.csv"
+            path.write_text("a,b,c\n1,2,3\n", encoding="utf-8")
+            with patch("src.services.data_reader.MAX_CSV_COLUMNS", 2):
+                with self.assertRaisesRegex(ValueError, "列数"):
+                    read_csv(path)
+
+    def test_row_limit_is_enforced_during_index_build(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "many.csv"
+            path.write_text("a,b\n1,2\n3,4\n", encoding="utf-8")
+            with patch("src.domain.csv_row_store.MAX_CSV_ROWS", 1):
+                with self.assertRaisesRegex(ValueError, "行数"):
+                    read_csv(path)
+
+    def test_field_size_limit_is_enforced(self) -> None:
+        import csv
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "wide-field.csv"
+            path.write_text("a,b\n1," + ("x" * 32) + "\n", encoding="utf-8")
+            with patch("src.domain.csv_row_store.MAX_CSV_FIELD_CHARS", 16):
+                with self.assertRaises(csv.Error):
+                    read_csv(path)
 
     def test_close_is_idempotent_and_clears_cache(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -235,6 +235,9 @@ class DataSessionMixin(ControllerHost):
         if self.state.current_sheet_name == name:
             return
         self.state.current_sheet_name = name
+        # A SheetGrid can hold up to 2,000 x 100 Python strings. Keep only the
+        # visible sheet so browsing many sheets cannot grow memory monotonically.
+        self._sheet_grid_cache.clear()
         self.notify_change()
 
     def current_sheet_grid(self) -> SheetGrid | None:
@@ -254,6 +257,9 @@ class DataSessionMixin(ControllerHost):
         cached = self._sheet_grid_cache.get(sheet)
         if cached is not None:
             return cached
+        # Defensive bound for callers that change current_sheet_name without
+        # going through set_current_sheet().
+        self._sheet_grid_cache.clear()
         if excel.workbook is not None:
             grid = excel.workbook.load_grid(sheet)
         else:
