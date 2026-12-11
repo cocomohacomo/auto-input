@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -115,16 +116,28 @@ def _append(path: Path, line: str) -> None:
         existing = path.read_bytes() if path.exists() else b""
         trim_to = int(MAX_LOG_BYTES * TRIM_RATIO)
         existing = _tail(existing, max(0, trim_to - len(data)))
-        temporary = path.with_name(path.name + ".tmp")
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=f".{path.name}.",
+            suffix=".rotate.tmp",
+            dir=path.parent,
+        )
+        temporary = Path(temporary_name)
         try:
-            temporary.write_bytes(existing + data)
+            with os.fdopen(descriptor, "wb") as handle:
+                descriptor = -1
+                handle.write(existing + data)
+                handle.flush()
+                os.fsync(handle.fileno())
             os.replace(temporary, path)
         finally:
-            if temporary.exists():
-                try:
-                    temporary.unlink()
-                except OSError:
-                    pass
+            if descriptor >= 0:
+                os.close(descriptor)
+            try:
+                temporary.unlink()
+            except FileNotFoundError:
+                pass
+            except OSError:
+                pass
 
 
 def _tail(existing: bytes, keep: int) -> bytes:
