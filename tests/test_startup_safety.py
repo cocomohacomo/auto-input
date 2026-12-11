@@ -240,7 +240,7 @@ class TestSingleInstance(unittest.TestCase):
             return False
 
         with patch.object(single_instance.SingleInstance, "acquire", autospec=True, side_effect=fail_acquire), patch(
-            "src.gui.app.crash_report.show_error_box"
+            "src.infra.crash_report.show_error_box"
         ) as show, patch("src.gui.app.tk.Tk") as tk_root:
             self.assertEqual(app.run_app(), 1)
         show.assert_called_once()
