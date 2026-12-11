@@ -159,7 +159,8 @@ class TestCrashReport(unittest.TestCase):
             self.assertEqual(crash_report.run_guarded(broken), 1)
         text = self.log.read_text(encoding="utf-8")
         self.assertIn("crash.startup", text)
-        self.assertIn("RuntimeError: no display", text)
+        self.assertIn("error_type='RuntimeError'", text)
+        self.assertNotIn("no display", text)
         shown = box.call_args.args[0]
         self.assertIn("起動できませんでした", shown)
         self.assertIn(str(self.log), shown)
