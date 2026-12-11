@@ -171,6 +171,8 @@ UI リファクタの前に、壊れにくい順に進める。各段階でテ�
 
 ## 2026-12-11 追加レビュー: P2-07 大容量CSV
 
-P2-04のストリーミング入力後にも、CSVは `ExcelData.rows` / `raw_rows` と擬似Workbook全セル格子を保持していた。CSVはExcelのraw number formatを持たないため、P2-07では `raw_rows` を生成せず、表データからセルを遅延生成する。シート表示は2,000行×100列以内に限定する。Excel/xls/xlsxのraw値と書式は対象外。
+**Stage 1 完了（PR #36 / squash merge `083fb4b`）。** CSV/TSVは `raw_rows` を生成せず、`CellWorkbook` は `headers` / `rows` から対象セルを遅延解決する。シート表示は2,000行×100列以内。Excel/xls/xlsxのraw値・number formatの処理は変更していない。
 
-実装計画: `docs/CSV_LARGE_DATA_PLAN_2026-12-11.md`。50,000行の機能テスト、100,000行のRSS/時間測定、Linux/Windows CIを完了条件とする。SQLite RowStoreはStage 1の計測結果に基づく別判断とし、現段階で導入しない。
+**検証結果:** Linux / Windows PR CI成功。Linux pytest 1,173 passed / 4 skipped / 161 subtests passed。50,000行回帰テスト成功。Linux / Python 3.12の100,000行×4列合成CSVは読込0.1857秒、ピークRSS high-waterは読込前50,968 KiB、読込・表示後92,952 KiB（差分41,984 KiB）。raw_rows=0、キャッシュ1セル、シート表示2,000行。単発の現行測定であり、変更前比較・読込後current RSSではないため、メモリ削減率は未確定。
+
+**残課題:** `ExcelData.rows` は全件メモリ保持のまま。最大ファイルサイズ・行数・列数の製品上限は未定義。10k/50k/100kの同一条件比較、変更前ベースライン、読込後current RSS、ランダムアクセス・長時間処理の計測を追加し、必要ならCSV専用SQLite RowStoreを別PRで評価する。Stage 2の実施は測定結果に基づいて決める。
