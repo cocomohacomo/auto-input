@@ -54,6 +54,8 @@ UPX 圧縮（`upx=True`）でさらに 3〜4 割小さくできるが、ウイ�
 | R-15（✅ Stage A-3 / PR #28）| 🐛 | `CellWorkbook.resolve` が参照済みセルを無制限に保持し、`close()` 後もキャッシュ値が残る | 多数のユニークなセル参照でメモリが増加し続け、ブック解放後もセル値が残る | ブック単位 4,096 セルの LRU、eviction 再読込、close 時のキャッシュ破棄と post-close API 契約を追加 |
 | R-16（✅ Stage A-4 / PR #29）| 🐛 | `is_writable_dir` がPID由来の固定ファイル名を `wb` で開く | 同名ファイルが残っていると既存データを切り詰める可能性 | `tempfile.mkstemp` による排他的な一意名、作成/close/unlink失敗の分離、既存名保護テストを追加。Linux / Windows CI成功 |
 | R-17（✅ Stage A-5 / PR #30）| 🐛 | 破損 config の退避先 `.broken` が既存の場合に上書きする | 過去の復旧材料を失う可能性 | `O_EXCL` で `.bak` / `.broken` / 連番名を排他的に確保。既存バックアップ保持・繰り返し破損・コピー失敗を検証。Linux / Windows CI成功 |
+| R-18（✅ Stage B-1 / PR #31）| ⚡ | NCC画像マッチのFFT・積分画像・倍率workerの作業配列が画面サイズに応じて増えるが、並列数にメモリ予算がない | 4K・複数画面相当でピークメモリが増大する可能性 | FFT shape / dtypeから画面保持分とworker単位の配列量を推定し、768 MiBのソフト予算でworker数を1〜3へ適応。Linux / Windows CI成功。実画面・ピークRSS測定は未実施 |
+| R-19（⏳ Stage B-2）| 🐛 | MainThreadDispatcherの無制限キューとclose/post競合 | UI更新遅延・メモリ増加・close後callback残留 | 通常2,048件 / 重要128件の有限キュー、通知種別ごとのcoalesce、重要通知のbackpressure、Conditionによるclose/post同期、pending/age/dropメトリクスを追加。Linux / Windows CI待ち |
 
 ---
 
