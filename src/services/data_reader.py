@@ -79,7 +79,9 @@ def _normalize_rows(
 
 
 class _MergeOriginIndex:
-    """結合範囲を矩形のまま保持し、セル座標から左上原点を検索する。"""
+    """矩形結合範囲を保持し、ブロック上限で候補行だけを後方検索する。"""
+
+    _BLOCK_SIZE = 16
 
     def __init__(
         self,
@@ -89,11 +91,14 @@ class _MergeOriginIndex:
         # 結合範囲数に比例するメモリだけを使用する。
         self._ranges = sorted(ranges, key=lambda item: (item[0], item[1]))
         self._min_rows = [item[0] for item in self._ranges]
-        self._prefix_max_rows: list[int] = []
-        max_row = 0
-        for item in self._ranges:
-            max_row = max(max_row, item[2])
-            self._prefix_max_rows.append(max_row)
+        # 累積prefix maxは、先頭の巨大な縦結合があると後続全範囲の
+        # max_rowを押し上げ、無関係な範囲までO(M)走査する。
+        # 固定長ブロックごとのmax_rowなら、終了済みブロックを飛ばせる。
+        self._block_max_rows: list[int] = []
+        for start in range(0, len(self._ranges), self._BLOCK_SIZE):
+            self._block_max_rows.append(
+                max(item[2] for item in self._ranges[start:start + self._BLOCK_SIZE]),
+            )
 
     def __len__(self) -> int:
         return len(self._ranges)
@@ -105,11 +110,17 @@ class _MergeOriginIndex:
     ) -> tuple[int, int] | None:
         row, column = coordinate
         index = bisect_right(self._min_rows, row) - 1
-        while index >= 0 and self._prefix_max_rows[index] >= row:
-            min_row, min_col, max_row, max_col, origin = self._ranges[index]
-            if min_row <= row <= max_row and min_col <= column <= max_col:
-                return origin
-            index -= 1
+        while index >= 0:
+            block = index // self._BLOCK_SIZE
+            block_start = block * self._BLOCK_SIZE
+            if self._block_max_rows[block] < row:
+                index = block_start - 1
+                continue
+            while index >= block_start:
+                min_row, min_col, max_row, max_col, origin = self._ranges[index]
+                if min_row <= row <= max_row and min_col <= column <= max_col:
+                    return origin
+                index -= 1
         return default
 
 
