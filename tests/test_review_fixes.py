@@ -91,27 +91,45 @@ class TestMainThreadDispatcher(unittest.TestCase):
         self.assertEqual(dispatcher.run_pending(), 2)
         self.assertEqual(ran, ["terminal", "normal"])
 
-    def test_important_tasks_apply_backpressure_instead_of_dropping(self) -> None:
+    def test_important_task_rejects_without_blocking_when_queue_is_full(self) -> None:
         dispatcher = MainThreadDispatcher(lambda _ms, _fn: None, max_important=1)
         ran: list[int] = []
-        accepted: list[bool] = []
         self.assertTrue(dispatcher.post(lambda: ran.append(1), key="terminal", important=True))
 
+        accepted: list[bool] = []
         worker = threading.Thread(
             target=lambda: accepted.append(
                 dispatcher.post(lambda: ran.append(2), key="warning", important=True)
             )
         )
         worker.start()
-        # The producer cannot exceed the reserved queue capacity.
+        worker.join(timeout=0.2)
+        self.assertFalse(worker.is_alive(), "important producer must never wait for UI queue capacity")
+        self.assertEqual(accepted, [False])
         self.assertEqual(dispatcher.pending_count, 1)
-        dispatcher.run_pending(limit=1)
-        worker.join(timeout=2)
-        self.assertFalse(worker.is_alive())
-        self.assertEqual(accepted, [True])
-        self.assertEqual(dispatcher.pending_count, 1)
+        self.assertEqual(dispatcher.rejected_important_count, 1)
         dispatcher.run_pending()
-        self.assertEqual(ran, [1, 2])
+        self.assertEqual(ran, [1])
+
+    def test_ui_waiting_for_producer_cannot_deadlock_on_important_queue(self) -> None:
+        dispatcher = MainThreadDispatcher(lambda _ms, _fn: None, max_important=1)
+        dispatcher.post(lambda: None, key="first", important=True)
+        producer_done = threading.Event()
+        accepted: list[bool] = []
+
+        def producer() -> None:
+            accepted.append(dispatcher.post(lambda: None, key="second", important=True))
+            producer_done.set()
+
+        worker = threading.Thread(target=producer)
+        worker.start()
+        # This is the former deadlock shape: UI waits for worker while worker
+        # attempted to wait for UI to drain a full important queue.
+        self.assertTrue(producer_done.wait(0.2))
+        worker.join(timeout=0.2)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(accepted, [False])
+        dispatcher.close()
 
     def test_close_releases_important_producer_waiting_for_capacity(self) -> None:
         dispatcher = MainThreadDispatcher(lambda _ms, _fn: None, max_important=1)
