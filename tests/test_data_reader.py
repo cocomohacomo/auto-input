@@ -3,6 +3,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from openpyxl import Workbook
 
@@ -72,6 +73,20 @@ class TestDataReader(unittest.TestCase):
             finally:
                 if data.workbook is not None:
                     data.workbook.close()
+
+    def test_read_csv_does_not_read_entire_file_as_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "stream.csv"
+            path.write_text("a,b\\n1,2\\n", encoding="utf-8")
+            with patch.object(
+                Path,
+                "read_bytes",
+                side_effect=AssertionError("CSV must be streamed"),
+            ):
+                data = read_csv(path)
+            self.assertEqual(data.rows, [["1", "2"]])
+            if data.workbook is not None:
+                data.workbook.close()
 
     def test_read_csv_streams_cp932_and_preserves_quoted_newlines(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
