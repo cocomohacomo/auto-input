@@ -204,16 +204,7 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 
 ### P2-05: 設定ストアの可変グローバル状態
 
-**完了（PR #34、merge `131ce0c`）:** `SettingsRepository` が config path・読込キャッシュ・読込警告・書込禁止状態を instance 内に所有。`Path` / path provider 注入、既定repositoryへの互換facade、`clear_cache()` / `reset_cache()` を実装。複数パスのキャッシュ独立性、読込警告・書込禁止状態の分離を回帰テストで追加。Linux CI Run `48787659510`: pyflakes / mypy、pytest 1,168 passed・4 skipped・161 subtests passed、pip-audit no known vulnerabilities。Windows 同 Run: 全テスト、EXE build、`--self-check` 成功。schema v3・破損config退避・読込拒否時の保存停止も既存テストで維持。main post-merge CI Run `48788335606` は確認中。
-
-**場所:** `src/infra/setting_store.py`
-
-`_active`、`_load_warning`、`_config_write_blocked` がモジュール状態として保持される。既存設計上は単一アプリ・単一インスタンスで動くが、テスト・再初期化・複数設定ディレクトリの独立性を弱める。
-
-**推奨リファクタ:**
-- 直ちに大規模変更せず、SettingsRepositoryインスタンスへ段階的に移す。
-- config pathをコンストラクタ注入し、テスト間で独立したrepositoryを作れるようにする。
-- 公開関数を互換facadeとして残し、設定schema migrationとfile I/Oを分離する。
+<badge color="success">完了</badge> **PR #34 / merge `131ce0c`。** SettingsRepository が可変状態を instance 内に所有し、モジュール関数は既定 instance への互換 facade とした。複数 instance のパス・キャッシュ・警告・書込禁止状態の独立性を検証済み。Linux / Windows CI とも成功し、main post-merge CI Run `48788335606` も両環境で成功。旧来の「推奨リファクタ」記述は完了済みのため削除し、未完了課題として扱わない。
 
 ### P2-06: 固定名一時ファイルの書込競合・後始末
 
