@@ -62,7 +62,7 @@ class TestAppLog(unittest.TestCase):
         text = self.path.read_text(encoding="utf-8")
         self.assertIn("first", text)
         self.assertIn("second", text)
-        self.assertFalse((self.path.parent / "Auto-Input.log.tmp").exists())
+        self.assertEqual(list(self.path.parent.glob(".Auto-Input.log.*.rotate.tmp")), [])
 
     def test_default_path_is_in_data_folder(self) -> None:
         with patch.dict(os.environ, {"AUTO_INPUT_LOG": ""}, clear=False):
