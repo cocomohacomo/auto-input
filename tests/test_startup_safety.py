@@ -211,9 +211,24 @@ class TestSingleInstance(unittest.TestCase):
             guard.release()
         close.assert_called_once_with(9)
 
-    def test_mutex_failure_does_not_block_startup(self) -> None:
-        with patch.object(single_instance.kernel32, "CreateMutexW", return_value=None):
-            self.assertTrue(single_instance.SingleInstance().acquire())
+    def test_mutex_failure_fails_closed(self) -> None:
+        with patch.object(single_instance.kernel32, "CreateMutexW", return_value=None), patch(
+            "src.infra.single_instance.ctypes.get_last_error", return_value=5
+        ):
+            guard = single_instance.SingleInstance()
+            self.assertFalse(guard.acquire())
+        self.assertTrue(guard.acquire_failed)
+        self.assertEqual(guard.acquire_error, 5)
+
+    def test_run_app_stops_when_mutex_creation_fails(self) -> None:
+        from src.gui import app
+
+        with patch("src.infra.single_instance.SingleInstance.acquire", return_value=False), patch(
+            "src.infra.single_instance.SingleInstance.acquire_failed", new_callable=lambda: property(lambda _self: True)
+        ), patch("src.gui.app.crash_report.show_error_box") as show, patch("src.gui.app.tk.Tk") as tk_root:
+            self.assertEqual(app.run_app(), 1)
+        show.assert_called_once()
+        tk_root.assert_not_called()
 
     def test_run_app_brings_the_first_window_forward(self) -> None:
         from src.gui import app
