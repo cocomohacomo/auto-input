@@ -90,46 +90,51 @@ def _atomic_write_text(path: Path, text: str) -> None:
 
 def _backup_unreadable_config(path: Path) -> str | None:
     """壊れた config を、既存ファイルを上書きせず退避する。"""
-    index = 0
-    while True:
-        if index == 0:
-            target = path.with_name(path.name + ".bak")
-        elif index == 1:
-            target = path.with_name(path.name + ".broken")
-        else:
-            target = path.with_name(f"{path.name}.broken.{index - 1}")
-        try:
-            fd = os.open(
-                target,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL,
-                0o666,
-            )
-        except FileExistsError:
-            index += 1
-            continue
-        except OSError:
-            return None
+    try:
+        source = path.open("rb")
+    except OSError:
+        return None
 
-        try:
-            destination = os.fdopen(fd, "wb")
-            fd = -1
-            with path.open("rb") as source, destination:
-                shutil.copyfileobj(source, destination)
-                destination.flush()
-            shutil.copystat(path, target)
-        except OSError:
-            if fd >= 0:
+    with source:
+        index = 0
+        while True:
+            if index == 0:
+                target = path.with_name(path.name + ".bak")
+            elif index == 1:
+                target = path.with_name(path.name + ".broken")
+            else:
+                target = path.with_name(f"{path.name}.broken.{index - 1}")
+            try:
+                fd = os.open(
+                    target,
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                    0o666,
+                )
+            except FileExistsError:
+                index += 1
+                continue
+            except OSError:
+                return None
+
+            try:
+                destination = os.fdopen(fd, "wb")
+                fd = -1
+                with destination:
+                    shutil.copyfileobj(source, destination)
+                    destination.flush()
+                shutil.copystat(path, target)
+            except OSError:
+                if fd >= 0:
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
                 try:
-                    os.close(fd)
+                    target.unlink()
                 except OSError:
                     pass
-            try:
-                target.unlink()
-            except OSError:
-                pass
-            return None
-        return target.name
-
+                return None
+            return target.name
 
 def _write_json(settings: SettingFile) -> None:
     if _config_write_blocked:
