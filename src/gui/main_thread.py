@@ -44,7 +44,8 @@ class MainThreadDispatcher:
         self._interval_ms = max(1, int(interval_ms))
         self._max_pending = max(1, int(max_pending))
         self._max_important = max(1, int(max_important))
-        self._lock = threading.Lock()
+        self._condition = threading.Condition()
+        self._owner_thread_id = threading.get_ident()
         self._queue: OrderedDict[object, _Task] = OrderedDict()
         self._important: OrderedDict[object, _Task] = OrderedDict()
         self._sequence = 0
@@ -55,7 +56,7 @@ class MainThreadDispatcher:
 
     @property
     def closed(self) -> bool:
-        with self._lock:
+        with self._condition:
             return self._closed
 
     @property
@@ -82,11 +83,11 @@ class MainThreadDispatcher:
     ) -> bool:
         """どのスレッドからでも呼べる。受理した場合 True。close 後は False。
 
-        通常通知は上限時に破棄数を記録して False。important は専用の予約枠を使い、
-        上限到達を黙って破棄せず明示的に失敗させる。important は有限個の意味キーで
-        coalesce して使うこと。
+        通常通知は上限時に破棄数を記録して False。important は専用枠が空くまで
+        producerを待たせる。画面スレッド自身からの投稿だけは安全に inline 実行する。
         """
-        with self._lock:
+        run_inline = False
+        with self._condition:
             if self._closed:
                 return False
             target = self._important if important else self._queue
@@ -97,22 +98,32 @@ class MainThreadDispatcher:
                 task_key = ("sequence", self._sequence)
             else:
                 task_key = ("key", key)
-            existing = target.get(task_key)
-            if existing is not None:
-                existing.callback = fn
-                return True
-            if len(target) >= limit:
-                if important:
-                    write_exception(
-                        "error",
-                        "gui.main_thread.important_queue_full",
-                        RuntimeError("important dispatcher queue capacity exhausted"),
-                    )
-                else:
+
+            while True:
+                existing = target.get(task_key)
+                if existing is not None:
+                    existing.callback = fn
+                    return True
+                if len(target) < limit:
+                    target[task_key] = _Task(fn, time.monotonic())
+                    return True
+                if not important:
                     self._dropped_count += 1
-                return False
-            target[task_key] = _Task(fn, time.monotonic())
+                    return False
+                if self._closed:
+                    return False
+                if threading.get_ident() == self._owner_thread_id:
+                    run_inline = True
+                    break
+                self._condition.wait()
+
+        if run_inline:
+            try:
+                fn()
+            except Exception as exc:
+                write_exception("error", "gui.main_thread.task_failed", exc, with_traceback=True)
             return True
+        return False
 
     def start(self) -> None:
         """画面スレッドから 1 回だけ呼ぶ。"""
@@ -128,6 +139,7 @@ class MainThreadDispatcher:
             self._closed = True
             self._queue.clear()
             self._important.clear()
+            self._condition.notify_all()
 
     def run_pending(self, limit: int = MAX_TASKS_PER_TICK) -> int:
         """最大 limit 件を実行し、実行件数を返す。"""
@@ -144,6 +156,7 @@ class MainThreadDispatcher:
                     break
                 age_ms = max(0.0, (time.monotonic() - task.enqueued_at) * 1000.0)
                 self._max_queue_age_ms = max(self._max_queue_age_ms, age_ms)
+                self._condition.notify_all()
             done += 1
             try:
                 task.callback()
