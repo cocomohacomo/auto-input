@@ -93,15 +93,12 @@ class CsvRowStore(Sequence[list[str]]):
                 row = next(reader, None)
                 if row is None:
                     break
+                normalized = self._normalize(row)
+                if normalized is None:
+                    continue
                 if count % CHECKPOINT_INTERVAL == 0:
                     self._checkpoints.append((count, cookie))
-                normalized = self._normalize(row)
-                if normalized is not None:
-                    # Empty logical records do not consume a public row index.
-                    if count % CHECKPOINT_INTERVAL == 0 and count > 0:
-                        # Rebuild the checkpoint at the next valid record below.
-                        self._checkpoints.pop()
-                    count += 1
+                count += 1
         return count
 
     def __len__(self) -> int:
