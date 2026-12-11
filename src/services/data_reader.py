@@ -399,6 +399,7 @@ def read_csv(path: str | Path) -> ExcelData:
                 headers = [cell.strip() for cell in header_row]
                 col_count = len(headers)
                 rows: list[list[str]] = []
+                raw_rows: list[list[CellRaw]] = []
                 for row in reader:
                     values = [cell.strip() for cell in row[:col_count]]
                     if len(values) < col_count:
@@ -406,12 +407,13 @@ def read_csv(path: str | Path) -> ExcelData:
                     if not any(values):
                         continue
                     rows.append(values)
+                    raw_rows.append([CellRaw(value) for value in values])
 
                 if total_chars and replacement_chars / total_chars > 0.01:
                     continue
 
                 return _attach_table_workbook(
-                    ExcelData(headers=headers, rows=rows),
+                    ExcelData(headers=headers, rows=rows, raw_rows=raw_rows),
                     file_path.stem or "CSV",
                 )
         except UnicodeDecodeError:
