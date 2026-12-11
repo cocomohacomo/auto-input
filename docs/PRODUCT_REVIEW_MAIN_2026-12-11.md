@@ -208,7 +208,7 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 
 **検証:** Linux / Windows PR CI成功。Linuxは1,173 passed / 4 skipped / 161 subtests passed。50,000行回帰テスト成功。100,000行×4列の合成CSVは読込0.1857秒、ピークRSS high-water 50,968 KiB（読込前）→92,952 KiB（読込・表示後）、差分41,984 KiB。raw_rows=0、セルキャッシュ=1、表示行=2,000。これは単発の現行実装測定であり、変更前比較ではないため、削減率や改善量は未確定。
 
-**残課題:** `ExcelData.rows` は全行をメモリ保持する。入力ファイルサイズ・行数・列数の上限も未定義。変更前後の同一条件比較、10k/50k/100kの複数規模測定、読込後の現在RSS・ランダムアクセス・長時間処理の測定を行い、必要性が確認された場合のみCSV専用SQLite RowStoreを別PRで評価する。詳細は `docs/CSV_LARGE_DATA_PLAN_2026-12-11.md`。
+**残課題:** `ExcelData.rows` は全行をメモリ保持する。入力ファイルサイズ・行数・列数の上限も未定義。製品仕様としてSQLiteは不採用であり、DB/sidecar/一時DBも作成しない。Stage 2は元CSVを正本とするファイルバックドCsvRowStoreへ移行する。設計は `docs/CSV_LARGE_DATA_PLAN_2026-12-11.md` に確定済み。256行間隔の不透明seek cookie疎索引、最大512行・概算8MiBのLRU、Sequence互換API、ファイル変更検知、CellWorkbook.close()連動を実装する。実装前にrows参照の全監査とTextIOWrapper tell/seek + quoted newlineの再現テストが必要。10k/50k/100k/500k行の同一条件性能比較と変更前ベースライン、current RSS、ランダムアクセス・長時間処理の計測も未実施。
 
 **場所:** `src/services/data_reader.py` の `read_csv` / `_attach_table_workbook`、`cell_workbook_from_table_data`
 
