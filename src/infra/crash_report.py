@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import sys
 import threading
-import traceback
 from collections.abc import Callable
 from types import TracebackType
 
@@ -23,10 +22,6 @@ TITLE = "Auto-Input"
 MB_ICONERROR = 0x10
 
 _installed = False
-
-
-def _detail(exc_type: type[BaseException], exc: BaseException, tb: TracebackType | None) -> str:
-    return "".join(traceback.format_exception(exc_type, exc, tb))
 
 
 def failure_message(exc: BaseException, *, starting: bool) -> str:
