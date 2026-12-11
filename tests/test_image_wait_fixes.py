@@ -19,7 +19,7 @@ from PIL import Image
 
 from src.domain.image_template import ImageTemplate
 from src.domain.models import ExecutionContext, WindowTarget
-from src.infra.image_match.result import ImageMatchError, ImageMatchTimeout, MatchResult
+from src.infra.image_match.result import ImageMatchError, ImageMatchNotFound, ImageMatchTimeout, MatchResult
 from src.infra.image_match.runner import (
     LOCATE_TIMEOUT_MAX_SEC,
     LOCATE_TIMEOUT_SEC,
@@ -87,18 +87,27 @@ class TestWaitImageGone(unittest.TestCase):
         return probes
 
     def test_probe_is_a_plain_wait_token(self) -> None:
-        probes = self._run([ImageMatchError("画像が見つかりません")])
+        probes = self._run([ImageMatchNotFound("画像が見つかりません")])
         self.assertEqual(probes, ["waitimage:btn"])
 
     def test_waits_while_the_image_is_visible(self) -> None:
-        probes = self._run([(1, 1, "btn"), (1, 1, "btn"), ImageMatchError("画像が見つかりません")])
+        probes = self._run([(1, 1, "btn"), (1, 1, "btn"), ImageMatchNotFound("画像が見つかりません")])
         self.assertEqual(len(probes), 3)
 
     def test_busy_or_timed_out_search_is_not_taken_as_gone(self) -> None:
         probes = self._run(
-            [ImageMatchBusy("busy"), ImageMatchTimeout("timeout"), ImageMatchError("画像が見つかりません")],
+            [ImageMatchBusy("busy"), ImageMatchTimeout("timeout"), ImageMatchNotFound("画像が見つかりません")],
         )
         self.assertEqual(len(probes), 3)
+
+    def test_ambiguous_or_invalid_template_is_not_taken_as_gone(self) -> None:
+        for failure in (
+            ImageMatchError("画像の一致位置が曖昧です"),
+            ImageMatchError("画像 ID btn のデータを読めません"),
+            ImageMatchError("検索範囲が画面外です"),
+        ):
+            with self.subTest(failure=str(failure)), self.assertRaises(ImageMatchError):
+                self._run([failure])
 
     def test_still_visible_at_the_end_is_an_error(self) -> None:
         with self.assertRaises(ValueError):
@@ -123,7 +132,7 @@ class TestSearchAtLeastOnce(unittest.TestCase):
     def test_zero_wait_miss_reports_the_score(self) -> None:
         from src.infra.image_click import locate_image_token
 
-        locate = MagicMock(side_effect=ImageMatchError("画像が見つかりません（最高一致度 0.40）"))
+        locate = MagicMock(side_effect=ImageMatchNotFound("画像が見つかりません（最高一致度 0.40）"))
         with _Patched(_search_env(locate)), self.assertRaises(ImageMatchError) as caught:
             locate_image_token(
                 "waitimage:btn",
@@ -149,7 +158,7 @@ class TestSlowSearchDoesNotEndTheWait(unittest.TestCase):
                     time.sleep(0.01)
                     if abort_check is not None:
                         abort_check()
-            raise ImageMatchError("画像が見つかりません（最高一致度 0.40）")
+            raise ImageMatchNotFound("画像が見つかりません（最高一致度 0.40）")
 
         patches = _search_env(locate) + [patch("src.infra.image_click.locate_timeout_for", return_value=0.1)]
         start = time.monotonic()
