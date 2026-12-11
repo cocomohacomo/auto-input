@@ -352,7 +352,7 @@ def press_image_token(
                 button=button,
                 double=double,
             )
-    except ImageMatchError:
+    except ImageMatchNotFound:
         if image_token_skip_on_miss(token):
             return None
         raise
