@@ -174,6 +174,8 @@ class TestCsvRowStore(unittest.TestCase):
                     data.workbook.close()
 
     def test_paused_iterator_does_not_block_random_access(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "paused-iterator.csv"
             path.write_text(
@@ -181,14 +183,17 @@ class TestCsvRowStore(unittest.TestCase):
                 encoding="utf-8",
             )
             data = read_csv(path)
+            iterator = iter(data.rows)
             try:
-                iterator = iter(data.rows)
                 self.assertEqual(next(iterator), ["0", "value-0"])
                 # A suspended generator must not retain the process-wide CSV
-                # parser lock while its caller processes the yielded row.
-                self.assertEqual(data.rows[599], ["599", "value-599"])
+                # parser lock while another thread performs random access.
+                with ThreadPoolExecutor(max_workers=1) as executor:
+                    future = executor.submit(lambda: data.rows[599])
+                    self.assertEqual(future.result(timeout=5), ["599", "value-599"])
                 self.assertEqual(next(iterator), ["1", "value-1"])
             finally:
+                iterator.close()
                 if data.workbook is not None:
                     data.workbook.close()
 
