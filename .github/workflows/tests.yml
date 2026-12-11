@@ -35,6 +35,8 @@ jobs:
           python -m mypy
       - name: Tests
         run: xvfb-run -a python -m pytest -q -p no:cacheprovider tests
+      - name: Benchmark 100,000-row CSV memory and read time
+        run: python scripts/benchmark_csv_memory.py --rows 100000
       - name: Known vulnerabilities in pinned dependencies
         run: |
           pip install pip-audit
