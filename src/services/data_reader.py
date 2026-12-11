@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 from bisect import bisect_right
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -177,7 +177,7 @@ def build_worksheet_grid(
 
 def table_as_cell_grid(
     headers: list[str],
-    rows: list[list[str]],
+    rows: Sequence[list[str]],
     raw_rows: list[list[CellRaw]] | None = None,
 ) -> list[list[CellRaw]]:
     """ヘッダー＋データ行を A1=ヘッダー先頭のセル格子にする。"""
@@ -235,7 +235,7 @@ def sheet_grid_from_cell_grid(
 
 def sheet_grid_from_table(
     headers: list[str],
-    rows: list[list[str]],
+    rows: Sequence[list[str]],
     *,
     name: str = "CSV",
     max_rows: int = SHEET_VIEW_MAX_ROWS,
@@ -479,7 +479,7 @@ def read_excel(path: str | Path) -> ExcelData:
 
 def cell_workbook_from_table_data(
     headers: list[str],
-    rows: list[list[str]],
+    rows: Sequence[list[str]],
     sheet_name: str,
 ) -> CellWorkbook:
     """表データを全セル格子へ複製せず、行データからセルを遅延解決する。"""
