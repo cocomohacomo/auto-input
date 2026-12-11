@@ -306,3 +306,12 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 6. SPEC / ARCHITECTURE / CODE_REVIEW / PRODUCT_REVIEW間の記述を同期する。
 
 **このレビューで確定した最優先実装は P1-01、P1-02、P1-04、P2-02、P2-03。** これらは実機を使わず、合成データと自動テストで修正・検証できる。次段階でP1-03とP2-01を計測ベースで改善する。
+
+
+## 2026-12-12 follow-up: CsvRowStore residual hardening
+
+PR implementation is in progress on `hardening/csv-rowstore-residuals`. Added source metadata plus sampled-content fingerprints, open/path race checks, expected-header consistency, periodic iterator validation, and source validation before cached CellWorkbook values/grids are returned. Cache size accounting no longer re-encodes strings, and individually oversized rows are not retained.
+
+Regression coverage now includes same-size edits with restored mtime, atomic replace, edits during a long iterator, parallel iterator/random reads, oversized cache rows, close idempotency, cached-cell invalidation, and Sequence reverse/slice behavior. Linux CI adds 500,000- and 1,000,000-row benchmark runs after the existing 100,000-row run.
+
+**Limitations stated explicitly:** sampled hashing does not detect arbitrary modifications outside sampled regions when filesystem metadata is also forged; parsing a huge individual field still requires proportional transient memory; 8 MiB is a shallow cache estimate, not an RSS cap. The 500k/1m numbers and Windows CI result remain unverified until the PR workflow finishes. No same-environment legacy baseline exists, so no relative improvement claim is made. SQLite, DB, sidecar, and temporary DB remain excluded.
