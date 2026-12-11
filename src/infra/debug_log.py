@@ -8,6 +8,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from src.infra.log_privacy import mask_paths, safe_log_fields
+
 
 def is_debug_enabled() -> bool:
     """デバッグログ有効か。"""
@@ -30,8 +32,8 @@ def debug_log(event: str, **fields: Any) -> None:
         return
     ts = time.strftime("%Y-%m-%d %H:%M:%S")
     parts: list[str] = [f"[{ts}] {event}"]
-    for key, value in fields.items():
-        parts.append(f"{key}={value!r}")
+    for key, value in safe_log_fields(fields).items():
+        parts.append(f"{key}={mask_paths(repr(value))}")
     line = " ".join(parts)
     try:
         print(line, file=sys.stdout, flush=True)
