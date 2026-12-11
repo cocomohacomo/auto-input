@@ -154,7 +154,7 @@ input_router.execute_token
 - 列／セル貼り付けの `hotkey_ctrl_v` は `send_chord` 経由
 - 一括 SendInput（`_send_keyboard_events`）は削除済み
 - `shell_fallback`（Shift+Win+S → `ms-screenclip:`）は任意の第二段として残置
-- 画像マッチは `image_match/ncc_engine.py`（numpy による正規化相互相関）のみ。結果の型と例外は `image_match/result.py`
+- 画像マッチは `image_match/ncc_engine.py`（numpy による正規化相互相関）のみ。FFT・積分画像・worker一時配列の推定量に基づき、既定768 MiBのソフト予算で倍率の並列数を1〜3へ適応する（プロセスRSSのハード上限ではない）。結果の型と例外は `image_match/result.py`
 
 ### 設定パラメータ（将来）
 
