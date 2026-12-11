@@ -51,7 +51,7 @@ UPX 圧縮（`upx=True`）でさらに 3〜4 割小さくできるが、ウイ�
 | R-12（✅ 段階 1）| 🐛 | ワーカー・ホットキー監視のスレッドから Tk を直接呼んでいる（`app._call_on_main` が `root.after` と `winfo_exists` を実行） | Tk はスレッド安全ではない。終了前後の固まり・`RuntimeError: main thread is not in main loop` の原因になりうる | スレッド安全なキュー＋画面スレッドでの定期取り出しに置き換える |
 | R-13（🔍 計測して見送り（#24））| 🐛 | xlsx を通常モード（`read_only=False`）で全体読み込み | 大きいブックで読込が遅く、メモリを多く使う | テーブル部分は `read_only=True` で読み、セル参照用の遅延読込と分ける（要計測） |
 | R-14（🔍 確認して対応不要（#24））| 🐛（軽微） | CSV の区切りを `csv.Sniffer` に任せている | 1 列だけの CSV や、値に `;` を含む CSV で区切りを誤判定しうる | ヘッダー行での出現数を優先し、Sniffer は補助にする |
-| R-15（⏳ Stage A-3 / PR #28）| 🐛 | `CellWorkbook.resolve` が参照済みセルを無制限に保持し、`close()` 後もキャッシュ値が残る | 多数のユニークなセル参照でメモリが増加し続け、ブック解放後もセル値が残る | ブック単位 4,096 セルの LRU、eviction 再読込、close 時のキャッシュ破棄と post-close API 契約を追加 |
+| R-15（✅ Stage A-3 / PR #28）| 🐛 | `CellWorkbook.resolve` が参照済みセルを無制限に保持し、`close()` 後もキャッシュ値が残る | 多数のユニークなセル参照でメモリが増加し続け、ブック解放後もセル値が残る | ブック単位 4,096 セルの LRU、eviction 再読込、close 時のキャッシュ破棄と post-close API 契約を追加 |
 
 ---
 
