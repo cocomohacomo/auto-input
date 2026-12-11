@@ -488,7 +488,7 @@ Presentation（`gui`）→ Application（`app_controller`）→ Domain / Service
 | --- | --- |
 | `.xlsx` | テーブル用のヘッダー／データ行は **保存時のアクティブシート**。ブック内の全シートはセル参照とシートビューで利用。1 行目ヘッダー、2 行目以降データ、**表示値**を文字列化（openpyxl `data_only=True`） |
 | `.xls` | Excel 97-2003（BIFF）。テーブル用は **先頭シート**。ブック内の全シートはセル参照とシートビューで利用。読込は **xlrd**（未導入時は日本語エラー） |
-| `.csv` / `.tsv` | 1 行目ヘッダー。UTF-8（BOM 可）→ UTF-8 → CP932 の順で自動判別。区切りはカンマ・タブ・セミコロン・パイプを `csv.Sniffer` で判定。擬似シート名はファイル名（stem。例: `sample.csv` → `sample`）。A1=ヘッダー、A2=先頭データ行。ファイルダイアログに `.tsv` が無いときは「すべてのファイル」から選択可 |
+| `.csv` / `.tsv` | 1 行目ヘッダー。UTF-8（BOM 可）→ UTF-8 → CP932 の順で自動判別。区切りはカンマ・タブ・セミコロン・パイプを `csv.Sniffer` で判定。読込はテキストストリームから行単位で処理し、ファイル全体のbytes・decoded text・中間行配列を同時保持しない。最終の `ExcelData.rows` は保持する。擬似シート名はファイル名（stem。例: `sample.csv` → `sample`）。A1=ヘッダー、A2=先頭データ行。ファイルダイアログに `.tsv` が無いときは「すべてのファイル」から選択可 |
 
 `[CurrentSheet]` は右ペインのシートコンボ（`current_sheet_name`）であり、Excel のアクティブシートではない。
 
