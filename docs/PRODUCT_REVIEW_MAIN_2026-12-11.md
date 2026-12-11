@@ -11,7 +11,7 @@
 
 **総合判定: CI・基本設計は良好。ただし、メモリ上限・巨大入力・UIキュー・パス確認に製品レベルで改善すべき具体的なリスクが残る。**
 
-基準レビュー時点の run #54 に加え、Stage B-1 / B-2 の各 PR CI が Linux / Windows とも成功。PR #32 merge 後の main CI Run #82 は実行中であり、完了前の合格扱いはしない。これは自動検証の成功を示すが、4K/複数モニターの実画面、DPI、UAC、実際の入力先アプリとの統合、長時間連続運転を保証しない。
+基準レビュー時点の run #54 に加え、Stage B-1 / B-2 の各 PR CI が Linux / Windows とも成功。PR #32 merge 後の main CI Run #82（`48773305673`）は Linux / Windows とも成功。これは自動検証の成功を示すが、4K/複数モニターの実画面、DPI、UAC、実際の入力先アプリとの統合、長時間連続運転を保証しない。
 
 この文書は、コードから直接確認できた問題、構造上のリスク、計測で確定させるべき仮説を分離し、実機を使わずに進められるリファクタ計画を定義する。未実施の改善を「修正済み」とは扱わない。
 
@@ -140,11 +140,11 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 - Linux: pyflakes / mypy / pytest / pip-audit が成功。Windows: pytest / PyInstaller build / `--self-check` が成功。
 - 4,096 は初期の安全上限。実データにおける再参照頻度・RSSの測定値は未取得であり、性能実測の合格とは扱わない。
 
-**Stage B-2 実装結果（PR #32、merge `28db1db`、CI Run #81 Linux / Windows 成功）:**\n- 通常UI通知2,048件、重要通知128件の有限キューへ分離。通常通知の上限超過は破棄数を記録し、重要通知は画面スレッド側のinline実行またはworker側のbackpressureで保持する。\n- `progress` / `current_row` / `status` / `refresh` / 評価値を意味キーでcoalesce。完了・終了・エラー・停止・警告・ホットキー・同期UI呼出しは重要通知として優先。\n- `Condition`でpost/close/popを同期し、close後のpostを拒否。pending数・最大滞留時間・破棄数を公開。上限・coalesce・優先度・close競合のテストを追加。\n- Linux: pyflakes / mypy / pytest / pip-audit 成功。Windows: pytest / PyInstaller build / `--self-check` 成功。Tk APIは引き続き画面スレッドだけから呼ぶ。\n\n### P2-01: MainThreadDispatcherのキューが無制限
+**Stage B-2 実装結果（PR #32、merge `28db1db`、CI Run #81 Linux / Windows 成功）:**\n- 通常UI通知2,048件、重要通知128件の有限キューへ分離。通常通知の上限超過は破棄数を記録し、重要通知は画面スレッド側のinline実行またはworker側のbackpressureで保持する。\n- `progress` / `current_row` / `status` / `refresh` / 評価値を意味キーでcoalesce。完了・終了・エラー・停止・警告・ホットキー・同期UI呼出しは重要通知として優先。\n- `Condition`でpost/close/popを同期し、close後のpostを拒否。pending数・最大滞留時間・破棄数を公開。上限・coalesce・優先度・close競合のテストを追加。\n- Linux: pyflakes / mypy / pytest / pip-audit 成功。Windows: pytest / PyInstaller build / `--self-check` 成功。Tk APIは引き続き画面スレッドだけから呼ぶ。\n\n### P2-01: MainThreadDispatcherのキューが無制限（完了: PR #32）
 
 **場所:** `src/gui/main_thread.py`
 
-`queue.SimpleQueue` は無制限で、1 tickあたり最大200件を20ms周期で処理する。producerがUI消費速度を上回るとキューが伸び続け、メモリ増加とUI更新遅延につながる。closeとpostが同時に走る場合、post側がclosed確認後にclose側のdrainが終わり、その後putする順序になり得るため、閉じたdispatcher内に未処理callbackが残る競合もある。
+旧実装では `queue.SimpleQueue` が無制限で、1 tickあたり最大200件を20ms周期で処理していた。producerがUI消費速度を上回るとキューが伸び続け、メモリ増加とUI更新遅延につながる。close/post競合で閉じたdispatcher内に未処理callbackが残る可能性もあった。これらはPR #32で修正済み。
 
 **推奨リファクタ:**
 - 更新種別ごとに最新値へ集約できるUI通知はcoalesceする。
