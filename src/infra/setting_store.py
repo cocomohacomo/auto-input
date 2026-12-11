@@ -48,9 +48,6 @@ from src.infra.setting_schema import (  # noqa: F401
 )
 
 
-_active: SettingFile | None = None
-_load_warning: str | None = None
-_config_write_blocked = False
 _CONFIG_UNREADABLE = (
     "config.json を読めません。ファイルは変更していません。"
 )
@@ -58,18 +55,192 @@ _CONFIG_WRITE_BLOCKED = (
     "config.json を読めなかったため、上書き保存を停止しています。"
 )
 
+class SettingsRepository:
+    """設定ファイルと読込状態を所有するリポジトリ。
+
+    path は Path または Path を返す callable。省略時は config_path() を
+    遅延評価するため、既存のテストでの config_path patch も維持できる。
+    """
+
+    def __init__(self, path: Path | Callable[[], Path] | None = None) -> None:
+        if path is None:
+            self._path_provider: Callable[[], Path] = lambda: config_path()
+        elif callable(path):
+            self._path_provider = path
+        else:
+            self._path_provider = lambda: path
+        self._active: SettingFile | None = None
+        self._load_warning: str | None = None
+        self._config_write_blocked = False
+
+    def consume_load_warning(self) -> str | None:
+        """起動時に一度だけ返す設定読込の警告。"""
+        message = self._load_warning
+        self._load_warning = None
+        return message
+
+    def _write_json(self, settings: SettingFile) -> None:
+        if self._config_write_blocked:
+            raise OSError(_CONFIG_WRITE_BLOCKED)
+        payload = _settings_payload(settings)
+        text = json.dumps(payload, ensure_ascii=False, indent=2) + "\\n"
+        _atomic_write_text(self._path_provider(), text)
+
+    def _remember_corrupt_config(self, path: Path) -> None:
+        """壊れた JSON を退避し、初期設定で続ける。"""
+        backed_up = _backup_unreadable_config(path)
+        if backed_up is None:
+            self._load_warning = (
+                "config.json が壊れていたため初期設定で起動しました。"
+                "退避コピーは作成できませんでした。"
+            )
+            return
+        self._load_warning = (
+            "config.json が壊れていたため初期設定で起動しました。"
+            f"元の内容は {backed_up} に退避しています。"
+        )
+
+    def _load_from_disk(self) -> SettingFile:
+        self._config_write_blocked = False
+        json_path = self._path_provider()
+        try:
+            if not json_path.exists():
+                return SettingFile(commands=[""])
+            text = json_path.read_text(encoding="utf-8-sig")
+        except OSError as exc:
+            self._config_write_blocked = True
+            self._load_warning = f"{_CONFIG_UNREADABLE} ({exc})"
+            return SettingFile(commands=[""])
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            self._remember_corrupt_config(json_path)
+            return SettingFile(commands=[""])
+        if not isinstance(data, dict):
+            self._remember_corrupt_config(json_path)
+            return SettingFile(commands=[""])
+        return _settings_from_data(data)
+
+    def clear_cache(self) -> None:
+        """ファイルを変更せず、インスタンス内の読込状態だけを初期化する。"""
+        self._active = None
+        self._load_warning = None
+        self._config_write_blocked = False
+
+    def reset_cache(self, *, delete_file: bool = True) -> None:
+        """キャッシュを初期化する。テスト向けの既定動作は従来どおりファイルも削除。"""
+        self.clear_cache()
+        if delete_file:
+            try:
+                path = self._path_provider()
+                if path.exists():
+                    path.unlink()
+            except OSError:
+                pass
+
+    def load_settings(self) -> SettingFile:
+        """このリポジトリが管理する config.json を読み込む。"""
+        if self._active is None:
+            self._active = self._load_from_disk()
+        return self._active
+
+    def save_settings(
+        self,
+        data_folder: str,
+        trigger_command: str,
+        command_interval_ms: int,
+        commands: list[str],
+        *,
+        options: dict[str, object] | None = None,
+        **changes: Any,
+    ) -> None:
+        """このリポジトリの config.json を UTF-8 で保存する。"""
+        if self._config_write_blocked:
+            raise OSError(_CONFIG_WRITE_BLOCKED)
+        unknown = sorted(set(changes) - set(_FIELD_NORMALIZERS))
+        if unknown:
+            raise TypeError(
+                f"save_settings() got unexpected keyword argument(s): {', '.join(unknown)}"
+            )
+        current = self.load_settings()
+        values: dict[str, Any] = {}
+        for name, normalize in _FIELD_NORMALIZERS.items():
+            given = name in changes and not (
+                changes[name] is None and name in _NONE_MEANS_KEEP
+            )
+            values[name] = normalize(
+                changes[name] if given else getattr(current, name)
+            )
+        count = len(commands)
+        for name, fill in _PER_FLOW_FILL.items():
+            items = values[name]
+            items.extend(fill() for _ in range(count - len(items)))
+            values[name] = items[:count]
+        values["recent_nav_tokens"] = values["recent_nav_tokens"][:_MAX_RECENT]
+
+        self._active = SettingFile(
+            data_folder=data_folder,
+            trigger_command=format_hotkey(parse_hotkey(trigger_command)),
+            command_interval_ms=max(0, command_interval_ms),
+            commands=list(commands),
+            **values,
+        )
+        for name in OPTION_FIELDS:
+            value = (options or {}).get(name, getattr(current, name))
+            setattr(
+                self._active,
+                name,
+                list(value) if isinstance(value, list) else value,
+            )
+        self._write_json(self._active)
+
+    def replace_settings(self, settings: SettingFile) -> None:
+        """検証済み設定で、このリポジトリの config.json を上書きする。"""
+        previous = self._active
+        self._active = settings
+        try:
+            self._write_json(settings)
+        except Exception:
+            self._active = previous
+            raise
+
+    def get_recent_nav_tokens(self) -> list[str]:
+        return list(self.load_settings().recent_nav_tokens)
+
+    def record_recent_nav_tokens(self, normalized_line: str) -> None:
+        if not split_recent_tokens(normalized_line):
+            return
+        settings = self.load_settings()
+        settings.recent_nav_tokens = merge_recent_tokens(
+            settings.recent_nav_tokens,
+            normalized_line,
+            limit=_MAX_RECENT,
+        )
+
+
+# 既存呼び出し元向けの互換ファサード。可変状態の正本は repository 側に置く。
+_default_repository = SettingsRepository()
+_active: SettingFile | None = None
+_load_warning: str | None = None
+_config_write_blocked = False
+
+
+def _sync_legacy_cache_reset() -> None:
+    # 旧テストコードが private な _active を None に戻す操作を互換維持する。
+    if _active is None and _default_repository._active is not None:
+        _default_repository.clear_cache()
+
 
 def consume_load_warning() -> str | None:
-    """起動時に一度だけ返す設定読込の警告。"""
     global _load_warning
-    message = _load_warning
     _load_warning = None
-    return message
+    return _default_repository.consume_load_warning()
 
 
 def atomic_write_text(path: Path, text: str) -> None:
     """同じフォルダの一時ファイルへ書いてから置換する。"""
     _atomic_write_text(path, text)
+
 
 
 def _atomic_write_text(path: Path, text: str) -> None:
@@ -137,90 +308,38 @@ def _backup_unreadable_config(path: Path) -> str | None:
             return target.name
 
 def _write_json(settings: SettingFile) -> None:
-    if _config_write_blocked:
-        raise OSError(_CONFIG_WRITE_BLOCKED)
-    payload = _settings_payload(settings)
-    path = config_path()
-    text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
-    _atomic_write_text(path, text)
-
-
-def _remember_corrupt_config(path: Path) -> None:
-    """壊れた JSON を退避し、初期設定で続ける。"""
-    global _load_warning
-    backed_up = _backup_unreadable_config(path)
-    if backed_up is None:
-        _load_warning = (
-            "config.json が壊れていたため初期設定で起動しました。"
-            "退避コピーは作成できませんでした。"
-        )
-        return
-    _load_warning = (
-        "config.json が壊れていたため初期設定で起動しました。"
-        f"元の内容は {backed_up} に退避しています。"
-    )
+    _default_repository._write_json(settings)
 
 
 def _load_from_disk() -> SettingFile:
-    global _load_warning, _config_write_blocked
-    _config_write_blocked = False
-    json_path = config_path()
-    try:
-        if not json_path.exists():
-            return SettingFile(commands=[""])
-        text = json_path.read_text(encoding="utf-8-sig")
-    except OSError as exc:
-        _config_write_blocked = True
-        _load_warning = f"{_CONFIG_UNREADABLE} ({exc})"
-        return SettingFile(commands=[""])
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
-        _remember_corrupt_config(json_path)
-        return SettingFile(commands=[""])
-    if not isinstance(data, dict):
-        _remember_corrupt_config(json_path)
-        return SettingFile(commands=[""])
-    return _settings_from_data(data)
+    return _default_repository._load_from_disk()
 
 
 def reset_cache() -> None:
-    """テスト用にメモリキャッシュをクリアする。"""
+    """テスト用にメモリキャッシュをクリアする（従来どおり config も削除）。"""
     global _active, _load_warning, _config_write_blocked
+    _default_repository.reset_cache()
     _active = None
     _load_warning = None
     _config_write_blocked = False
-    try:
-        path = config_path()
-        if path.exists():
-            path.unlink()
-    except OSError:
-        pass
 
 
 def load_settings() -> SettingFile:
     """config.json を読込む。"""
     global _active
-    if _active is None:
-        _active = _load_from_disk()
+    _sync_legacy_cache_reset()
+    _active = _default_repository.load_settings()
     return _active
 
 
 def get_recent_nav_tokens() -> list[str]:
     """最近使用したコマンドトークン。"""
-    return list(load_settings().recent_nav_tokens)
+    return _default_repository.get_recent_nav_tokens()
 
 
 def record_recent_nav_tokens(normalized_line: str) -> None:
     """正規化済み行から最近使用トークンを更新する（メモリのみ）。"""
-    if not split_recent_tokens(normalized_line):
-        return
-    settings = load_settings()
-    settings.recent_nav_tokens = merge_recent_tokens(
-        settings.recent_nav_tokens,
-        normalized_line,
-        limit=_MAX_RECENT,
-    )
+    _default_repository.record_recent_nav_tokens(normalized_line)
 
 
 def _clamp_confidence(value: object) -> float:
@@ -306,41 +425,19 @@ def save_settings(
     options: dict[str, object] | None = None,
     **changes: Any,
 ) -> None:
-    """config.json を UTF-8 で保存する。
-
-    changes には _FIELD_NORMALIZERS の項目を渡す（それ以外の名前は TypeError）。
-    options は v2.7 で足した項目（OPTION_FIELDS）。どちらも、渡さなかった項目は今の値を引き継ぐ。
-    """
-    global _active
-    if _config_write_blocked:
-        raise OSError(_CONFIG_WRITE_BLOCKED)
-    unknown = sorted(set(changes) - set(_FIELD_NORMALIZERS))
-    if unknown:
-        raise TypeError(f"save_settings() got unexpected keyword argument(s): {', '.join(unknown)}")
-    current = load_settings()
-    values: dict[str, Any] = {}
-    for name, normalize in _FIELD_NORMALIZERS.items():
-        given = name in changes and not (changes[name] is None and name in _NONE_MEANS_KEEP)
-        values[name] = normalize(changes[name] if given else getattr(current, name))
-    count = len(commands)
-    for name, fill in _PER_FLOW_FILL.items():
-        items = values[name]
-        items.extend(fill() for _ in range(count - len(items)))
-        values[name] = items[:count]
-    values["recent_nav_tokens"] = values["recent_nav_tokens"][:_MAX_RECENT]
-
-    _active = SettingFile(
-        data_folder=data_folder,
-        trigger_command=format_hotkey(parse_hotkey(trigger_command)),
-        command_interval_ms=max(0, command_interval_ms),
-        commands=list(commands),
-        **values,
+    """既定リポジトリへの互換ファサード。"""
+    global _active, _config_write_blocked
+    _sync_legacy_cache_reset()
+    _default_repository.save_settings(
+        data_folder,
+        trigger_command,
+        command_interval_ms,
+        commands,
+        options=options,
+        **changes,
     )
-    # v2.7 の項目は options で渡したものだけ変え、ほかは今の値を引き継ぐ。
-    for name in OPTION_FIELDS:
-        value = (options or {}).get(name, getattr(current, name))
-        setattr(_active, name, list(value) if isinstance(value, list) else value)
-    _write_json(_active)
+    _active = _default_repository._active
+    _config_write_blocked = _default_repository._config_write_blocked
 
 
 def scenario_json_text(settings: SettingFile | None = None) -> str:
@@ -468,12 +565,8 @@ def _scenario_templates_error(data: dict) -> str | None:
 
 
 def replace_settings(settings: SettingFile) -> None:
-    """検証済み設定で config.json を上書きする。"""
+    """既定リポジトリへの互換ファサード。"""
     global _active
-    previous = _active
-    _active = settings
-    try:
-        _write_json(settings)
-    except Exception:
-        _active = previous
-        raise
+    _sync_legacy_cache_reset()
+    _default_repository.replace_settings(settings)
+    _active = _default_repository._active
