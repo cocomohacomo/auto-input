@@ -204,7 +204,7 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 
 ### P2-05: 設定ストアの可変グローバル状態
 
-**実装中（PR #34）:** `SettingsRepository` を導入し、config path・読込キャッシュ・読込警告・書込禁止状態をインスタンス内に集約。`Path` または path provider を注入でき、既定repositoryは `config_path()` を遅延評価する。既存モジュール関数は既定repositoryへの互換facadeとして維持し、既存呼び出し元の一括変更を避ける。既存の schema v3・破損config退避・読込拒否時の保存停止を従来テストで維持しつつ、追加テストで複数パスのキャッシュ独立性、警告の分離、書込禁止状態の分離を確認する。モジュール側に可変状態ミラーを残さず、既定 repository への `clear_cache()` / `reset_cache()` facade でキャッシュ操作を提供する。Linux / Windows CIは実行・確認中であり、成功するまで完了扱いにしない。
+**完了（PR #34、merge `131ce0c`）:** `SettingsRepository` が config path・読込キャッシュ・読込警告・書込禁止状態を instance 内に所有。`Path` / path provider 注入、既定repositoryへの互換facade、`clear_cache()` / `reset_cache()` を実装。複数パスのキャッシュ独立性、読込警告・書込禁止状態の分離を回帰テストで追加。Linux CI Run `48787659510`: pyflakes / mypy、pytest 1,168 passed・4 skipped・161 subtests passed、pip-audit no known vulnerabilities。Windows 同 Run: 全テスト、EXE build、`--self-check` 成功。schema v3・破損config退避・読込拒否時の保存停止も既存テストで維持。main post-merge CI Run `48788335606` は確認中。
 
 **場所:** `src/infra/setting_store.py`
 
@@ -217,14 +217,14 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 
 ### P2-06: 固定名一時ファイルの書込競合・後始末
 
+**Stage C 実装中（PR #35）:** `_atomic_write_text` を `tempfile.mkstemp` による同一ディレクトリ内の排他的な一意ファイルへ変更。UTF-8で書いて flush / close 後に `os.replace` する。replace失敗やstream open失敗では一時ファイルを削除し、元の保存先を保持する。固定名 `.tmp` は作らず、既存の同名ファイルも触らない。fsync / ディレクトリ同期は行わず、電源断時の永続化保証を追加する変更ではない。新規テストで固定名tmp保護、fdopen失敗、replace失敗、並行writerの分離と後始末を検証する。Linux / Windows CI待ち。
+
 **場所:** `src/infra/setting_store.py` の `_atomic_write_text`
 
-`config.json.tmp` 固定名を使う。単一GUIスレッドからの保存が前提なら通常は競合しないが、複数writer・例外・プロセス異常終了のときの一時ファイル残存と競合方針をテストで固定する必要がある。
-
-**推奨リファクタ:**
-- 同じディレクトリ内の一意な一時ファイルを使うか、保存全体を排他する。
-- flush / fsyncをどの程度保証するか、Windows上のreplace失敗時に旧configを保持するかを明文化する。
-- write途中例外、replace失敗、既存tmp、プロセス再起動後の回復テストを追加する。
+**検証上の留意点:**
+- 同じディレクトリに一意なファイルを排他的に作成し、Windowsでもreplace前にcloseする。
+- 書込・close・replace失敗で既存configを残し、一時ファイルの削除を試みる。削除自体が拒否された場合は残存し得るが、元の例外は維持する。
+- flush / close は行うが fsync は行わない。突然の電源断・ストレージ障害に対する完全な耐久性は保証しない。
 
 ## 4. 性能・安定性の追加検証項目
 
@@ -262,8 +262,8 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 ### Stage C: データ読込・構造整理
 
 1. P2-04 CSV中間配列を削減（完了。入力上限の仕様決定は残課題）。
-2. P2-05 setting storeをrepository instanceへ段階移行（実装中。PR #34、CI待ち）。
-3. P2-06 atomic writeの一意tmp・障害回復テスト。
+2. P2-05 setting storeをrepository instanceへ段階移行（完了。PR #34 merge `131ce0c`、Linux / Windows CI成功）。
+3. P2-06 atomic writeの一意tmp・障害回復テスト（実装中。PR #35）。
 4. 型付きCommandをparser → validator → formatter → engineの順に段階移行。文字列APIは互換層として残す。
 
 ### Stage D: 品質ゲート
