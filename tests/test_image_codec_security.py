@@ -73,6 +73,40 @@ class TestDecodeRejectsCraftedData(unittest.TestCase):
         self.assertTrue(issubclass(ImageDataError, OSError))
 
 
+class TestDecodeCacheBudget(unittest.TestCase):
+    def setUp(self) -> None:
+        image_codec._decode_png_cached.cache_clear()
+
+    def tearDown(self) -> None:
+        image_codec._decode_png_cached.cache_clear()
+
+    def test_cache_is_limited_by_decoded_pixel_bytes(self) -> None:
+        first = encode_png(Image.new("RGB", (10, 10), (1, 2, 3)))
+        second = encode_png(Image.new("RGB", (10, 10), (4, 5, 6)))
+        with patch.object(image_codec, "DECODE_CACHE_MAX_BYTES", 300):
+            decode_png(first)
+            decode_png(second)
+            self.assertLessEqual(image_codec._decode_cache_bytes_used(), 300)
+            self.assertEqual(image_codec._decode_png_cached.cache_info().currsize, 1)
+            self.assertEqual(image_codec._decode_png_cached.cache_info().maxsize, 300)
+
+    def test_single_image_over_budget_is_not_cached(self) -> None:
+        data = encode_png(Image.new("RGB", (20, 20), (1, 2, 3)))
+        with patch.object(image_codec, "DECODE_CACHE_MAX_BYTES", 100):
+            restored = decode_png(data)
+            self.assertEqual(restored.size, (20, 20))
+            self.assertEqual(image_codec._decode_cache_bytes_used(), 0)
+            self.assertEqual(image_codec._decode_png_cached.cache_info().currsize, 0)
+
+    def test_public_result_is_a_copy(self) -> None:
+        data = encode_png(Image.new("RGB", (8, 8), (10, 20, 30)))
+        first = decode_png(data)
+        first.putpixel((0, 0), (255, 0, 0))
+        second = decode_png(data)
+        self.assertEqual(second.getpixel((0, 0)), (10, 20, 30))
+        self.assertEqual(image_codec._decode_png_cached.cache_info().hits, 1)
+
+
 class TestImageCommandReportsBadTemplate(unittest.TestCase):
     def test_bad_template_becomes_image_match_error(self) -> None:
         from src.domain.image_template import ImageTemplate
