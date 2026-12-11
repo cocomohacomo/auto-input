@@ -34,6 +34,7 @@ infra/        Win32・永続化（setting_store, win_*。Win32 API の読み込�
 | `app_controller.py` | 状態管理、オートセーブ、実行開始 |
 | `input_engine.py` | トークン実行、クリップボードライフサイクル、フロー制御 |
 | `input_router.py` | トークン種別ごとの送信入口 |
+| `data_reader.py` | xlsx / xls はブック構造を保持して遅延セル参照。CSV / TSV は文字コード候補・Snifferを維持しつつテキストストリームから行単位で読込、全ファイルbytesやdecoded textの複製を避ける |
 | `nav_parse.py` | コマンドパース・正規化（単独キー `*N` とホットキー `*N` を含む） |
 | `key_names.py` | キー名の表（正式名・別名・表示名・仮想キーコード・拡張キー）。コマンドの解析・開始ホットキー（`trigger_parse`）・キー送信（`win_keyboard`）が共通で使う |
 | `nav_suggestions.py` | 候補。`[Tab]` は `[tabl` まで `[Table]` と衝突しない |
