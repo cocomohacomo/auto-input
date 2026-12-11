@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import unittest
+import threading
+from concurrent.futures import ThreadPoolExecutor
 import zlib
 from io import BytesIO
 from unittest.mock import patch
@@ -97,6 +99,33 @@ class TestDecodeCacheBudget(unittest.TestCase):
             self.assertEqual(restored.size, (20, 20))
             self.assertEqual(image_codec._decode_cache_bytes_used(), 0)
             self.assertEqual(image_codec._decode_png_cached.cache_info().currsize, 0)
+
+    def test_concurrent_same_key_decode_is_single_flight(self) -> None:
+        data = encode_png(Image.new("RGB", (16, 16), (11, 22, 33)))
+        entered = threading.Event()
+        release = threading.Event()
+        original = image_codec._decode_png_uncached
+        calls = 0
+        calls_lock = threading.Lock()
+
+        def slow_decode(value: str) -> Image.Image:
+            nonlocal calls
+            with calls_lock:
+                calls += 1
+            entered.set()
+            if not release.wait(2):
+                raise TimeoutError("decode test gate was not released")
+            return original(value)
+
+        with patch.object(image_codec, "_decode_png_uncached", side_effect=slow_decode):
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                futures = [pool.submit(decode_png, data) for _ in range(8)]
+                self.assertTrue(entered.wait(1))
+                release.set()
+                images = [future.result(timeout=3) for future in futures]
+        self.assertEqual(calls, 1)
+        self.assertTrue(all(image.size == (16, 16) for image in images))
+        self.assertEqual(len({id(image) for image in images}), 8)
 
     def test_public_result_is_a_copy(self) -> None:
         data = encode_png(Image.new("RGB", (8, 8), (10, 20, 30)))
