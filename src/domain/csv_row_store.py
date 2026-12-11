@@ -168,6 +168,7 @@ class CsvRowStore(Sequence[list[str]]):
         # A dedicated stream avoids sharing a mutable cursor with random access.
         with self._open() as stream:
             reader = csv.reader(_ReadlineIterator(stream), self.dialect)
+            next(reader, None)  # Skip the header, matching ExcelData.rows.
             yielded = 0
             for raw in reader:
                 normalized = self._normalize(raw)
