@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -17,6 +18,7 @@ DATA_VIEW_SHEET = "sheet"
 DATA_VIEW_ROW_LEGACY = "row"
 SHEET_VIEW_MAX_ROWS = 2000
 SHEET_VIEW_MAX_COLS = 100
+CELL_WORKBOOK_CACHE_MAX_ENTRIES = 4096
 
 
 @dataclass
@@ -37,11 +39,36 @@ class CellWorkbook:
         repr=False,
         compare=False,
     )
-    _read_grid: Callable[[str], SheetGrid | None] | None = field(
-        default=None,
+    _cell_cache_order: OrderedDict[tuple[str, str], None] = field(
+        default_factory=OrderedDict,
         repr=False,
         compare=False,
     )
+    _closed: bool = field(default=False, init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        """初期セルも LRU 管理下に置き、上限を適用する。"""
+        for sheet_key, sheet_cells in self.cells.items():
+            for coord in sheet_cells:
+                self._touch_cell_cache(sheet_key, coord)
+
+    def _touch_cell_cache(self, sheet_key: str, coord: str) -> None:
+        """セルを LRU の末尾へ移動し、上限を超えた古い値を退避する。"""
+        cache_key = (sheet_key, coord)
+        self._cell_cache_order.pop(cache_key, None)
+        self._cell_cache_order[cache_key] = None
+        while len(self._cell_cache_order) > CELL_WORKBOOK_CACHE_MAX_ENTRIES:
+            old_sheet, old_coord = self._cell_cache_order.popitem(last=False)[0]
+            old_cells = self.cells.get(old_sheet)
+            if old_cells is not None:
+                old_cells.pop(old_coord, None)
+                if not old_cells:
+                    self.cells.pop(old_sheet, None)
+
+    @property
+    def cached_cell_count(self) -> int:
+        """現在キャッシュしているセル数（診断・テスト用）。"""
+        return len(self._cell_cache_order)
 
     def resolve(
         self,
@@ -49,9 +76,11 @@ class CellWorkbook:
         address: str,
         kind: str = "display",
     ) -> str | None:
-        """シートと番地の値を値型つきで返す。シート無しは None。"""
+        """シートと番地の値を値型つきで返す。close 後は None。"""
         from src.domain.cell_value import format_cached_cell
 
+        if self._closed:
+            return None
         key = sheet_name.casefold()
         if key not in self.sheet_name_map:
             return None
@@ -59,9 +88,11 @@ class CellWorkbook:
         sheet_cells = self.cells.setdefault(key, {})
         if coord not in sheet_cells:
             if self._read_cell is None:
-                sheet_cells[coord] = ""
+                value: object = ""
             else:
-                sheet_cells[coord] = self._read_cell(key, coord)
+                value = self._read_cell(key, coord)
+            sheet_cells[coord] = value
+        self._touch_cell_cache(key, coord)
         return format_cached_cell(
             sheet_cells[coord],
             kind,
@@ -70,16 +101,21 @@ class CellWorkbook:
 
     def load_grid(self, sheet_name: str) -> SheetGrid | None:
         """シート全体（使用範囲）を表示用グリッドで返す。"""
-        if self._read_grid is None:
+        if self._closed or self._read_grid is None:
             return None
         return self._read_grid(sheet_name)
 
     def close(self) -> None:
-        """遅延読込用のブックを閉じる。"""
+        """遅延読込用ブックとセルキャッシュを解放する。close は冪等。"""
+        if self._closed:
+            return
+        self._closed = True
         closer = self._close_source
         self._read_cell = None
         self._read_grid = None
         self._close_source = None
+        self.cells.clear()
+        self._cell_cache_order.clear()
         if closer is not None:
             closer()
 
