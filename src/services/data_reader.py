@@ -361,7 +361,7 @@ def _detect_csv_dialect(sample: str) -> type[csv.Dialect]:
         # 判定に失敗することがある。先頭の非空行を使って補完する。
         first_line = next((line for line in sample.splitlines() if line.strip()), "")
         counts = {delimiter: first_line.count(delimiter) for delimiter in delimiters}
-        delimiter = max(counts, key=counts.get)
+        delimiter = max(counts, key=lambda item: counts[item])
         if counts[delimiter] > 0:
             return type(
                 "DetectedDialect",
