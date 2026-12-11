@@ -615,7 +615,7 @@ v2.7 の項目が無い config は既定値で読む。v2.6 は v2.7 の項目�
 - **壊れた JSON**: 起動時に `config.json.bak`、次に `config.json.broken`、以降 `config.json.broken.1` のような連番へ、既存ファイルを上書きせず退避して初期設定で続行する。メッセージで退避先を通知する
 - **読めないファイル**: 共有違反などで開けないときは初期表示にし、**上書き保存しない**
 
-**実装上の状態管理（P2-05）**: `src/infra/setting_store.py` は `SettingsRepository` instance がファイルパス・読込キャッシュ・読込警告・書込禁止状態を所有する。既存のモジュール関数は既定 instance への互換窓口として残す。この内部構造変更によって config.json の schema version 3、移行・破損退避・保存拒否の外部仕様は変えない。
+**実装上の状態管理（P2-05）**: `src/infra/setting_store.py` は `SettingsRepository` instance がファイルパス・読込キャッシュ・読込警告・書込禁止状態を所有する。既存のモジュール関数は既定 instance への互換窓口として残し、`clear_cache()` / `reset_cache()` も既定 instance に委譲する。この内部構造変更によって config.json の schema version 3、移行・破損退避・保存拒否の外部仕様は変えない。
 - **フィールド不正**: 一致度やスキップ先など、一部が解釈できない値でもフロー定義は捨てない
 - **終了時**: 未保存の変更があれば保存（オートセーブの取りこぼし防止）
 - 実行中の外部編集は反映しない
