@@ -100,6 +100,8 @@ class MainThreadDispatcher:
                 task_key = ("key", key)
 
             while True:
+                if self._closed:
+                    return False
                 existing = target.get(task_key)
                 if existing is not None:
                     existing.callback = fn
