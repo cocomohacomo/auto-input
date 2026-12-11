@@ -80,9 +80,10 @@ class SettingsRepository:
 
     def consume_load_warning(self) -> str | None:
         """起動時に一度だけ返す設定読込の警告。"""
-        message = self._load_warning
-        self._load_warning = None
-        return message
+        with self._lock:
+            message = self._load_warning
+            self._load_warning = None
+            return message
 
     def _write_json(self, settings: SettingFile) -> None:
         if self._config_write_blocked:
@@ -128,20 +129,22 @@ class SettingsRepository:
 
     def clear_cache(self) -> None:
         """ファイルを変更せず、インスタンス内の読込状態だけを初期化する。"""
-        self._active = None
-        self._load_warning = None
-        self._config_write_blocked = False
+        with self._lock:
+            self._active = None
+            self._load_warning = None
+            self._config_write_blocked = False
 
     def reset_cache(self, *, delete_file: bool = True) -> None:
         """キャッシュを初期化する。テスト向けの既定動作は従来どおりファイルも削除。"""
-        self.clear_cache()
-        if delete_file:
-            try:
-                path = self._path_provider()
-                if path.exists():
-                    path.unlink()
-            except OSError:
-                pass
+        with self._lock:
+            self.clear_cache()
+            if delete_file:
+                try:
+                    path = self._path_provider()
+                    if path.exists():
+                        path.unlink()
+                except OSError:
+                    pass
 
     def _load_active_locked(self) -> SettingFile:
         """Lock 保持中に内部の正本を取得する。"""
@@ -165,8 +168,6 @@ class SettingsRepository:
         **changes: Any,
     ) -> None:
         """このリポジトリの config.json を UTF-8 で保存する。"""
-        if self._config_write_blocked:
-            raise OSError(_CONFIG_WRITE_BLOCKED)
         unknown = sorted(set(changes) - set(_FIELD_NORMALIZERS))
         if unknown:
             raise TypeError(
@@ -189,7 +190,7 @@ class SettingsRepository:
                 values[name] = items[:count]
             values["recent_nav_tokens"] = values["recent_nav_tokens"][:_MAX_RECENT]
 
-            self._active = SettingFile(
+            candidate = SettingFile(
                 data_folder=data_folder,
                 trigger_command=format_hotkey(parse_hotkey(trigger_command)),
                 command_interval_ms=max(0, command_interval_ms),
@@ -199,11 +200,14 @@ class SettingsRepository:
             for name in OPTION_FIELDS:
                 value = (options or {}).get(name, getattr(current, name))
                 setattr(
-                    self._active,
+                    candidate,
                     name,
                     list(value) if isinstance(value, list) else value,
                 )
-            self._write_json(self._active)
+            if self._config_write_blocked:
+                raise OSError(_CONFIG_WRITE_BLOCKED)
+            self._write_json(candidate)
+            self._active = candidate
 
     def replace_settings(self, settings: SettingFile) -> None:
         """検証済み設定のsnapshotを原子的に置き換える。"""
