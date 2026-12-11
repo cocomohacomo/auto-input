@@ -157,6 +157,12 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 - 作成・close・unlinkの各失敗を安全に処理し、書込可否の判定と後始末を分離する。
 - 同名の既存ファイルが保護されるテスト、アクセス拒否・読み取り専用・削除失敗テストを追加する。
 
+**Stage A-4 実装状況（PR作成前）:**
+- `tempfile.mkstemp` で排他的な一意ファイルを作成する実装に変更。
+- 作成/close失敗は書込不可、unlink失敗は書込可否の判定と分離し、後始末失敗で起動判定を誤らせない。
+- 既存のPID固定名ファイル保護、作成拒否、close失敗、unlink失敗の回帰テストを追加。
+- CI未実行。Windowsを含むCI完了後に完了扱いとする。
+
 ### P2-03: 破損configの退避ファイルが再度上書きされ得る
 
 **場所:** `src/infra/setting_store.py` の `_backup_unreadable_config`
