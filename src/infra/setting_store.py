@@ -89,16 +89,46 @@ def _atomic_write_text(path: Path, text: str) -> None:
 
 
 def _backup_unreadable_config(path: Path) -> str | None:
-    """壊れた config を退避する。既存の .bak は上書きしない。"""
-    backup = path.with_name(path.name + ".bak")
-    try:
-        target = backup if not backup.exists() else path.with_name(
-            path.name + ".broken",
-        )
-        shutil.copy2(path, target)
-    except OSError:
-        return None
-    return target.name
+    """壊れた config を、既存ファイルを上書きせず退避する。"""
+    index = 0
+    while True:
+        if index == 0:
+            target = path.with_name(path.name + ".bak")
+        elif index == 1:
+            target = path.with_name(path.name + ".broken")
+        else:
+            target = path.with_name(f"{path.name}.broken.{index - 1}")
+        try:
+            fd = os.open(
+                target,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                0o666,
+            )
+        except FileExistsError:
+            index += 1
+            continue
+        except OSError:
+            return None
+
+        try:
+            destination = os.fdopen(fd, "wb")
+            fd = -1
+            with path.open("rb") as source, destination:
+                shutil.copyfileobj(source, destination)
+                destination.flush()
+            shutil.copystat(path, target)
+        except OSError:
+            if fd >= 0:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            try:
+                target.unlink()
+            except OSError:
+                pass
+            return None
+        return target.name
 
 
 def _write_json(settings: SettingFile) -> None:
