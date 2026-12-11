@@ -73,7 +73,11 @@ from src.infra.image_click import (
     wait_image_token,
 )
 from src.infra.image_match.win32_capture import virtual_screen_rect
-from src.infra.image_match.result import ImageMatchError, ImageMatchNotFound, ImageMatchTimeout
+from src.infra.image_match.result import (
+    ImageMatchError,
+    ImageMatchNotFound,
+    ImageMatchTimeout,
+)
 from src.infra.image_match.runner import ImageMatchBusy
 from src.infra.win_clipboard import ClipboardError
 from src.infra.win_keyboard import FailSafeError, KeyboardError
