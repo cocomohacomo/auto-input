@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import sys
@@ -123,8 +124,39 @@ def migrate_legacy_data() -> list[str]:
             if new.exists() or not old.is_file():
                 continue
             target.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(old, new)
+            fd, temporary_name = tempfile.mkstemp(
+                prefix=f".{name}.",
+                suffix=".migration.tmp",
+                dir=target,
+            )
+            os.close(fd)
+            temporary = Path(temporary_name)
+            try:
+                shutil.copy2(old, temporary)
+                # コピー内容を検証し、完成した一時ファイルだけを公開する。
+                with temporary.open("rb") as handle:
+                    os.fsync(handle.fileno())
+                if old.stat().st_size != temporary.stat().st_size:
+                    raise OSError("migration size verification failed")
+                if _sha256_file(old) != _sha256_file(temporary):
+                    raise OSError("migration content verification failed")
+                # hard link は宛先が既に作られていた場合に上書きしない。
+                os.link(temporary, new)
+            finally:
+                try:
+                    temporary.unlink()
+                except FileNotFoundError:
+                    pass
         except OSError:
             continue
         copied.append(name)
     return copied
+
+
+def _sha256_file(path: Path) -> str:
+    """移行元と一時コピーの内容一致をストリーム単位で確認する。"""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
