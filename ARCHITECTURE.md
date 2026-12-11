@@ -55,7 +55,7 @@ infra/        Win32・永続化（setting_store, win_*。Win32 API の読み込�
 | `loop_control.py` | `[Loop:N]` / `[Loop]`（上限なし）/ `[LoopRows]` / `[EndLoop]` の枠と検証（入れ子の規則、上限なしの中の操作、途中開始） |
 | `win32_capture.py` | 仮想画面キャプチャ。DPI で user32↔画素を対応。オーバーレイ選択はウィンドウ領域内へ写像 |
 
-## 実行フロー
+| `main_thread.py` | Tk APIを画面スレッドだけで実行する有限dispatcher。通常通知2,048件・重要通知128件、キー単位coalesce、重要通知backpressure、close/post同期、滞留・破棄メトリクス |\n\n## 実行フロー
 
 1. ホットキー発火 → 前面ウィンドウを入力先に特定
 2. フロー 1 から `command` をトークン列として実行
