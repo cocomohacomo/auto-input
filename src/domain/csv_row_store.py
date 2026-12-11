@@ -7,7 +7,6 @@ new stream opened with the same encoding and newline policy.
 from __future__ import annotations
 
 import csv
-import os
 import threading
 from collections import OrderedDict
 from collections.abc import Iterator, Sequence
@@ -88,16 +87,21 @@ class CsvRowStore(Sequence[list[str]]):
         count = 0
         with self._open() as stream:
             reader = csv.reader(_ReadlineIterator(stream), self.dialect)
-            for row in reader:
-                normalized = self._normalize(row)
-                if normalized is None:
-                    continue
+            next(reader, None)  # The first logical record is the header.
+            while True:
+                cookie = stream.tell()
+                row = next(reader, None)
+                if row is None:
+                    break
                 if count % CHECKPOINT_INTERVAL == 0:
-                    # Cookie points to the beginning of the next logical record.
-                    # Capture it after csv.reader has completed this record.
-                    cookie = stream.tell()
-                    self._checkpoints.append((count + 1, cookie))
-                count += 1
+                    self._checkpoints.append((count, cookie))
+                normalized = self._normalize(row)
+                if normalized is not None:
+                    # Empty logical records do not consume a public row index.
+                    if count % CHECKPOINT_INTERVAL == 0 and count > 0:
+                        # Rebuild the checkpoint at the next valid record below.
+                        self._checkpoints.pop()
+                    count += 1
         return count
 
     def __len__(self) -> int:
