@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import random
 import resource
 import tempfile
 import time
@@ -22,6 +23,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from src.domain.csv_row_store import CsvRowStore
 from src.services.data_reader import read_csv
 
 
@@ -58,6 +60,16 @@ def main() -> int:
 
         assert len(data.rows) == args.rows
         assert data.raw_rows == []
+        assert isinstance(data.rows, CsvRowStore)
+
+        # Measure bounded random access independently from the initial index scan.
+        sample_count = min(args.rows, 1_000)
+        rng = random.Random(0)
+        sample_indices = [rng.randrange(args.rows) for _ in range(sample_count)]
+        random_started = time.perf_counter()
+        random_values = [data.rows[index][0] for index in sample_indices]
+        random_access_seconds = time.perf_counter() - random_started
+        assert len(random_values) == sample_count
         assert data.workbook is not None
         last_value = data.workbook.resolve(
             csv_path.stem,
@@ -72,6 +84,10 @@ def main() -> int:
             "columns": len(data.headers),
             "file_bytes": file_bytes,
             "read_seconds": round(read_seconds, 4),
+            "random_access_count": sample_count,
+            "random_access_seconds": round(random_access_seconds, 4),
+            "row_cache_entries": data.rows.cached_row_count,
+            "row_checkpoint_count": data.rows.checkpoint_count,
             "peak_rss_kib_before_read": rss_before,
             "peak_rss_kib_after_read_and_view": peak_rss_kib(),
             "peak_rss_delta_kib": max(0, peak_rss_kib() - rss_before),

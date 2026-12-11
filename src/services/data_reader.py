@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 from bisect import bisect_right
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -19,6 +19,7 @@ from openpyxl.utils.datetime import (
 from openpyxl.worksheet.worksheet import Worksheet
 
 from src.domain.cell_value import CellRaw, format_cell_value
+from src.domain.csv_row_store import CsvRowStore
 from src.domain.models import (
     SHEET_VIEW_MAX_COLS,
     SHEET_VIEW_MAX_ROWS,
@@ -176,7 +177,7 @@ def build_worksheet_grid(
 
 def table_as_cell_grid(
     headers: list[str],
-    rows: list[list[str]],
+    rows: Sequence[list[str]],
     raw_rows: list[list[CellRaw]] | None = None,
 ) -> list[list[CellRaw]]:
     """ヘッダー＋データ行を A1=ヘッダー先頭のセル格子にする。"""
@@ -234,7 +235,7 @@ def sheet_grid_from_cell_grid(
 
 def sheet_grid_from_table(
     headers: list[str],
-    rows: list[list[str]],
+    rows: Sequence[list[str]],
     *,
     name: str = "CSV",
     max_rows: int = SHEET_VIEW_MAX_ROWS,
@@ -372,15 +373,12 @@ def _detect_csv_dialect(sample: str) -> type[csv.Dialect]:
 
 
 def read_csv(path: str | Path) -> ExcelData:
-    """CSV をストリーミング読込する（1 行目 = ヘッダー）。
-
-    文字コード候補と区切り推定は従来どおり。全ファイルの bytes / decoded text /
-    parsed rowsやCSV用raw_rowsを保持せず、ExcelData.rowsだけを生成する。
-    """
+    """CSV/TSVを疎インデックス付きファイルバック行列として開く。"""
     file_path = Path(path)
     if not file_path.exists():
         raise FileNotFoundError(f"CSVファイルが見つかりません: {file_path}")
 
+    last_decode_error: UnicodeDecodeError | None = None
     for encoding in ("utf-8-sig", "utf-8", "cp932"):
         try:
             with file_path.open(
@@ -392,43 +390,34 @@ def read_csv(path: str | Path) -> ExcelData:
                 sample = stream.read(8192)
                 dialect = _detect_csv_dialect(sample)
                 stream.seek(0)
-
-                total_chars = 0
-                replacement_chars = 0
-
-                def counted_lines() -> Any:
-                    nonlocal total_chars, replacement_chars
-                    for line in stream:
-                        total_chars += len(line)
-                        replacement_chars += line.count("\ufffd")
-                        yield line
-
-                reader = csv.reader(counted_lines(), dialect)
-                header_row = next(reader, None)
+                header_row = next(csv.reader(stream, dialect), None)
                 if header_row is None:
                     return ExcelData(headers=[], rows=[])
 
-                headers = [cell.strip() for cell in header_row]
-                col_count = len(headers)
-                rows: list[list[str]] = []
-                for row in reader:
-                    values = [cell.strip() for cell in row[:col_count]]
-                    if len(values) < col_count:
-                        values.extend([""] * (col_count - len(values)))
-                    if not any(values):
-                        continue
-                    rows.append(values)
-
-                if total_chars and replacement_chars / total_chars > 0.01:
-                    continue
-
-                return _attach_table_workbook(
-                    ExcelData(headers=headers, rows=rows),
-                    file_path.stem or "CSV",
-                )
-        except UnicodeDecodeError:
+            headers = [cell.strip() for cell in header_row]
+            if not headers:
+                return ExcelData(headers=[], rows=[])
+            rows = CsvRowStore(
+                file_path,
+                encoding=encoding,
+                dialect=dialect,
+                column_count=len(headers),
+            )
+            data = ExcelData(headers=headers, rows=rows)
+            try:
+                _attach_table_workbook(data, file_path.stem or "CSV")
+                if data.workbook is not None:
+                    data.workbook._close_source = rows.close
+                return data
+            except Exception:
+                rows.close()
+                raise
+        except UnicodeDecodeError as exc:
+            last_decode_error = exc
             continue
 
+    if last_decode_error is not None:
+        raise ValueError(f"CSVの文字コードを判別できません: {file_path}") from last_decode_error
     raise ValueError(f"CSVの文字コードを判別できません: {file_path}")
 
 
@@ -490,7 +479,7 @@ def read_excel(path: str | Path) -> ExcelData:
 
 def cell_workbook_from_table_data(
     headers: list[str],
-    rows: list[list[str]],
+    rows: Sequence[list[str]],
     sheet_name: str,
 ) -> CellWorkbook:
     """表データを全セル格子へ複製せず、行データからセルを遅延解決する。"""

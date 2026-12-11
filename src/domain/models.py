@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -149,7 +149,7 @@ class ExcelData:
     """Excel / CSV から読み込んだヘッダーとデータ行。"""
 
     headers: list[str]
-    rows: list[list[str]]
+    rows: Sequence[list[str]]
     workbook: CellWorkbook | None = None
     raw_rows: list[list[CellRaw]] = field(default_factory=list)
 
