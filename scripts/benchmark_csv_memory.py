@@ -33,7 +33,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="auto-input-csv-bench-") as temp_dir:
         csv_path = Path(temp_dir) / f"synthetic-{args.rows}.csv"
         with csv_path.open("w", encoding="utf-8", newline="") as stream:
-            writer = csv.writer(stream, lineterminator="\\n")
+            writer = csv.writer(stream, lineterminator="\n")
             writer.writerow(["id", "name", "department", "note"])
             for index in range(args.rows):
                 writer.writerow([
