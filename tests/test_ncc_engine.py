@@ -16,7 +16,11 @@ from src.infra.image_match.ncc_engine import (
     _second_peak_score,
     match_template_ccoeff_normed,
 )
-from src.infra.image_match.result import ImageMatchError, ImageMatchTimeout
+from src.infra.image_match.result import (
+    ImageMatchError,
+    ImageMatchNotFound,
+    ImageMatchTimeout,
+)
 
 try:
     import cv2
@@ -68,6 +72,37 @@ class TestMatchTemplate(unittest.TestCase):
     def test_second_peak_returns_negative_one_when_neighborhood_covers_result(self) -> None:
         result = np.ones((3, 4), dtype=np.float64)
         self.assertEqual(_second_peak_score(result, (1, 1), 10, 10), -1.0)
+
+    def test_second_peak_matches_masked_reference_across_edges_and_sizes(self) -> None:
+        rng = np.random.default_rng(20261211)
+        shapes = ((1, 1), (2, 5), (5, 2), (5, 7), (12, 9))
+        for height, width in shapes:
+            result = rng.uniform(-1.0, 1.0, size=(height, width))
+            points = {
+                (0, 0),
+                (width - 1, 0),
+                (0, height - 1),
+                (width - 1, height - 1),
+                (width // 2, height // 2),
+            }
+            sizes = ((1, 1), (2, 3), (width, height), (width + 1, height + 1))
+            for x, y in points:
+                for template_w, template_h in sizes:
+                    with self.subTest(
+                        shape=(height, width),
+                        point=(x, y),
+                        template=(template_w, template_h),
+                    ):
+                        expected = result.copy()
+                        y0 = max(0, y - template_h)
+                        y1 = min(height, y + template_h + 1)
+                        x0 = max(0, x - template_w)
+                        x1 = min(width, x + template_w + 1)
+                        expected[y0:y1, x0:x1] = -1.0
+                        self.assertEqual(
+                            _second_peak_score(result, (x, y), template_w, template_h),
+                            float(expected.max()),
+                        )
 
     def test_fast_len(self) -> None:
         self.assertEqual(_fast_len(1), 1)
@@ -196,14 +231,14 @@ class TestImageMatchEngine(unittest.TestCase):
     def test_not_found_reports_best_score(self) -> None:
         engine = ImageMatchEngine()
         screen = Image.new("RGB", (200, 120), color=(240, 240, 240))
-        with self.assertRaises(ImageMatchError) as caught:
+        with self.assertRaises(ImageMatchNotFound) as caught:
             engine.locate(_pattern(32, 24), screen, confidence=0.8)
         self.assertIn("見つかりません", str(caught.exception))
 
     def test_template_larger_than_screen(self) -> None:
         engine = ImageMatchEngine()
         engine._SCALES = (1.0,)
-        with self.assertRaises(ImageMatchError):
+        with self.assertRaises(ImageMatchNotFound):
             engine.locate(_pattern(40, 40), Image.new("RGB", (20, 20)), confidence=0.8)
 
     def test_parallel_same_as_sequential(self) -> None:
