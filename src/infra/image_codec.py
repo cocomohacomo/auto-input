@@ -42,14 +42,18 @@ def encode_png(image: Image.Image, *, max_side: int = MAX_IMAGE_SIDE) -> str:
 
 
 def _inflate_limited(compressed: bytes) -> bytes:
-    """zlib を展開する。展開後が上限を超えるデータは拒否する。"""
+    """zlib を展開する。サイズ上限・ストリーム終端・末尾データを検証する。"""
     inflater = zlib.decompressobj()
-    raw = inflater.decompress(compressed, MAX_PNG_BYTES)
-    if inflater.unconsumed_tail:
+    # 上限 + 1 バイトまでに制限して展開し、超過を確実に検出する。
+    raw = inflater.decompress(compressed, MAX_PNG_BYTES + 1)
+    if len(raw) > MAX_PNG_BYTES or inflater.unconsumed_tail:
         raise ImageDataError("画像データが大き過ぎます")
-    raw += inflater.flush()
-    if len(raw) > MAX_PNG_BYTES:
-        raise ImageDataError("画像データが大き過ぎます")
+    # PNG 本体が読めても、外側の zlib チェックサムが欠けたデータは破損として拒否する。
+    if not inflater.eof:
+        raise ImageDataError("画像データが途中で終わっています")
+    # 正規のエンコードは zlib ストリーム 1 個だけ。連結・余分な末尾データは拒否する。
+    if inflater.unused_data:
+        raise ImageDataError("画像データの末尾に不要なデータがあります")
     return raw
 
 

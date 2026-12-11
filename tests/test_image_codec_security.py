@@ -48,6 +48,18 @@ class TestDecodeRejectsCraftedData(unittest.TestCase):
         with patch.object(image_codec, "MAX_PNG_BYTES", 1024), self.assertRaises(ImageDataError):
             image_codec._decode_png_cached.__wrapped__(bomb)
 
+    def test_rejects_missing_zlib_checksum_even_when_png_is_readable(self) -> None:
+        raw_png = _image_bytes("PNG")
+        truncated = base64.b64encode(zlib.compress(raw_png, 9)[:-4]).decode("ascii")
+        with self.assertRaises(ImageDataError):
+            image_codec._decode_png_cached.__wrapped__(truncated)
+
+    def test_rejects_trailing_bytes_after_zlib_stream(self) -> None:
+        raw_png = _image_bytes("PNG")
+        with_trailing = base64.b64encode(zlib.compress(raw_png, 9) + b"tail").decode("ascii")
+        with self.assertRaises(ImageDataError):
+            image_codec._decode_png_cached.__wrapped__(with_trailing)
+
     def test_rejects_oversized_images(self) -> None:
         data = _wrap(_image_bytes("PNG", (64, 8)))
         with patch.object(image_codec, "MAX_DECODE_SIDE", 32), self.assertRaises(ImageDataError):

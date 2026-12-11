@@ -73,7 +73,11 @@ from src.infra.image_click import (
     wait_image_token,
 )
 from src.infra.image_match.win32_capture import virtual_screen_rect
-from src.infra.image_match.result import ImageMatchError, ImageMatchTimeout
+from src.infra.image_match.result import (
+    ImageMatchError,
+    ImageMatchNotFound,
+    ImageMatchTimeout,
+)
 from src.infra.image_match.runner import ImageMatchBusy
 from src.infra.win_clipboard import ClipboardError
 from src.infra.win_keyboard import FailSafeError, KeyboardError
@@ -735,8 +739,8 @@ class InputEngine(LoopMachineMixin):
                 )
             except (ImageMatchBusy, ImageMatchTimeout):
                 return False  # 照合が終わらず、見えているか決められない。次の確認を待つ
-            except ImageMatchError:
-                return True
+            except ImageMatchNotFound:
+                return True  # 検索は正常終了し、一致する画像が無かった
             return False
 
         if not win_actions.wait_until(gone, timeout_ms=timeout, abort_check=self._abort_check):

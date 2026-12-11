@@ -17,6 +17,7 @@ from src.infra.dpi_context import physical_screen
 from src.infra.image_codec import ImageDataError, decode_png
 from src.infra.image_match.result import (
     ImageMatchError,
+    ImageMatchNotFound,
     ImageMatchTimeout,
 )
 from src.infra.image_match.win32_capture import (
@@ -270,8 +271,11 @@ def _locate_image_token(
                     error=repr(exc),
                     template_id=item.template_id,
                 )
-        if isinstance(last_error, (ImageMatchBusy, ImageMatchTimeout)):
-            # 一度も照合の結果が出なかった。呼び出し側が「見つからない」と区別できるよう種類を保つ。
+        if isinstance(
+            last_error,
+            (ImageMatchBusy, ImageMatchTimeout, ImageMatchNotFound),
+        ):
+            # 呼び出し側が busy / timeout / 未検出を区別できるよう種類を保つ。
             raise type(last_error)(message)
         raise ImageMatchError(message)
     finally:
@@ -301,7 +305,7 @@ def wait_image_token(
             target_hwnd=target_hwnd,
             full_desktop=full_desktop,
         )
-    except ImageMatchError:
+    except ImageMatchNotFound:
         if image_token_skip_on_miss(token):
             return None
         raise
@@ -352,7 +356,7 @@ def press_image_token(
                 button=button,
                 double=double,
             )
-    except ImageMatchError:
+    except ImageMatchNotFound:
         if image_token_skip_on_miss(token):
             return None
         raise

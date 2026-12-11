@@ -13,6 +13,7 @@ from src.infra.image_match.ncc_engine import (
     ImageMatchEngine,
     _fast_len,
     _Screen,
+    _second_peak_score,
     match_template_ccoeff_normed,
 )
 from src.infra.image_match.result import ImageMatchError, ImageMatchTimeout
@@ -54,6 +55,19 @@ def _direct_ccoeff_normed(screen: np.ndarray, tpl: np.ndarray) -> np.ndarray:
 
 class TestMatchTemplate(unittest.TestCase):
     """相関の計算そのもの。"""
+
+    def test_second_peak_uses_values_outside_winner_neighborhood(self) -> None:
+        result = np.arange(35, dtype=np.float64).reshape(5, 7)
+        original = result.copy()
+        # Winner at (3, 2), suppressing a clipped 3x3 neighborhood.
+        expected = original.copy()
+        expected[1:4, 2:5] = -1.0
+        self.assertEqual(_second_peak_score(result, (3, 2), 1, 1), float(expected.max()))
+        np.testing.assert_array_equal(result, original)
+
+    def test_second_peak_returns_negative_one_when_neighborhood_covers_result(self) -> None:
+        result = np.ones((3, 4), dtype=np.float64)
+        self.assertEqual(_second_peak_score(result, (1, 1), 10, 10), -1.0)
 
     def test_fast_len(self) -> None:
         self.assertEqual(_fast_len(1), 1)
