@@ -204,7 +204,7 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 
 ### P2-05: 設定ストアの可変グローバル状態
 
-**Stage C 次工程（PR #34 着手）:** `SettingsRepository` を導入し、設定ファイルパス・読込キャッシュ・読込警告・書込禁止状態をインスタンスに閉じ込める。既存の `setting_store` 公開関数はデフォルトrepositoryへの互換facadeとして残し、呼び出し側を一括変更しない。まず独立したパスを持つ複数repositoryの読込・保存・警告・破損config保護をテストし、既存APIとschema v3の挙動を維持する。
+**実装中（PR #34）:** `SettingsRepository` を導入し、config path・読込キャッシュ・読込警告・書込禁止状態をインスタンス内に集約。`Path` または path provider を注入でき、既定repositoryは `config_path()` を遅延評価する。既存モジュール関数は既定repositoryへの互換facadeとして維持し、既存呼び出し元の一括変更を避ける。既存の schema v3・破損config退避・読込拒否時の保存停止を従来テストで維持しつつ、追加テストで複数パスのキャッシュ独立性、警告の分離、書込禁止状態の分離を確認する。旧テストが直接操作する private `_active` は互換ミラーとしてのみ残し、状態の正本はrepository instance。Linux / Windows CIは実行・確認中であり、成功するまで完了扱いにしない。
 
 **場所:** `src/infra/setting_store.py`
 
@@ -262,7 +262,7 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 ### Stage C: データ読込・構造整理
 
 1. P2-04 CSV中間配列を削減（完了。入力上限の仕様決定は残課題）。
-2. P2-05 setting storeをrepository instanceへ段階移行（着手。PR #34）。
+2. P2-05 setting storeをrepository instanceへ段階移行（実装中。PR #34、CI待ち）。
 3. P2-06 atomic writeの一意tmp・障害回復テスト。
 4. 型付きCommandをparser → validator → formatter → engineの順に段階移行。文字列APIは互換層として残す。
 
