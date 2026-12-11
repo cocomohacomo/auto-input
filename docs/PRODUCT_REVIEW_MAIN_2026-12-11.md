@@ -204,7 +204,7 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 
 ### P2-07: 数万行CSVでのデータ表現重複
 
-<badge color="success">Stage 1 実装・マージ済み</badge> **PR #36 / merge `083fb4b`。** CSV/TSVの `raw_rows` 全件生成を廃止し、`CellWorkbook` は `headers` / `rows` からセルを遅延解決する。シート表示は2,000行×100列以内だけmaterialize。Excel/xls/xlsxのraw値・number formatは変更しない。
+**Stage 1 実装・マージ済み（PR #36 / merge `083fb4b`）。** CSV/TSVの `raw_rows` 全件生成を廃止し、`CellWorkbook` は `headers` / `rows` からセルを遅延解決する。シート表示は2,000行×100列以内だけmaterialize。Excel/xls/xlsxのraw値・number formatは変更しない。
 
 **検証:** Linux / Windows PR CI成功。Linuxは1,173 passed / 4 skipped / 161 subtests passed。50,000行回帰テスト成功。100,000行×4列の合成CSVは読込0.1857秒、ピークRSS high-water 50,968 KiB（読込前）→92,952 KiB（読込・表示後）、差分41,984 KiB。raw_rows=0、セルキャッシュ=1、表示行=2,000。これは単発の現行実装測定であり、変更前比較ではないため、削減率や改善量は未確定。
 
