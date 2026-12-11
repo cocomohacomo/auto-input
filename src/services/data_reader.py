@@ -19,7 +19,12 @@ from openpyxl.utils.datetime import (
 from openpyxl.worksheet.worksheet import Worksheet
 
 from src.domain.cell_value import CellRaw, format_cell_value
-from src.domain.csv_row_store import CsvRowStore
+from src.domain.csv_row_store import (
+    MAX_CSV_COLUMNS,
+    MAX_CSV_FILE_BYTES,
+    CsvRowStore,
+    _bounded_csv_field_size,
+)
 from src.domain.models import (
     SHEET_VIEW_MAX_COLS,
     SHEET_VIEW_MAX_ROWS,
@@ -377,6 +382,8 @@ def read_csv(path: str | Path) -> ExcelData:
     file_path = Path(path)
     if not file_path.exists():
         raise FileNotFoundError(f"CSVファイルが見つかりません: {file_path}")
+    if file_path.stat().st_size > MAX_CSV_FILE_BYTES:
+        raise ValueError(f"CSVファイルが大き過ぎます（最大 {MAX_CSV_FILE_BYTES // (1024 * 1024)} MiB）")
 
     last_decode_error: UnicodeDecodeError | None = None
     for encoding in ("utf-8-sig", "utf-8", "cp932"):
@@ -390,13 +397,16 @@ def read_csv(path: str | Path) -> ExcelData:
                 sample = stream.read(8192)
                 dialect = _detect_csv_dialect(sample)
                 stream.seek(0)
-                header_row = next(csv.reader(stream, dialect), None)
+                with _bounded_csv_field_size():
+                    header_row = next(csv.reader(stream, dialect), None)
                 if header_row is None:
                     return ExcelData(headers=[], rows=[])
 
             headers = [cell.strip() for cell in header_row]
             if not headers:
                 return ExcelData(headers=[], rows=[])
+            if len(headers) > MAX_CSV_COLUMNS:
+                raise ValueError(f"CSVの列数が上限を超えています（最大 {MAX_CSV_COLUMNS:,} 列）")
             rows = CsvRowStore(
                 file_path,
                 encoding=encoding,
