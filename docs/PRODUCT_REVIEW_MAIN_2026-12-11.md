@@ -1,0 +1,275 @@
+# main 全域プロダクトレベルコードレビュー（2026-12-11）
+
+## 0. 結論
+
+- 対象リポジトリ: `cocomohacomo/auto-input`
+- 対象ブランチ: `main`
+- 基準コミット: `445edf8233e7c857c5e4441cde4b0fea39a122cb`（PR #24 merge）
+- アプリ版: v2.9.0
+- 対象: GUI / controller / domain / services / infra / Win32 / image matching / persistence / data readers / build / CI / tests / product docs
+- 実機確認が必要な操作は本レビューの合格根拠に含めない。
+
+**総合判定: CI・基本設計は良好。ただし、メモリ上限・巨大入力・UIキュー・パス確認に製品レベルで改善すべき具体的なリスクが残る。**
+
+現行 main の GitHub Actions run #54（ID `48732556246`）は Linux / Windows とも成功。Linux の pyflakes・mypy・pytest・pip-audit、Windows の pytest・PyInstaller build・`--self-check` が完了している。これは自動検証の成功を示すが、4K/複数モニターの実画面、DPI、UAC、実際の入力先アプリとの統合、長時間連続運転を保証しない。
+
+この文書は、コードから直接確認できた問題、構造上のリスク、計測で確定させるべき仮説を分離し、実機を使わずに進められるリファクタ計画を定義する。未実施の改善を「修正済み」とは扱わない。
+
+## 1. 検証根拠と範囲
+
+### 1.1 参照した実装・仕様
+
+- `SPEC.md`: コマンド文法、設定、実行意味論、データ読込、画像マッチ仕様
+- `ARCHITECTURE.md`: 層構造、主要モジュール、スレッド、実行フロー
+- `.github/workflows/tests.yml`: Linux / Windows CI
+- `requirements.lock` / `requirements-build.txt` / `Auto-Input.spec` / `build_exe.py`: 依存固定、配布ビルド、除外設定
+- `src/services/data_reader.py`, `src/domain/models.py`: Excel / CSV / XLS、遅延セル参照
+- `src/infra/image_codec.py`, `src/infra/image_match/ncc_engine.py`: 画像デコード、NCC、FFT、倍率並列化
+- `src/gui/main_thread.py`, `src/infra/hotkey_listener.py`: UI dispatcher、ホットキー監視
+- `src/paths.py`, `src/infra/setting_store.py`, `src/infra/app_log.py`: パス解決、設定永続化、ログ
+- `docs/CODE_REVIEW.md`, `docs/PRODUCT_REVIEW_2026-12-11.md`: 過去の改善履歴と既知事項
+
+### 1.2 検証済みと未検証の境界
+
+| 項目 | 判定 | 根拠・制限 |
+|---|---|---|
+| Linux CI | PASS | run #54 完了 |
+| Windows CI | PASS | run #54 完了 |
+| pyflakes / mypy | PASS | Linux workflow の各ステップ完了 |
+| pytest | PASS | Linux / Windows workflow の各ステップ完了 |
+| pip-audit | PASS | pinned requirements の監査ステップ完了 |
+| PyInstaller / exe self-check | PASS | Windows workflow のビルド・起動チェック完了 |
+| 実画面のDPI / 4K / 複数モニター | 未検証 | 実機が必要 |
+| 実アプリへの入力・IME・UIPI | 未検証 | 実機・対象アプリが必要 |
+| 長時間連続実行時のRSS / ハンドル数 | 未検証 | 専用負荷試験が必要 |
+| 大容量・悪意あるExcel / PNG入力 | 未網羅 | 現状のCI成功だけでは保証しない |
+
+CI成功は「そのコミットの workflow に定義された検査が通った」という意味に限定する。実機検証済み、全入力サイズに対して安全、性能目標達成とは表現しない。
+
+## 2. アーキテクチャ健全度
+
+### 2.1 良好な点
+
+1. `gui → app_controller → domain/services → infra` の依存方向が明示され、層境界テストも存在する。
+2. Win32 DLL ロードと API 型宣言を `win32_api.py` に集約している。64bit HWND / LPARAM の切り詰め防止は重要な基盤改善。
+3. 入力エンジン、controller、parser、設定スキーマを段階的に分割し、既存公開 import を維持する互換レイヤーを置いている。
+4. コマンドの解析・正規化・検証が独立した domain 層に寄せられ、画像未検出と照合エラーも例外型で区別する。
+5. 設定保存は同一ディレクトリの一時ファイルから replace する方式で、破損設定の退避、ログ個人情報方針、二重起動防止、クラッシュフックが実装済み。
+6. Linux の Win32 stub と Xvfb、Windows の実 Win32 API を使う CI の二系統がある。Windows job も判定対象になっている。
+7. 画像NCCの次点ピーク計算で相関配列全体のコピーを避けるなど、実測に基づく速度・メモリ改善の履歴がある。
+
+### 2.2 健全度上の注意
+
+- `nav_parse/command.py` の型付き Command は導入段階であり、実行・書き出し・検証のすべてが型付き表現へ移行したわけではない。文字列トークンと型付きCommandの二重表現を長期化させない。
+- `setting_store._active`、候補提供元、ラベル提供元などモジュールグローバル状態が残る。テスト順序依存・複数インスタンス・再初期化の境界を引き続き固定する。
+- `CellWorkbook` は遅延読込コールバックとキャッシュを持つ可変オブジェクトであり、close と resolve のライフサイクル契約を明文化する必要がある。
+- CI は正しさの回帰を検査するが、NCCの大画面メモリ、Excelの巨大な結合範囲、UIキュー滞留、長時間のリソース増加を継続的に測定するベンチマークではない。
+
+## 3. 確認できた具体的な改善項目
+
+優先度: P0 = データ損失・重大な誤動作の可能性、P1 = 製品の安定性・リソース上限に影響、P2 = 保守性・性能・診断性の改善。
+
+### P1-01: PNGデコードキャッシュのメモリ上限が実質的に大きい
+
+**場所:** `src/infra/image_codec.py` の `_decode_png_cached`
+
+現状は `@lru_cache(maxsize=32)` でデコード済みRGB画像を保持する。読み込み上限は 1辺4096px、展開後PNGデータ32MiB、入力文字列8MiB。4096×4096 RGBの画素バッファだけで約48MiBとなるため、32件保持すると画素領域だけで約1.5GiBに達し得る。これは上限値から導ける理論値であり、実測RSSではない。キャッシュキーの文字列も保持される。
+
+**影響:** 複数の大きなテンプレートを含むシナリオを読み込むと、一般的なPCでメモリ圧迫・ページング・OOMの可能性がある。
+
+**推奨リファクタ:**
+- 件数LRUを廃止し、デコード画像の `width × height × channels` を基準にした総バイト予算LRUへ変更する。
+- 既定予算を小さく設定し、予算超過時は古い項目から退避。1件だけでも予算を超える場合はキャッシュせず返す。
+- キャッシュ返却値は共有変更されないよう、現行どおり呼び出し側へ copy を返す契約を維持する。
+- `cache_info` 相当の件数・保持バイト・hit/missをテスト用に観測可能にする。
+- 4096px境界、複数画像、キャッシュeviction、返却画像の変更がキャッシュ元へ波及しないテストを追加する。
+
+### P1-02: Excel / XLS結合セルマップが結合範囲の面積に比例して膨張する
+
+**場所:** `src/services/data_reader.py` の `_merge_origin_map` / `_xls_merge_origin_map` / `extract_cell_workbook`
+
+xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xlsも各結合範囲の全セルを二重ループで辞書へ登録する。xlsxは全ワークシートについて読込時にマップを作る。したがって、結合範囲が広い場合、表示上限（2000行×100列）とは無関係に結合範囲の全セル分の時間・メモリを消費する。
+
+**影響:** 巨大な結合範囲を含むブックで読込遅延またはメモリ枯渇。通常の小さな結合範囲では顕在化しない。
+
+**推奨リファクタ:**
+- 全セル展開辞書をやめ、結合矩形（min_row/max_row/min_col/max_col/origin）のリストを保持する。
+- 座標照会は範囲検索で原点へ解決する。シート内の範囲数が多い場合は行インデックスまたは区間木を使い、単純な全範囲走査を避ける。
+- xlsx / xls で共通の抽象化を使い、1セル・境界・重複・隣接範囲・巨大範囲を検証する。
+- 既存の結合セル参照意味論を変えない。ブック全体の読込時間とピークRSSを比較する。
+
+### P1-03: NCC画像マッチのメモリ作業量に画面サイズベースの予算がない
+
+**場所:** `src/infra/image_match/ncc_engine.py`
+
+`_Screen` は画面配列、FFTスペクトル、2つの積分画像を保持する。さらに倍率照合は最大3 workerで並列化され、各workerはテンプレートFFT、分子配列、窓統計などの一時配列を生成する。画像マッチは4K・複数モニターを想定している一方、実行前に画素数・FFT shape・推定作業メモリから同時実行数を決める予算制御は確認できない。
+
+**判定:** メモリ枯渇が現行CIで再現したわけではない。大画面・複数画面での高リスク設計項目。
+
+**推奨リファクタ:**
+- `_Screen` と各倍率の一時配列の最大shape・dtypeから推定メモリ量を計算する。
+- 推定値に応じて並列数を1〜3へ適応させる。大画面で逐次化しても結果順序・最高スコア選択は維持する。
+- FFT shape、画素数、worker数、所要時間、ピークRSSを測定するベンチマークを追加する。
+- abort / timeout 時にworker完了を待つこと、前回照合の配列が次回へ残らないことを確認する。
+- 実画面の照合精度・座標は実機検証に分離する。
+
+### P1-04: CellWorkbookの遅延セルキャッシュが無制限
+
+**場所:** `src/domain/models.py` の `CellWorkbook.resolve`
+
+シートごとに参照済みセルを `cells` 辞書へ蓄積し、上限・evictionがない。大量のユニークな `[Data:sheet,cell]` 参照を長時間実行すると、セルキャッシュが増え続ける。
+
+**推奨リファクタ:**
+- 実行中に再参照される頻度と、シートビューが参照するセル数を計測する。
+- bounded LRU、または実行単位キャッシュへの移行を検討する。
+- キャッシュ削除で遅延読込の正確性や値型（日付・数値書式）が変わらないテストを追加する。
+- ブックclose時にキャッシュも確実に解放する。close後resolve/load_gridの動作を契約化する。
+
+### P2-01: MainThreadDispatcherのキューが無制限
+
+**場所:** `src/gui/main_thread.py`
+
+`queue.SimpleQueue` は無制限で、1 tickあたり最大200件を20ms周期で処理する。producerがUI消費速度を上回るとキューが伸び続け、メモリ増加とUI更新遅延につながる。closeとpostが同時に走る場合、post側がclosed確認後にclose側のdrainが終わり、その後putする順序になり得るため、閉じたdispatcher内に未処理callbackが残る競合もある。
+
+**推奨リファクタ:**
+- 更新種別ごとに最新値へ集約できるUI通知はcoalesceする。
+- キューの最大件数、破棄方針、重要イベントの優先度を定義する。重要な完了・エラー通知は単純に捨てない。
+- close/postの同期をLockまたはclose sentinelで保証する。
+- キュー滞留数、最大滞留時間、破棄数をテスト用に計測する。
+- TkのAPIは引き続き画面スレッドだけから呼ぶ。
+
+### P2-02: 書込可否プローブが固定ファイル名を上書きする
+
+**場所:** `src/paths.py` の `is_writable_dir`
+
+`.auto-input-write-test-{pid}` という予測可能な名前を `open(..., "wb")` で作る。PID再利用や同名ファイル残存時に、既存ファイルを切り詰めてから削除する可能性がある。
+
+**推奨リファクタ:**
+- `tempfile.NamedTemporaryFile(delete=False, dir=folder)` 等で排他的に一意なファイルを作る。
+- 作成・close・unlinkの各失敗を安全に処理し、書込可否の判定と後始末を分離する。
+- 同名の既存ファイルが保護されるテスト、アクセス拒否・読み取り専用・削除失敗テストを追加する。
+
+### P2-03: 破損configの退避ファイルが再度上書きされ得る
+
+**場所:** `src/infra/setting_store.py` の `_backup_unreadable_config`
+
+`.bak` が存在すると `.broken` を選ぶが、`.broken` 自体が既に存在する場合の衝突回避がない。繰り返し破損configを処理すると、以前の復旧材料を上書きする可能性がある。
+
+**推奨リファクタ:**
+- `.bak` / `.broken` に加え、連番または一意なtimestamp付き退避名を使い、既存ファイルを絶対に上書きしない。
+- 退避成功・失敗・複数回起動のテストを追加する。
+- 元configを読めない場合に上書き保存を止める現行の安全動作を維持する。
+
+### P2-04: CSV読込がファイル全体を複数表現で保持する
+
+**場所:** `src/services/data_reader.py` の `read_csv`
+
+`read_bytes` で全バイトを読み、decodeした文字列、CSV readerの行配列、正規化後の行配列を順次作る。大容量CSVではピークメモリがファイルサイズの数倍になり得る。
+
+**推奨リファクタ:**
+- 対応する最大ファイルサイズ・最大行数・最大列数を製品仕様として決める。
+- 文字コード判定のための先頭サンプルと、実データのストリーミング処理を分ける。
+- ExcelDataが全行を必要とする現行仕様を維持する場合も、重複中間配列を減らす。
+- BOM、UTF-8、CP932、引用符内改行、空行、区切り判定の互換性テストを維持する。
+
+### P2-05: 設定ストアの可変グローバル状態
+
+**場所:** `src/infra/setting_store.py`
+
+`_active`、`_load_warning`、`_config_write_blocked` がモジュール状態として保持される。既存設計上は単一アプリ・単一インスタンスで動くが、テスト・再初期化・複数設定ディレクトリの独立性を弱める。
+
+**推奨リファクタ:**
+- 直ちに大規模変更せず、SettingsRepositoryインスタンスへ段階的に移す。
+- config pathをコンストラクタ注入し、テスト間で独立したrepositoryを作れるようにする。
+- 公開関数を互換facadeとして残し、設定schema migrationとfile I/Oを分離する。
+
+### P2-06: 固定名一時ファイルの書込競合・後始末
+
+**場所:** `src/infra/setting_store.py` の `_atomic_write_text`
+
+`config.json.tmp` 固定名を使う。単一GUIスレッドからの保存が前提なら通常は競合しないが、複数writer・例外・プロセス異常終了のときの一時ファイル残存と競合方針をテストで固定する必要がある。
+
+**推奨リファクタ:**
+- 同じディレクトリ内の一意な一時ファイルを使うか、保存全体を排他する。
+- flush / fsyncをどの程度保証するか、Windows上のreplace失敗時に旧configを保持するかを明文化する。
+- write途中例外、replace失敗、既存tmp、プロセス再起動後の回復テストを追加する。
+
+## 4. 性能・安定性の追加検証項目
+
+| ID | 領域 | 検証内容 | 成果物・合格条件 |
+|---|---|---|---|
+| PERF-01 | NCC | 1080p / 4K / 3画面相当の合成配列、全倍率・不一致・早期一致 | p50/p95、ピークRSS、worker数。メモリ予算を超えない |
+| PERF-02 | PNG cache | 最大サイズ画像を複数件 decode / eviction | キャッシュ保持バイトが設定予算以下 |
+| PERF-03 | Excel merge | 巨大な結合範囲、複数シート、xls/xlsx | 時間・ピークRSSが結合面積に比例して爆発しない |
+| PERF-04 | CellWorkbook | ユニークセルを大量解決、close、再参照 | キャッシュ上限、close後の明示的動作 |
+| PERF-05 | Dispatcher | 高頻度producer、遅いUI consumer、close競合 | キュー上限、滞留時間、終了後callback残存なし |
+| PERF-06 | CSV | 100MB級の合成入力、引用符内改行、各文字コード | ピークRSS・読込時間・互換性 |
+| STAB-01 | 設定 | 書込途中失敗、replace失敗、破損・復旧の連続 | 元データ保全、退避ファイル非上書き |
+| STAB-02 | Thread | hotkey start/stop、dispatcher close、workbook closeの競合 | deadlock / leaked thread / callback後出しなし |
+| STAB-03 | 長時間 | 画像照合・データ解決を繰り返す | RSS、thread、handle、cacheの単調増加なし |
+| SEC-01 | 入力境界 | PNG decompression、巨大merge、異常CSV/XLSX | 明示エラーで終了し、プロセス全体を落とさない |
+
+## 5. 実機なしで進めるリファクタの推奨順
+
+### Stage A: データ保全・メモリ上限（最優先）
+
+1. P1-01 PNGキャッシュをbyte-budget化。
+2. P1-02 xlsx/xls結合セルマップを矩形ベースへ変更。
+3. P1-04 CellWorkbookキャッシュの上限・close契約を追加。
+4. P2-02 書込プローブを一意な一時ファイル方式へ変更。
+5. P2-03 破損configの退避を非上書き化。
+
+各項目は単独PRまたは小さなコミットに分け、既存形式の読み書き・値解決結果を前後比較する。
+
+### Stage B: 実行時の負荷制御
+
+1. P1-03 NCCメモリ推定とworker適応制御。
+2. P2-01 dispatcherのcoalesce / bounded queue / close競合対策。
+3. PERF-01〜05のベンチマークをCIとは別の性能workflowまたは手動workflowへ追加。
+
+### Stage C: データ読込・構造整理
+
+1. P2-04 CSV中間配列を削減し、入力上限を明示。
+2. P2-05 setting storeをrepository instanceへ段階移行。
+3. P2-06 atomic writeの一意tmp・障害回復テスト。
+4. 型付きCommandをparser → validator → formatter → engineの順に段階移行。文字列APIは互換層として残す。
+
+### Stage D: 品質ゲート
+
+- pyflakes / mypy / pytest / pip-auditを継続必須とする。
+- Windows build + `--self-check` + ProductVersion照合を必須とする。
+- 性能テストは通常のunit testと分け、実行時間・RSSの基準値を記録する。
+- 既存のscenario corpusをgolden testとして保存し、フロー結果・送信順・停止理由・行移動・クリップボード状態を比較する。
+- リファクタごとに公開API、設定schema v3、シナリオ互換、コマンド正規化の差分を検証する。
+
+## 6. 実機検証へ残す項目（本計画の対象外）
+
+1. DPI 100/125/150/200%、異なるDPIの複数モニターでのキャプチャ・クリック座標。
+2. 4K・3画面での実画面キャプチャとNCC一致精度。
+3. 実アプリへのSendInput、IME、日本語入力、UIPI / 管理者権限、ロック画面。
+4. 実際のポップアップ・画面遷移に対するWaitImage / WaitImageGone / skip / rest。
+5. 長時間の実操作でのCPU・RSS・GDI/User handle・ホットキー解除。
+6. 署名済み配布物、SmartScreen、ウイルス対策ソフト、インストール先ACL、更新通知。
+
+これらは合成データ・CI成功で代替しない。
+
+## 7. 既存候補の扱い
+
+- xlsxをread_only=Trueへ変更する案（過去R-13）は、既存記録で1万行の比較があり、結合セル・任意セル参照とのトレードオフから見送り済み。再検討は今回の結合マップ改善後に、同じ実データ・メモリ計測を行ってからとする。
+- CSV Snifferの置換（過去R-14）は、3,000組み合わせで誤判定0件という既存記録があり、現時点で優先度を上げない。
+- OpenCV除去、Win32宣言集約、controller/parser分割、mypy/pyflakes導入、画像未検出例外分類、zlib完全性検証、NCC次点ピークの全配列コピー除去は既存実装・履歴を尊重し、同じ改善を重複実装しない。
+- コード署名・実画面DPI・更新通知は実機または配布工程の課題であり、実機不要のリファクタと混ぜない。
+
+## 8. 完了条件
+
+本ドキュメントのマージは「全課題の修正完了」を意味しない。レビュー計画の確定を意味する。
+
+実装PRごとの完了条件:
+1. 変更前の挙動を固定する回帰テストがある。
+2. 新旧結果比較または明示的な仕様テストがある。
+3. Linux / Windows CIが成功する。
+4. 性能・メモリ項目は測定値と環境を記録する。
+5. 実機が必要な検証は未実施として明示し、合格扱いにしない。
+6. SPEC / ARCHITECTURE / CODE_REVIEW / PRODUCT_REVIEW間の記述を同期する。
+
+**このレビューで確定した最優先実装は P1-01、P1-02、P1-04、P2-02、P2-03。** これらは実機を使わず、合成データと自動テストで修正・検証できる。次段階でP1-03とP2-01を計測ベースで改善する。
