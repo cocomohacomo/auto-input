@@ -118,6 +118,37 @@ class TestMatchTemplate(unittest.TestCase):
                     r //= p
             self.assertEqual(r, 1)
 
+    def test_memory_estimates_grow_with_screen_dimensions(self) -> None:
+        small = ncc_engine._estimate_screen_memory_bytes(1080, 1920)
+        large = ncc_engine._estimate_screen_memory_bytes(2160, 3840)
+        self.assertGreater(large, small)
+        self.assertGreater(
+            ncc_engine._estimate_worker_memory_bytes(2160, 3840),
+            ncc_engine._estimate_worker_memory_bytes(1080, 1920),
+        )
+
+    def test_worker_count_adapts_to_memory_budget(self) -> None:
+        base = ncc_engine._estimate_screen_memory_bytes(100, 100)
+        per_worker = ncc_engine._estimate_worker_memory_bytes(100, 100)
+        with patch.object(ncc_engine.os, "cpu_count", return_value=8):
+            self.assertEqual(
+                ncc_engine._worker_count(8, 100, 100, budget_bytes=base + per_worker * 2),
+                2,
+            )
+            self.assertEqual(
+                ncc_engine._worker_count(8, 100, 100, budget_bytes=base),
+                1,
+            )
+            self.assertEqual(
+                ncc_engine._worker_count(2, 100, 100, budget_bytes=base + per_worker * 8),
+                2,
+            )
+
+    def test_worker_count_keeps_small_task_parallel_limit(self) -> None:
+        with patch.object(ncc_engine.os, "cpu_count", return_value=8):
+            self.assertEqual(ncc_engine._worker_count(2), 2)
+            self.assertEqual(ncc_engine._worker_count(8), ncc_engine._MAX_WORKERS)
+
     def test_matches_definition(self) -> None:
         rng = np.random.default_rng(3)
         screen = rng.integers(0, 256, (23, 31)).astype(np.float64)
