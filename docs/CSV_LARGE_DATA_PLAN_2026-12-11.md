@@ -2,7 +2,7 @@
 
 作成日: 2026-12-11
 対象: Stage C / CSV・TSV読み込み
-状態: Stage 1 実装・PRマージ済み。実測比較とStage 2判断は未完了
+状態: Stage 1実装・PRマージ済み。Stage 2はSQLite不採用のCSVファイルバックドRowStore方式で設計確定、実装前
 
 ## 背景
 
@@ -20,8 +20,8 @@ CSVにはExcelの数値・日付書式メタデータがない。CSVの `raw_row
 - 50,000行および100,000行の合成CSVで、機能・メモリ構造・処理時間を測定可能にする。
 
 ### 非目標
-- 今回は `ExcelData.rows` の全件保持を廃止しない。
-- 既存コードを一斉にSQLite/ジェネレーターへ移行しない。
+- Stage 1では `ExcelData.rows` の全件保持を廃止しない。Stage 2でCSVのみファイルバックド化する。
+- 既存コードを一斉にジェネレーターへ移行しない。SQLiteは製品仕様で不採用。
 - ファイルサイズ・行数・列数の上限を根拠なく追加しない。
 - xlsx/xlsの `raw_rows`、日付・数値書式、結合セル動作を変更しない。
 
@@ -42,18 +42,61 @@ CSVにはExcelの数値・日付書式メタデータがない。CSVの `raw_row
 - この値は現行実装の単発測定であり、変更前ベースラインとの比較ではない。ru_maxrssはプロセス起動後のhigh-water値であり、読込後の現在RSSそのものではない。改善率・本番性能の合格値として扱わない。
 - 合成CSVはTemporaryDirectory内で生成し、ベンチマーク終了時に削除する。永続fixtureではない。
 
-## Stage 2: 大規模データストアの評価（Stage 1測定後に判断）
+## Stage 2: CSV専用ファイルバックドRowStore（SQLite不採用）
 
-Stage 1の後もRSSが許容できない場合、CSVだけを対象にSQLite一時DBを使う `RowStore` を検討する。必要なAPIは行数、指定行取得、順次走査、close/cleanup。UI・実行エンジンから直接SQLiteへ依存させず、既存の `ExcelData` 相当のprotocol/adapterで隔離する。
+### 製品仕様上の決定
+- SQLiteは採用しない。CSVデータの保存先・索引・キャッシュとしてSQLiteを利用する案も将来候補として扱わない。
+- CSV/TSVの正本は選択された元ファイル。読み込み時に全データ行をメモリへ複製しない。
+- 一時DB・sidecar DB・永続変換ファイルは作成しない。CSVを別形式へ変換して保存しない。
+- Excel（xlsx/xls）の読み込み方式・raw値・number format・結合セル意味論は変更しない。
+- CSVのデータアクセスは読み取り専用 Sequence[list[str]] 互換RowStoreを介し、既存の len(rows) / rows[index] / for row in rows を維持する。整数indexは0始まり、負数indexとsliceもPython Sequenceの意味に合わせる。sliceは要求範囲のみlist化する。
 
-移行前に以下を比較する。
-- 10k / 50k / 100k行の読込時間・ピークRSS・読込後RSS
-- ランダム行アクセスのp50/p95
-- 連続行アクセス・バッチ実行時間
-- 一時DB容量、close時削除、例外・キャンセル時の後始末
-- UTF-8 BOM / UTF-8 / CP932 / TSV / quoted newline互換性
+### 採用アーキテクチャ
+1. **元ファイルを開いたまま保持**
+   - CsvRowStoreが読み取り用テキストストリームを所有し、CellWorkbook.close()から同時にcloseする。
+   - 文字コードは現行順序（UTF-8 BOM対応 / UTF-8 / CP932）、dialect推定、ヘッダー、空行除去、列幅正規化を維持する。
+   - CSVパーサーには csv.reader を使い、引用符内改行を物理行でなく論理レコードとして扱う。
+2. **疎なレコード索引**
+   - 初回読込でCSVを1回ストリーミング走査し、ヘッダー・論理データ行数・一定間隔のチェックポイントだけを記録する。
+   - 既定チェックポイント間隔は256データ行。保存量は O(行数 / 256)。
+   - チェックポイントはバイトoffsetではなく、同じTextIOWrapper / encodingに対してseek可能な不透明cookie（tell()の戻り値）を保持する。CP932等を含む文字コードでバイト位置を誤解釈しない。
+   - TextIOWrapperの通常イテレーションはtell()を無効化し得るため、readline()を呼ぶ明示的な行iteratorを使い、論理レコード境界でcookieを採取する。実装前に引用符内改行を含むseek再現テストでこの前提を固定する。
+   - 全行offsetを持たない。ランダムアクセスは直前チェックポイントへseekし、最大255論理データ行を再走査する。連続走査は専用iteratorで先頭から1回読む。
+3. **上限付きLRUキャッシュ**
+   - 直近の行をキャッシュし、行数上限と概算メモリ上限の両方でevictionする。
+   - 初期値案: 最大512行、概算8 MiB。単一行が上限を超える場合はキャッシュせず返す。
+   - この上限はキャッシュの概算制御であり、プロセスRSSの厳密な上限とは表現しない。ベンチマークで調整する。
+   - CellWorkbookの既存4,096セルLRUは維持し、RowStoreの行キャッシュとは別予算にする。
+4. **ファイル変更・ライフサイクル**
+   - オープン時のst_dev / st_ino / st_size / st_mtime_nsと、開いたハンドルのfstatを保持する。
+   - 行取得前にパスとハンドルの状態を検査し、削除・置換・サイズ/更新時刻変化を検知したら古い索引で読み続けず、明示的なデータ変更エラーとして停止し再読込を要求する。
+   - 同一サイズ・同一mtimeを意図的に偽装した内容変更まで完全検知する保証はしない。必要なら先頭/末尾サンプルhash等の費用対効果を測定する。
+   - close()は冪等。close後の行アクセス・セル参照は明確なclosedエラーまたは既存API契約に合わせた無効値とし、黙って古いキャッシュ値を返さない。
+   - 読込中のキャンセル・例外・encoding再試行ではストリームを必ず閉じ、部分索引を外へ公開しない。
+5. **既存API接続**
+   - ExcelData.rowsの型を list[list[str]] から読み取り専用 Sequence[list[str]] に広げる。Excelはlistのまま。
+   - ExcelDataのheaders / column_count、CellWorkbook.resolve()、load_grid()、データ行index、バッチ・途中再開の意味を維持する。
+   - CSV用cell_workbook_from_table_dataはSequenceを受け取り、シート表示時は最大2,000行×100列だけ取得する。
+   - data_sessionがCellWorkbook.close()を呼ぶ既存ライフサイクルを利用し、RowStoreのclose責務をCellWorkbookに集約する。
+   - rows参照を全件監査し、リスト固有操作（append / sort / 代入 / list比較 / 複数回走査）に依存していないことを確認する。必要な変更はアクセス境界に限定する。
 
-SQLite導入はStage 1の測定結果と実行エンジンの全件リスト依存を調査した後に別PRで判断する。
+### 実装ステップ
+- **2A: 契約と監査**: ExcelData.rowsの全参照、行変更、走査回数、データ解放箇所を列挙。Sequence互換性とclose契約のテストを先行追加。
+- **2B: Reader/Index**: CsvRowStore、明示readline iterator、疎index、文字コード再試行を実装。引用符内改行を含むseek再現性を最優先で検証。
+- **2C: Cache/Mutation**: LRU二重上限、ファイル変更検知、close/例外/キャンセルを実装。
+- **2D: Adapter統合**: ExcelData.rowsとCellWorkbookを接続し、全利用箇所をSequence互換にする。Excel側に差分がないことをテストする。
+- **2E: 性能・回帰**: 10k / 50k / 100k / 500k行を同一生成条件で測定。ランダムアクセス・連続走査・バッチ・表示・セル参照・再読込を計測し、Linux / Windows CIで回帰する。
+
+### Stage 2で必須のテスト
+- UTF-8 BOM / UTF-8 / CP932、CSV / TSV、CRLF / LF、空行、列数不揃い、末尾改行なし。
+- 引用符内のLF/CRLF改行、エスケープされた引用符、引用符を含むセルを含め、全行indexとseek後の行が完全一致。
+- 先頭・中間・末尾・負数index・slice・範囲外index、同一行の反復取得、ランダム順アクセス。
+- 256行境界の前後（255/256/257、511/512/513）でcheckpointが正しい。
+- 連続iteratorとランダムアクセスを交互に使っても結果が混線しない。
+- キャッシュ上限超過、巨大単一行、LRU eviction後の再取得。
+- ファイル削除・置換・追記・同サイズ編集・close後アクセス・close二重呼出し。
+- encoding候補の失敗途中でのストリームclose、CSV parse error、I/O error時の部分index非公開。
+- Excel/xls/xlsxのraw_rows、数値/日付書式、結合セル、シート切替に差分がない。
 
 ## 検証マトリクス
 
