@@ -135,9 +135,9 @@ class TestDataReader(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "large.csv"
             with path.open("w", encoding="utf-8", newline="") as stream:
-                stream.write("id,value\\n")
+                stream.write("id,value\n")
                 for index in range(50_000):
-                    stream.write(f"{index},value-{index}\\n")
+                    stream.write(f"{index},value-{index}\n")
             data = read_csv(path)
             try:
                 self.assertEqual(len(data.rows), 50_000)
