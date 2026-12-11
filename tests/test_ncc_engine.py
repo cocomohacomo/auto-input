@@ -156,6 +156,19 @@ class TestImageMatchEngine(unittest.TestCase):
         self.assertEqual((first.x, first.y), (second.x, second.y))
         self.assertIs(engine._prepared_image, template)
 
+    def test_identical_template_copy_reuses_prepared_variants(self) -> None:
+        engine = ImageMatchEngine()
+        template = _pattern(32, 24)
+        screen = Image.new("RGB", (200, 120), color=(240, 240, 240))
+        screen.paste(template, (50, 30))
+        first = engine.locate(template.copy(), screen, confidence=0.8)
+        prepared = engine._prepared
+        with patch.object(ncc_engine, "_resize_gray", wraps=ncc_engine._resize_gray) as resize:
+            second = engine.locate(template.copy(), screen, confidence=0.8)
+        self.assertEqual((first.x, first.y), (second.x, second.y))
+        self.assertIs(engine._prepared, prepared)
+        resize.assert_not_called()
+
     def test_two_copies_are_ambiguous(self) -> None:
         engine = ImageMatchEngine()
         template = _pattern(32, 24)
