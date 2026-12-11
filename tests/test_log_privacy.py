@@ -53,7 +53,7 @@ class TestLogPrivacy(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "a.log"
             with patch.dict(os.environ, {"AUTO_INPUT_LOG": str(log)}):
-                app_log.write("error", "x", error=r"cannot open C:\Users\yamada\data.csv")
+                app_log.write("error", "x", path=r"C:\Users\yamada\data.csv")
             text = log.read_text(encoding="utf-8")
         self.assertNotIn("yamada", text)
         self.assertIn("data.csv", text)
