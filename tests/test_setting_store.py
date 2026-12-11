@@ -554,6 +554,22 @@ class TestConfigDurability(unittest.TestCase):
                 "DDD",
             )
 
+    def test_failed_backup_copy_removes_partial_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            path.write_text("broken-json", encoding="utf-8")
+            with patch("src.infra.setting_store.config_path", return_value=path):
+                with patch(
+                    "src.infra.setting_store.shutil.copyfileobj",
+                    side_effect=OSError("copy failed"),
+                ):
+                    setting_store.load_settings()
+                warning = setting_store.consume_load_warning()
+
+            self.assertIn("退避コピーは作成できませんでした", warning or "")
+            self.assertTrue(path.is_file())
+            self.assertFalse(path.with_name("config.json.bak").exists())
+
     def test_bad_fields_do_not_drop_flows(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.json"
