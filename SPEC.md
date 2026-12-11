@@ -123,7 +123,7 @@ Presentation（`gui`）→ Application（`app_controller`）→ Domain / Service
 | スレッド | 担当 |
 | --- | --- |
 | メイン | Tkinter UI・ホットキー受信後のコールバック（`root.after`） |
-| ワーカー | `InputEngine` によるコマンド実行 |
+| ワーカー | `InputEngine` によるコマンド実行 |\n\n画面スレッドへの通知は `MainThreadDispatcher` を通す。通常通知は最大2,048件、重要通知は最大128件の予約枠を持ち、進捗・カレント行・評価値・画面更新はキー単位で最新値へ集約する。通常通知の上限超過は破棄数を記録する。重要通知はworker側で空き枠を待ち、close時は待機を解除する。close/postは同一Conditionで同期し、Tk APIは画面スレッドだけから呼ぶ。
 
 ---
 
