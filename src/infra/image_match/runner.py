@@ -79,6 +79,7 @@ def run_locate(
         finally:
             _LOCATE_LOCK.release()
         raise
+    assert worker_template is not None and worker_screen is not None
 
     holder: dict[str, object] = {"result": None, "error": None}
     caller_owns_lock = True
