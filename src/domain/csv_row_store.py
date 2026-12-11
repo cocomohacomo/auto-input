@@ -7,6 +7,9 @@ new stream opened with the same encoding and newline policy.
 from __future__ import annotations
 
 import csv
+import hashlib
+import os
+import sys
 import threading
 from collections import OrderedDict
 from collections.abc import Iterator, Sequence
@@ -16,6 +19,8 @@ from typing import TextIO, overload
 CHECKPOINT_INTERVAL = 256
 CACHE_MAX_ROWS = 512
 CACHE_MAX_BYTES = 8 * 1024 * 1024
+_VALIDATION_INTERVAL = 256
+_SAMPLE_BYTES = 4096
 
 
 class _ReadlineIterator:
@@ -35,7 +40,8 @@ class _ReadlineIterator:
 
 
 def _row_size(row: tuple[str, ...]) -> int:
-    return sum(len(value.encode("utf-8", errors="replace")) for value in row) + 64
+    """Count actual shallow Python object sizes without encoding/copying fields."""
+    return sys.getsizeof(row) + sum(sys.getsizeof(value) for value in row)
 
 
 class CsvRowStore(Sequence[list[str]]):
@@ -48,11 +54,13 @@ class CsvRowStore(Sequence[list[str]]):
         encoding: str,
         dialect: type[csv.Dialect],
         column_count: int,
+        expected_headers: Sequence[str] | None = None,
     ) -> None:
         self.path = Path(path)
         self.encoding = encoding
         self.dialect = dialect
         self.column_count = column_count
+        self._expected_headers = tuple(expected_headers) if expected_headers is not None else None
         self._lock = threading.RLock()
         self._checkpoints: list[tuple[int, int]] = []
         self._cache: OrderedDict[int, tuple[str, ...]] = OrderedDict()
@@ -61,9 +69,31 @@ class CsvRowStore(Sequence[list[str]]):
         self._fingerprint = self._stat_fingerprint()
         self._length = self._build_index()
 
-    def _stat_fingerprint(self) -> tuple[int, int, int, int]:
-        stat = self.path.stat()
-        return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
+    def _sample_fingerprint(self) -> bytes:
+        """Detect common same-size/same-mtime edits without hashing the whole file."""
+        digest = hashlib.blake2b(digest_size=16)
+        with self.path.open("rb") as stream:
+            size = os.fstat(stream.fileno()).st_size
+            offsets = (0, max(0, size // 2 - _SAMPLE_BYTES // 2), max(0, size - _SAMPLE_BYTES))
+            for offset in offsets:
+                stream.seek(offset)
+                digest.update(stream.read(_SAMPLE_BYTES))
+        return digest.digest()
+
+    def _stat_fingerprint(self) -> tuple[int, int, int, int, int, bytes]:
+        try:
+            stat = self.path.stat()
+            sample = self._sample_fingerprint()
+            # Re-stat after sampling to avoid combining metadata from opposite
+            # sides of a concurrent replace/write.
+            after = self.path.stat()
+        except OSError as exc:
+            raise RuntimeError("CSVファイルが削除または置換されました。再読込してください。") from exc
+        before_key = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+        after_key = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+        if before_key != after_key:
+            raise RuntimeError("CSVファイルの状態が確認中に変更されました。再読込してください。")
+        return (*after_key, sample)
 
     def _ensure_valid(self) -> None:
         if self._closed:
@@ -72,7 +102,19 @@ class CsvRowStore(Sequence[list[str]]):
             raise RuntimeError("CSVファイルが読み込み後に変更されました。再読込してください。")
 
     def _open(self) -> TextIO:
-        return self.path.open("r", encoding=self.encoding, errors="strict", newline="")
+        self._ensure_valid()
+        stream = self.path.open("r", encoding=self.encoding, errors="strict", newline="")
+        try:
+            stat = os.fstat(stream.fileno())
+            path_stat = self.path.stat()
+            opened = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+            current = (path_stat.st_dev, path_stat.st_ino, path_stat.st_size, path_stat.st_mtime_ns, path_stat.st_ctime_ns)
+            if opened != current or self._stat_fingerprint() != self._fingerprint:
+                raise RuntimeError("CSVファイルが読み込み後に変更されました。再読込してください。")
+            return stream
+        except Exception:
+            stream.close()
+            raise
 
     def _normalize(self, row: list[str]) -> tuple[str, ...] | None:
         values = [value.strip() for value in row[: self.column_count]]
@@ -87,7 +129,11 @@ class CsvRowStore(Sequence[list[str]]):
         count = 0
         with self._open() as stream:
             reader = csv.reader(_ReadlineIterator(stream), self.dialect)
-            next(reader, None)  # The first logical record is the header.
+            header = next(reader, None)
+            if self._expected_headers is not None and tuple(
+                cell.strip() for cell in (header or [])
+            ) != self._expected_headers:
+                raise RuntimeError("CSVヘッダーが読み込み中に変更されました。再読込してください。")
             while True:
                 cookie = stream.tell()
                 row = next(reader, None)
@@ -114,11 +160,16 @@ class CsvRowStore(Sequence[list[str]]):
             return self._length
 
     def _remember(self, index: int, row: tuple[str, ...]) -> None:
+        size = _row_size(row)
         previous = self._cache.pop(index, None)
         if previous is not None:
             self._cache_bytes -= _row_size(previous)
+        # An individually oversized row is returned to the caller but never
+        # retained. This avoids evicting the entire useful working set.
+        if size > CACHE_MAX_BYTES:
+            return
         self._cache[index] = row
-        self._cache_bytes += _row_size(row)
+        self._cache_bytes += size
         while self._cache and (
             len(self._cache) > CACHE_MAX_ROWS or self._cache_bytes > CACHE_MAX_BYTES
         ):
@@ -169,7 +220,7 @@ class CsvRowStore(Sequence[list[str]]):
                 normalized_index += self._length
             if normalized_index < 0 or normalized_index >= self._length:
                 raise IndexError(index)
-            row_values = [value for value in self._read_at(normalized_index)]
+            row_values = list(self._read_at(normalized_index))
             self._ensure_valid()
             return row_values
 
@@ -179,12 +230,19 @@ class CsvRowStore(Sequence[list[str]]):
         # A dedicated stream avoids sharing a mutable cursor with random access.
         with self._open() as stream:
             reader = csv.reader(_ReadlineIterator(stream), self.dialect)
-            next(reader, None)  # Skip the header, matching ExcelData.rows.
+            header = next(reader, None)
+            if self._expected_headers is not None and tuple(
+                cell.strip() for cell in (header or [])
+            ) != self._expected_headers:
+                raise RuntimeError("CSVヘッダーが読み込み後に変更されました。再読込してください。")
             yielded = 0
             for raw in reader:
                 normalized = self._normalize(raw)
                 if normalized is None:
                     continue
+                if yielded % _VALIDATION_INTERVAL == 0:
+                    with self._lock:
+                        self._ensure_valid()
                 with self._lock:
                     if self._closed:
                         raise ValueError("CSV row store is closed")
@@ -196,14 +254,24 @@ class CsvRowStore(Sequence[list[str]]):
 
     @property
     def cached_row_count(self) -> int:
-        return len(self._cache)
+        with self._lock:
+            return len(self._cache)
+
+    @property
+    def cached_bytes(self) -> int:
+        """Shallow Python object-size estimate for the row cache."""
+        with self._lock:
+            return self._cache_bytes
 
     @property
     def checkpoint_count(self) -> int:
-        return len(self._checkpoints)
+        with self._lock:
+            return len(self._checkpoints)
 
     def close(self) -> None:
         with self._lock:
+            if self._closed:
+                return
             self._closed = True
             self._cache.clear()
             self._cache_bytes = 0
