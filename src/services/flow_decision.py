@@ -21,7 +21,8 @@ from src.messages import ended_by_flow_control_message, skip_notice_message
 # continue: 次へ / end: シナリオの指示で終了 / skip: 指定フローへジャンプ
 # next_row: この行を飛ばす（この行の実行を完了として終え、次の行へ）
 # row_edge: 行操作がデータの端を越えた（LoopRows 内ならループ脱出、外なら終了）
-FlowAction = Literal["continue", "end", "skip", "next_row", "row_edge"]
+# rest: このフローの残りを飛ばす（[Image:…,rest] が見つからなかった。_execute_token_block だけが扱う）
+FlowAction = Literal["continue", "end", "skip", "next_row", "row_edge", "rest"]
 
 
 @dataclass(frozen=True)

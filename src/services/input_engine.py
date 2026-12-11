@@ -23,8 +23,8 @@ from src.domain.empty_data_policy import (
     normalize_on_empty_data,
 )
 from src.domain.models import ExecutionContext, InputStep, WindowTarget
-from src.domain.nav_parse import format_nav_line, image_token_parts, is_action_token
-from src.domain.nav_parse.constants import WAIT_IMAGE_PREFIX
+from src.domain.nav_parse import format_nav_line, image_token_miss_mode, image_token_parts, is_action_token
+from src.domain.nav_parse.constants import IMAGE_MISS_REST, WAIT_IMAGE_PREFIX
 from src.domain.nav_parse.actions import (
     ACTION_CLICK,
     ACTION_DRAG,
@@ -83,6 +83,7 @@ from src.messages import (
     CURRENT_ROW_NO_DATA,
     CURRENT_ROW_SET_OUT_OF_RANGE,
     FAILSAFE_STOPPED,
+    IMAGE_MISS_REST_SKIPPED,
     IMAGE_MISS_SKIPPED,
     INPUT_ABORTED,
     MODIFIER_RELEASE_FAILED,
@@ -248,6 +249,8 @@ class InputEngine(LoopMachineMixin):
         self._dry_log: list[str] = []
         # [Save:名前] で保存した値（1 回の実行の間だけ）。
         self._variables: dict[str, str] = {}
+        # [Image:…,rest] / [WaitImage:…,rest] が見つからなかった（このフローの残りを飛ばす）
+        self._skip_rest_of_flow = False
         self._context: ExecutionContext | None = None
         self.last_dry_run_summary = ""
 
@@ -816,7 +819,12 @@ class InputEngine(LoopMachineMixin):
             )
         if template_id is None:
             template_id_hint = image_token_parts(token)[0]
-            self._notice(f"{IMAGE_MISS_SKIPPED}: {template_id_hint}")
+            if image_token_miss_mode(token) == IMAGE_MISS_REST:
+                # 呼び出し元（_run_action）が、このフロー（ループの中ならその周）の残りを飛ばす。
+                self._skip_rest_of_flow = True
+                self._notice(f"{IMAGE_MISS_REST_SKIPPED}: {template_id_hint}")
+            else:
+                self._notice(f"{IMAGE_MISS_SKIPPED}: {template_id_hint}")
             return None
         return template_id
 
@@ -1071,6 +1079,14 @@ class InputEngine(LoopMachineMixin):
                 pc=pc,
                 control=control,
             )
+            if action == "rest":
+                # このフローの残りを飛ばす。フロー内の [Loop] の中なら、その周の残りだけを飛ばす
+                # （ループの終わりの位置へ進め、次の周か、ループの後ろへ続ける）。
+                gap.after_action()
+                if frames:
+                    index = frames[-1].end
+                    continue
+                break
             if action != "continue":
                 action, skip_index, message, resume = (
                     self._handle_token_block_control(
@@ -1168,12 +1184,17 @@ class InputEngine(LoopMachineMixin):
                 clipboard_seq = win_clipboard.get_sequence_number()
             repeat = key_token_repeat(token)
             base = key_token_base(token)
+            self._skip_rest_of_flow = False
             for tap_index in range(repeat):
                 image_template_id = self._press_token(
                     base,
                     target=target,
                     context=context,
                 )
+                if self._skip_rest_of_flow:
+                    self._skip_rest_of_flow = False
+                    # 見つからなかったのでフロー制御は判定しない（画像マッチ ID が無い）。
+                    return "rest", None, None
                 if tap_index < repeat - 1:
                     self._sleep_ms(default_ms)
             if is_clipboard_update_hotkey(token):

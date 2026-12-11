@@ -33,6 +33,7 @@ from src.domain.nav_parse.tokens import (
     data_token_mode,
     data_token_value_kind,
     delay_token_ms,
+    image_token_miss_mode,
     image_token_parts,
     is_current_row_token,
     is_current_sheet_token,
@@ -210,7 +211,7 @@ def _format_image_token(token: str) -> str:
     if ox or oy:
         parts.extend(("offset", str(ox), str(oy)))
     if skip_on_miss:
-        parts.append(IMAGE_MISS_SKIP)
+        parts.append(image_token_miss_mode(token) or IMAGE_MISS_SKIP)
     return f"[Image:{','.join(parts)}]"
 
 

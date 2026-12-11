@@ -99,8 +99,11 @@ SEND_PREFIX = "send:"
 DATA_VALUE_KINDS = VALUE_KINDS
 DATA_VALUE_KIND_DISPLAY = VALUE_KIND_DISPLAY
 IMAGE_CLICK_MODES = frozenset({"left", "right", "double"})
+# 見つからないとき: skip = そのコマンドだけ飛ばす / rest = このフローの残りを飛ばす
+# （フロー内の [Loop] の中では、その周の残りを飛ばす）
 IMAGE_MISS_SKIP = "skip"
-IMAGE_MISS_MODES = frozenset({IMAGE_MISS_SKIP})
+IMAGE_MISS_REST = "rest"
+IMAGE_MISS_MODES = frozenset({IMAGE_MISS_SKIP, IMAGE_MISS_REST})
 DATA_BRACKET_RE = re.compile(
     r"^Data:\s*(\d+)\s*(?:,(.*))?$",
     re.IGNORECASE,
