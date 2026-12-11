@@ -1,26 +1,35 @@
 """ほかのスレッドから画面スレッドへ処理を渡す（R-12）。
 
-Tk はスレッド安全ではないので、ワーカーやホットキー監視のスレッドから
-root.after や winfo_exists を呼ばない。ほかのスレッドはスレッド安全なキューに
-入れるだけにし、画面スレッドが短い間隔で取り出して実行する。
+Tk はスレッド安全ではない。ワーカーはロック付きの有限キューへ処理を渡し、
+画面スレッドだけが callback を実行する。更新通知はキー単位で最新値へ集約する。
 """
-
 from __future__ import annotations
 
-import queue
-from collections.abc import Callable
+import threading
+import time
+from collections import OrderedDict
+from collections.abc import Callable, Hashable
+from dataclasses import dataclass
 
 from src.infra.app_log import write_exception
 
 POLL_INTERVAL_MS = 20
 MAX_TASKS_PER_TICK = 200
+MAX_PENDING_TASKS = 2048
+MAX_IMPORTANT_TASKS = 128
+
+
+@dataclass
+class _Task:
+    callback: Callable[[], None]
+    enqueued_at: float
 
 
 class MainThreadDispatcher:
-    """キューに入った処理を、画面スレッドで順に実行する。
+    """画面スレッドで callback を順に実行する有限 dispatcher。
 
-    schedule は「ms 後に fn を画面スレッドで呼ぶ」関数（root.after）。
-    schedule を呼ぶのは start と、画面スレッドで動く _drain の中だけ。
+    schedule は root.after 相当。呼び出すのは start と画面スレッド上の _drain のみ。
+    important callback は通常通知より優先する。キー付き通知は同じキーで最新値に集約。
     """
 
     def __init__(
@@ -28,60 +37,126 @@ class MainThreadDispatcher:
         schedule: Callable[[int, Callable[[], None]], object],
         *,
         interval_ms: int = POLL_INTERVAL_MS,
+        max_pending: int = MAX_PENDING_TASKS,
+        max_important: int = MAX_IMPORTANT_TASKS,
     ) -> None:
         self._schedule = schedule
         self._interval_ms = max(1, int(interval_ms))
-        self._queue: queue.SimpleQueue[Callable[[], None]] = queue.SimpleQueue()
+        self._max_pending = max(1, int(max_pending))
+        self._max_important = max(1, int(max_important))
+        self._lock = threading.Lock()
+        self._queue: OrderedDict[object, _Task] = OrderedDict()
+        self._important: OrderedDict[object, _Task] = OrderedDict()
+        self._sequence = 0
         self._closed = False
         self._started = False
+        self._dropped_count = 0
+        self._max_queue_age_ms = 0.0
 
     @property
     def closed(self) -> bool:
-        return self._closed
+        with self._lock:
+            return self._closed
 
-    def post(self, fn: Callable[[], None]) -> None:
-        """どのスレッドからでも呼べる。閉じたあとは捨てる。"""
-        if self._closed:
-            return
-        self._queue.put(fn)
+    @property
+    def pending_count(self) -> int:
+        with self._lock:
+            return len(self._queue) + len(self._important)
+
+    @property
+    def dropped_count(self) -> int:
+        with self._lock:
+            return self._dropped_count
+
+    @property
+    def max_queue_age_ms(self) -> float:
+        with self._lock:
+            return self._max_queue_age_ms
+
+    def post(
+        self,
+        fn: Callable[[], None],
+        *,
+        key: Hashable | None = None,
+        important: bool = False,
+    ) -> bool:
+        """どのスレッドからでも呼べる。受理した場合 True。close 後は False。
+
+        通常通知は上限時に破棄数を記録して False。important は専用の予約枠を使い、
+        上限到達を黙って破棄せず明示的に失敗させる。important は有限個の意味キーで
+        coalesce して使うこと。
+        """
+        with self._lock:
+            if self._closed:
+                return False
+            target = self._important if important else self._queue
+            limit = self._max_important if important else self._max_pending
+            task_key: object
+            if key is None:
+                self._sequence += 1
+                task_key = ("sequence", self._sequence)
+            else:
+                task_key = ("key", key)
+            existing = target.get(task_key)
+            if existing is not None:
+                existing.callback = fn
+                return True
+            if len(target) >= limit:
+                if important:
+                    write_exception(
+                        "error",
+                        "gui.main_thread.important_queue_full",
+                        RuntimeError("important dispatcher queue capacity exhausted"),
+                    )
+                else:
+                    self._dropped_count += 1
+                return False
+            target[task_key] = _Task(fn, time.monotonic())
+            return True
 
     def start(self) -> None:
         """画面スレッドから 1 回だけ呼ぶ。"""
-        if self._started or self._closed:
-            return
-        self._started = True
+        with self._lock:
+            if self._started or self._closed:
+                return
+            self._started = True
         self._schedule(self._interval_ms, self._drain)
 
     def close(self) -> None:
-        """以後の処理を受け付けず、残りも実行しない。"""
-        self._closed = True
-        while True:
-            try:
-                self._queue.get_nowait()
-            except queue.Empty:
-                break
+        """以後の処理を受け付けず、残りも実行しない。post と原子的に同期する。"""
+        with self._lock:
+            self._closed = True
+            self._queue.clear()
+            self._important.clear()
 
     def run_pending(self, limit: int = MAX_TASKS_PER_TICK) -> int:
-        """キューの処理を最大 limit 件、いまのスレッドで実行する。実行した件数を返す。"""
+        """最大 limit 件を実行し、実行件数を返す。"""
         done = 0
-        while done < limit and not self._closed:
-            try:
-                fn = self._queue.get_nowait()
-            except queue.Empty:
-                break
+        while done < max(0, limit):
+            with self._lock:
+                if self._closed:
+                    break
+                if self._important:
+                    _key, task = self._important.popitem(last=False)
+                elif self._queue:
+                    _key, task = self._queue.popitem(last=False)
+                else:
+                    break
+                age_ms = max(0.0, (time.monotonic() - task.enqueued_at) * 1000.0)
+                self._max_queue_age_ms = max(self._max_queue_age_ms, age_ms)
             done += 1
             try:
-                fn()
+                task.callback()
             except Exception as exc:  # 1 件の失敗で画面の更新を止めない
                 write_exception("error", "gui.main_thread.task_failed", exc, with_traceback=True)
         return done
 
     def _drain(self) -> None:
         self.run_pending()
-        if self._closed:
+        if self.closed:
             return
         try:
             self._schedule(self._interval_ms, self._drain)
         except Exception as exc:  # ウィンドウ破棄後など
             write_exception("warning", "gui.main_thread.reschedule_failed", exc)
-            self._closed = True
+            self.close()
