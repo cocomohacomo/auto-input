@@ -46,6 +46,7 @@ class CellWorkbook:
     )
     _cell_cache_order: OrderedDict[tuple[str, str], None] = field(
         default_factory=OrderedDict,
+        init=False,
         repr=False,
         compare=False,
     )
