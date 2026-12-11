@@ -14,6 +14,13 @@ import resource
 import tempfile
 import time
 from pathlib import Path
+import sys
+
+# Running a script by path puts scripts/ (not the repository root) on sys.path.
+# Add the project root so the benchmark imports the same production package as CI tests.
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.services.data_reader import read_csv
 
