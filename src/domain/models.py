@@ -48,8 +48,8 @@ class CellWorkbook:
 
     def __post_init__(self) -> None:
         """初期セルも LRU 管理下に置き、上限を適用する。"""
-        for sheet_key, sheet_cells in self.cells.items():
-            for coord in sheet_cells:
+        for sheet_key, sheet_cells in list(self.cells.items()):
+            for coord in list(sheet_cells):
                 self._touch_cell_cache(sheet_key, coord)
 
     def _touch_cell_cache(self, sheet_key: str, coord: str) -> None:
