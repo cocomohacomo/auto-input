@@ -223,9 +223,14 @@ class TestSingleInstance(unittest.TestCase):
     def test_run_app_stops_when_mutex_creation_fails(self) -> None:
         from src.gui import app
 
-        with patch("src.infra.single_instance.SingleInstance.acquire", return_value=False), patch(
-            "src.infra.single_instance.SingleInstance.acquire_failed", new_callable=lambda: property(lambda _self: True)
-        ), patch("src.gui.app.crash_report.show_error_box") as show, patch("src.gui.app.tk.Tk") as tk_root:
+        def fail_acquire(instance: single_instance.SingleInstance) -> bool:
+            instance.acquire_failed = True
+            instance.acquire_error = 5
+            return False
+
+        with patch.object(single_instance.SingleInstance, "acquire", autospec=True, side_effect=fail_acquire), patch(
+            "src.gui.app.crash_report.show_error_box"
+        ) as show, patch("src.gui.app.tk.Tk") as tk_root:
             self.assertEqual(app.run_app(), 1)
         show.assert_called_once()
         tk_root.assert_not_called()
