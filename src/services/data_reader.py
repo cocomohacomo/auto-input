@@ -580,7 +580,7 @@ def extract_xls_cell_workbook(book: Any, xlrd_mod: Any) -> CellWorkbook:
         if title is None:
             return None
         sheet = book.sheet_by_name(title)
-        merge_map = merge_maps.get(key, {})
+        merge_map = merge_maps[key]
         last_row = max(1, int(sheet.nrows or 1))
         last_col = max(1, int(sheet.ncols or 1))
         show_rows = min(last_row, SHEET_VIEW_MAX_ROWS)
