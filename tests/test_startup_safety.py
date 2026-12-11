@@ -51,9 +51,50 @@ class TestDataFolder(unittest.TestCase):
 
     def test_write_probe_detects_permission_error(self) -> None:
         paths._writable_cache.pop(self.exe_dir, None)
-        with patch("builtins.open", side_effect=PermissionError("denied")):
+        with patch("src.paths.tempfile.mkstemp", side_effect=PermissionError("denied")):
             self.assertFalse(paths.is_writable_dir(self.exe_dir))
         self.assertEqual(paths.data_dir(), self.appdata / "Auto-Input", "結果は起動中保たれる")
+
+    def test_write_probe_does_not_touch_predictable_legacy_name(self) -> None:
+        legacy = self.exe_dir / f".auto-input-write-test-{os.getpid()}"
+        legacy.write_bytes(b"preserve-me")
+        paths._writable_cache.pop(self.exe_dir, None)
+
+        self.assertTrue(paths.is_writable_dir(self.exe_dir))
+
+        self.assertEqual(legacy.read_bytes(), b"preserve-me")
+        self.assertEqual(
+            [p.name for p in self.exe_dir.iterdir()],
+            [legacy.name],
+            "一意な試験ファイルだけを作成し、後始末する",
+        )
+
+    def test_write_probe_remains_writable_when_cleanup_fails(self) -> None:
+        paths._writable_cache.pop(self.exe_dir, None)
+        real_unlink = Path.unlink
+
+        def fail_probe_unlink(path: Path, missing_ok: bool = False) -> None:
+            if path.name.startswith(".auto-input-write-test-"):
+                raise PermissionError("cleanup denied")
+            real_unlink(path, missing_ok=missing_ok)
+
+        with patch.object(Path, "unlink", fail_probe_unlink):
+            self.assertTrue(paths.is_writable_dir(self.exe_dir))
+        leftovers = list(self.exe_dir.glob(".auto-input-write-test-*"))
+        self.assertEqual(len(leftovers), 1)
+        leftovers[0].unlink()
+
+    def test_write_probe_returns_false_when_close_fails(self) -> None:
+        paths._writable_cache.pop(self.exe_dir, None)
+        real_close = os.close
+
+        def close_then_fail(fd: int) -> None:
+            real_close(fd)
+            raise OSError("close failed")
+
+        with patch("src.paths.os.close", side_effect=close_then_fail):
+            self.assertFalse(paths.is_writable_dir(self.exe_dir))
+        self.assertEqual(list(self.exe_dir.iterdir()), [])
 
     def test_no_appdata_keeps_exe_dir(self) -> None:
         self._deny_exe_dir()

@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 APP_NAME = "Auto-Input"
@@ -56,14 +57,28 @@ def is_writable_dir(folder: Path) -> bool:
     cached = _writable_cache.get(folder)
     if cached is not None:
         return cached
-    probe = folder / f".auto-input-write-test-{os.getpid()}"
+    probe: Path | None = None
+    fd: int | None = None
     try:
-        with open(probe, "wb"):
-            pass
-        probe.unlink()
+        fd, probe_name = tempfile.mkstemp(prefix=".auto-input-write-test-", dir=folder)
+        probe = Path(probe_name)
+        os.close(fd)
+        fd = None
         ok = True
     except OSError:
         ok = False
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+    finally:
+        if probe is not None:
+            try:
+                probe.unlink()
+            except OSError:
+                # 作成できた事実と後始末の成否は分ける。削除不能でも起動判定は妨げない。
+                pass
     _writable_cache[folder] = ok
     return ok
 

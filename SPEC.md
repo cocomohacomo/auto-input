@@ -524,7 +524,7 @@ Presentation（`gui`）→ Application（`app_controller`）→ Domain / Service
 | 開発時 | `main.py` があるディレクトリ（書き込めないときは上と同じ） |
 | 環境変数 `AUTO_INPUT_DATA_DIR` | その値（テスト・検証用） |
 
-書き込めるかは試しにファイルを作って消して判定し（`is_writable_dir`。Windows では `os.access` が ACL を見ないため）、結果は起動中保つ。
+書き込めるかは `is_writable_dir` が `tempfile.mkstemp` で排他的に一意な試験ファイルを作成して判定し、結果は起動中保つ。既存ファイルを開いて上書きしない。ファイル作成・closeの失敗は書込不可とし、unlinkの失敗は判定結果と分離して起動を妨げない（残存ファイルはOS/利用者側で削除可能）。Windows では `os.access` がACLを十分に判定しないため、実際の作成を試す。
 
 **置き場所の移行**: 起動時、データフォルダに `config.json` が無く、もう一方の置き場所（exe の隣 / `%APPDATA%\Auto-Input`）にあれば写す（元は残す。`migrate_legacy_data`）。写せなくても起動は続ける。同梱ドキュメント（readme 等）は従来どおり exe の隣から開く。
 
