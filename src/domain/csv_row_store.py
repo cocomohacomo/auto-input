@@ -169,9 +169,9 @@ class CsvRowStore(Sequence[list[str]]):
                 normalized_index += self._length
             if normalized_index < 0 or normalized_index >= self._length:
                 raise IndexError(index)
-            result = [value for value in self._read_at(normalized_index)]
+            row_values = [value for value in self._read_at(normalized_index)]
             self._ensure_valid()
-            return result
+            return row_values
 
     def __iter__(self) -> Iterator[list[str]]:
         with self._lock:
