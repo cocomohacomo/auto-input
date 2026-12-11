@@ -48,7 +48,6 @@ def main() -> int:
         started = time.perf_counter()
         data = read_csv(csv_path)
         read_seconds = time.perf_counter() - started
-        rss_after_read = peak_rss_kib()
 
         assert len(data.rows) == args.rows
         assert data.raw_rows == []
