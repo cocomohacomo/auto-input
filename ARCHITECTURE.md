@@ -210,6 +210,6 @@ input_router.execute_token
 - 一度だけ通知する読込警告
 - 読込不能時の書込禁止状態
 
-コンストラクタには `Path` または `Path` を返す provider を渡せる。既定インスタンスは `config_path()` を遅延評価するため、パス決定ロジックとテスト時の patch を維持できる。公開済みのモジュール関数（`load_settings` / `save_settings` / `reset_cache` 等）は既定インスタンスへの互換 facade であり、既存 controller の呼び出し方を変えない。private な `_active` は古いテストからの直接リセットを受ける互換ミラーで、状態の正本ではない。
+コンストラクタには `Path` または `Path` を返す provider を渡せる。既定インスタンスは `config_path()` を遅延評価するため、パス決定ロジックとテスト時の patch を維持できる。公開済みのモジュール関数（`load_settings` / `save_settings` / `reset_cache` 等）は既定インスタンスへの互換 facade であり、既存 controller の呼び出し方を変えない。モジュール側には可変状態ミラーを置かず、既定 instance の `clear_cache()` / `reset_cache()` を互換窓口として提供する。
 
 複数インスタンスはパス・キャッシュ・警告・書込禁止状態を共有しない。schema v3 の変換、破損 config の非上書き退避、読込不能時の保存停止は従来どおり維持する。実装検証は Linux / Windows CI の両方が成功してから完了とする。
