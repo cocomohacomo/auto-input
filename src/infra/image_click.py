@@ -17,6 +17,7 @@ from src.infra.dpi_context import physical_screen
 from src.infra.image_codec import ImageDataError, decode_png
 from src.infra.image_match.result import (
     ImageMatchError,
+    ImageMatchNotFound,
     ImageMatchTimeout,
 )
 from src.infra.image_match.win32_capture import (
