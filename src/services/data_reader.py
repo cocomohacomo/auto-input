@@ -409,6 +409,7 @@ def read_csv(path: str | Path) -> ExcelData:
                 _attach_table_workbook(data, file_path.stem or "CSV")
                 if data.workbook is not None:
                     data.workbook._close_source = rows.close
+                    data.workbook._validate_source = rows.validate
                 return data
             except Exception:
                 rows.close()
