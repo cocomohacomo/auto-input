@@ -126,7 +126,7 @@ def _cell_raw_value(
     column: int,
     merge_map: Mapping[tuple[int, int], tuple[int, int]] | _MergeOriginIndex,
 ) -> CellRaw:
-    origin = merge_map.get((row, column), (row, column))
+    origin = merge_map.get((row, column)) or (row, column)
     cell = sheet.cell(origin[0], origin[1])
     return CellRaw(cell.value, str(cell.number_format or ""))
 
@@ -143,7 +143,7 @@ def _cell_display_value(
 
 def build_worksheet_grid(
     sheet: Worksheet,
-    merge_map: dict[tuple[int, int], tuple[int, int]] | None = None,
+    merge_map: Mapping[tuple[int, int], tuple[int, int]] | _MergeOriginIndex | None = None,
     *,
     max_rows: int = SHEET_VIEW_MAX_ROWS,
     max_cols: int = SHEET_VIEW_MAX_COLS,
@@ -304,7 +304,7 @@ def extract_cell_workbook(workbook: Workbook) -> CellWorkbook:
     """openpyxl ブックからシート名を抽出し、セルは遅延解決する。"""
     sheet_names: list[str] = []
     sheet_name_map: dict[str, str] = {}
-    merge_maps: dict[str, dict[tuple[int, int], tuple[int, int]]] = {}
+    merge_maps: dict[str, _MergeOriginIndex] = {}
     for sheet in workbook.worksheets:
         title = str(sheet.title)
         key = title.casefold()
@@ -529,7 +529,7 @@ def _xls_cell_raw(
     datemode: int,
     xlrd_mod: Any,
 ) -> CellRaw:
-    origin = merge_map.get((row, column), (row, column))
+    origin = merge_map.get((row, column)) or (row, column)
     row_index = origin[0] - 1
     col_index = origin[1] - 1
     nrows = int(getattr(sheet, "nrows", 0))
