@@ -90,8 +90,10 @@ def run_locate(
             holder["error"] = exc
         finally:
             try:
-                worker_template.close()
-                worker_screen.close()
+                try:
+                    worker_template.close()
+                finally:
+                    worker_screen.close()
             finally:
                 _LOCATE_LOCK.release()
 
@@ -109,8 +111,10 @@ def run_locate(
     finally:
         if caller_owns_lock:
             try:
-                worker_template.close()
-                worker_screen.close()
+                try:
+                    worker_template.close()
+                finally:
+                    worker_screen.close()
             finally:
                 _LOCATE_LOCK.release()
 
