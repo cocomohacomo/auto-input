@@ -167,8 +167,8 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
             return
         self._dispatcher.post(
             fn,  # type: ignore[arg-type]
-            key=key,
-            important=important,
+            key=key if key is not None else getattr(fn, "_dispatcher_key", None),
+            important=important or bool(getattr(fn, "_dispatcher_important", False)),
         )
 
     def _run_pane_column_sync(self) -> None:
