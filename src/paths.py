@@ -134,7 +134,8 @@ def migrate_legacy_data() -> list[str]:
             try:
                 shutil.copy2(old, temporary)
                 # コピー内容を検証し、完成した一時ファイルだけを公開する。
-                with temporary.open("rb") as handle:
+                with temporary.open("r+b") as handle:
+                    handle.flush()
                     os.fsync(handle.fileno())
                 if old.stat().st_size != temporary.stat().st_size:
                     raise OSError("migration size verification failed")
