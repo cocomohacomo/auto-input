@@ -11,7 +11,7 @@
 
 **総合判定: CI・基本設計は良好。ただし、メモリ上限・巨大入力・UIキュー・パス確認に製品レベルで改善すべき具体的なリスクが残る。**
 
-現行 main の GitHub Actions run #54（ID `48732556246`）は Linux / Windows とも成功。Linux の pyflakes・mypy・pytest・pip-audit、Windows の pytest・PyInstaller build・`--self-check` が完了している。これは自動検証の成功を示すが、4K/複数モニターの実画面、DPI、UAC、実際の入力先アプリとの統合、長時間連続運転を保証しない。
+基準レビュー時点の run #54 に加え、Stage B-1 / B-2 の各 PR CI が Linux / Windows とも成功。PR #32 merge 後の main CI Run #82 は実行中であり、完了前の合格扱いはしない。これは自動検証の成功を示すが、4K/複数モニターの実画面、DPI、UAC、実際の入力先アプリとの統合、長時間連続運転を保証しない。
 
 この文書は、コードから直接確認できた問題、構造上のリスク、計測で確定させるべき仮説を分離し、実機を使わずに進められるリファクタ計画を定義する。未実施の改善を「修正済み」とは扱わない。
 
@@ -140,7 +140,7 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 - Linux: pyflakes / mypy / pytest / pip-audit が成功。Windows: pytest / PyInstaller build / `--self-check` が成功。
 - 4,096 は初期の安全上限。実データにおける再参照頻度・RSSの測定値は未取得であり、性能実測の合格とは扱わない。
 
-**Stage B-2 実装状況（PR作成前）:**\n- 通常UI通知は最大2,048件、重要通知は予約枠128件の有限キューへ分離。通常通知の上限超過は破棄数を記録し、重要通知は画面スレッド側のinline実行またはworker側のbackpressureで保持する。\n- `progress` / `current_row` / `status` / `refresh` / 評価値は意味キーでcoalesce。完了・終了・エラー・停止・警告・ホットキー・同期UI呼出しは重要通知として優先。\n- `Condition`でpost/close/popを同期し、close後のpostを拒否。pending数・最大滞留時間・破棄数を公開し、競合・上限・coalesce・優先度のテストを追加。\n- CI未実行。重要通知の予約枠が埋まったworkerは画面スレッドが空けるまで待機し、closeで待機を解除する。Tk APIの呼出しは引き続き画面スレッドだけ。\n\n### P2-01: MainThreadDispatcherのキューが無制限
+**Stage B-2 実装結果（PR #32、merge `28db1db`、CI Run #81 Linux / Windows 成功）:**\n- 通常UI通知2,048件、重要通知128件の有限キューへ分離。通常通知の上限超過は破棄数を記録し、重要通知は画面スレッド側のinline実行またはworker側のbackpressureで保持する。\n- `progress` / `current_row` / `status` / `refresh` / 評価値を意味キーでcoalesce。完了・終了・エラー・停止・警告・ホットキー・同期UI呼出しは重要通知として優先。\n- `Condition`でpost/close/popを同期し、close後のpostを拒否。pending数・最大滞留時間・破棄数を公開。上限・coalesce・優先度・close競合のテストを追加。\n- Linux: pyflakes / mypy / pytest / pip-audit 成功。Windows: pytest / PyInstaller build / `--self-check` 成功。Tk APIは引き続き画面スレッドだけから呼ぶ。\n\n### P2-01: MainThreadDispatcherのキューが無制限
 
 **場所:** `src/gui/main_thread.py`
 
@@ -189,6 +189,8 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 - Linux: pyflakes / mypy / pytest / pip-audit 成功。Windows: pytest / PyInstaller build / `--self-check` 成功。PR #30 は squash merge 済み（`b965b9a`）。
 
 ### P2-04: CSV読込がファイル全体を複数表現で保持する
+
+**Stage C 実装中（PR作成前）:** `read_csv` をストリーミング化し、全バイト列・全デコード文字列・中間行配列を同時に保持しない。最終 `ExcelData.rows` は現行仕様どおり保持し、CSVの `raw_rows` は生成せず、CellWorkbook用セル格子は必要時に生成する。文字コード候補・Sniffer・ヘッダー・空行除去・列幅正規化の互換性を回帰テストで固定する。入力サイズ／行数／列数の上限は別途仕様決定が必要であり、この変更だけで上限を設けたとは扱わない。
 
 **場所:** `src/services/data_reader.py` の `read_csv`
 
@@ -257,7 +259,7 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 
 ### Stage C: データ読込・構造整理
 
-1. P2-04 CSV中間配列を削減し、入力上限を明示。
+1. P2-04 CSV中間配列を削減し、入力上限を明示（実装中）。
 2. P2-05 setting storeをrepository instanceへ段階移行。
 3. P2-06 atomic writeの一意tmp・障害回復テスト。
 4. 型付きCommandをparser → validator → formatter → engineの順に段階移行。文字列APIは互換層として残す。
