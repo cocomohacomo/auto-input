@@ -173,6 +173,25 @@ class TestCsvRowStore(unittest.TestCase):
                 if data.workbook is not None:
                     data.workbook.close()
 
+    def test_paused_iterator_does_not_block_random_access(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "paused-iterator.csv"
+            path.write_text(
+                "id,value\\n" + "".join(f"{i},value-{i}\\n" for i in range(600)),
+                encoding="utf-8",
+            )
+            data = read_csv(path)
+            try:
+                iterator = iter(data.rows)
+                self.assertEqual(next(iterator), ["0", "value-0"])
+                # A suspended generator must not retain the process-wide CSV
+                # parser lock while its caller processes the yielded row.
+                self.assertEqual(data.rows[599], ["599", "value-599"])
+                self.assertEqual(next(iterator), ["1", "value-1"])
+            finally:
+                if data.workbook is not None:
+                    data.workbook.close()
+
     def test_oversized_row_is_not_retained_in_cache(self) -> None:
         from unittest.mock import patch
 
