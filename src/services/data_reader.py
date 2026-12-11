@@ -375,7 +375,7 @@ def read_csv(path: str | Path) -> ExcelData:
     """CSV をストリーミング読込する（1 行目 = ヘッダー）。
 
     文字コード候補と区切り推定は従来どおり。全ファイルの bytes / decoded text /
-    parsed rows を同時に保持せず、最終的な ExcelData.rows / raw_rows を直接生成する。
+    parsed rowsやCSV用raw_rowsを保持せず、ExcelData.rowsだけを生成する。
     """
     file_path = Path(path)
     if not file_path.exists():
@@ -411,7 +411,6 @@ def read_csv(path: str | Path) -> ExcelData:
                 headers = [cell.strip() for cell in header_row]
                 col_count = len(headers)
                 rows: list[list[str]] = []
-                raw_rows: list[list[CellRaw]] = []
                 for row in reader:
                     values = [cell.strip() for cell in row[:col_count]]
                     if len(values) < col_count:
@@ -419,13 +418,12 @@ def read_csv(path: str | Path) -> ExcelData:
                     if not any(values):
                         continue
                     rows.append(values)
-                    raw_rows.append([CellRaw(value) for value in values])
 
                 if total_chars and replacement_chars / total_chars > 0.01:
                     continue
 
                 return _attach_table_workbook(
-                    ExcelData(headers=headers, rows=rows, raw_rows=raw_rows),
+                    ExcelData(headers=headers, rows=rows),
                     file_path.stem or "CSV",
                 )
         except UnicodeDecodeError:
@@ -490,20 +488,83 @@ def read_excel(path: str | Path) -> ExcelData:
         raise
 
 
+def cell_workbook_from_table_data(
+    headers: list[str],
+    rows: list[list[str]],
+    sheet_name: str,
+) -> CellWorkbook:
+    """表データを全セル格子へ複製せず、行データからセルを遅延解決する。"""
+    title = str(sheet_name)
+    key = title.casefold()
+
+    def read_cell(sheet_key: str, coord: str) -> CellRaw:
+        if sheet_key != key:
+            return CellRaw("")
+        try:
+            row, column = coordinate_to_tuple(coord)
+        except ValueError:
+            return CellRaw("")
+        col_index = column - 1
+        if col_index < 0 or col_index >= len(headers):
+            return CellRaw("")
+        if row == 1:
+            return CellRaw(headers[col_index])
+        row_index = row - 2
+        if row_index < 0 or row_index >= len(rows):
+            return CellRaw("")
+        values = rows[row_index]
+        if col_index >= len(values):
+            return CellRaw("")
+        return CellRaw(values[col_index])
+
+    def read_grid(sheet_name: str) -> SheetGrid | None:
+        if sheet_name.casefold() != key:
+            return None
+        full_rows = len(rows) + 1
+        full_cols = len(headers)
+        show_rows = min(full_rows, SHEET_VIEW_MAX_ROWS)
+        show_cols = min(full_cols, SHEET_VIEW_MAX_COLS)
+        values: list[list[str]] = []
+        for row_index in range(show_rows):
+            source = headers if row_index == 0 else rows[row_index - 1]
+            values.append([
+                str(source[column]) if column < len(source) else ""
+                for column in range(show_cols)
+            ])
+        if not values:
+            values = [[""]]
+            show_cols = 1
+        return SheetGrid(
+            name=title,
+            values=values,
+            row_count=len(values),
+            column_count=show_cols,
+            truncated=full_rows > SHEET_VIEW_MAX_ROWS
+            or full_cols > SHEET_VIEW_MAX_COLS,
+        )
+
+    return CellWorkbook(
+        sheet_names=[title],
+        sheet_name_map={key: title},
+        cells={},
+        _read_cell=read_cell,
+        _read_grid=read_grid,
+    )
+
+
 def _attach_table_workbook(
     data: ExcelData,
     sheet_name: str,
 ) -> ExcelData:
-    """表形式データに 1 シートの CellWorkbook を付ける。"""
+    """表形式データに遅延 CellWorkbook を付ける。"""
     if not data.headers:
         return data
     if data.workbook is None:
-        grid = table_as_cell_grid(
+        data.workbook = cell_workbook_from_table_data(
             data.headers,
             data.rows,
-            data.raw_rows,
+            sheet_name,
         )
-        data.workbook = cell_workbook_from_grids({sheet_name: grid})
     return data
 
 

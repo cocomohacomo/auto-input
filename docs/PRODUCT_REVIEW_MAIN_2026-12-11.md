@@ -190,7 +190,7 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 
 ### P2-04: CSV読込がファイル全体を複数表現で保持する
 
-**Stage C 実装完了（PR #33、merge `8f24808`、CI Run `48775996622` Linux / Windows 全ジョブ成功。main CI Run `48776972939` も両環境成功）:** `read_csv` をストリーミング化し、全バイト列・全デコード文字列・中間行配列を同時に保持しない。最終 `ExcelData.rows` と `raw_rows` は現行仕様どおり同時生成して保持し、中間parsed rows配列は作らない。UTF-8 BOM / UTF-8 / CP932、Sniffer、引用符内改行、空行除去、列幅正規化、TSVを回帰テストで確認。TSVフォールバックとmypy型エラーを修正後、Linux / Windows CIが成功。入力サイズ／行数／列数の上限は未導入であり、別途仕様決定が必要。
+**Stage C 実装完了（PR #33、merge `8f24808`、CI Run `48775996622` Linux / Windows 全ジョブ成功。main CI Run `48776972939` も両環境成功）:** `read_csv` をストリーミング化し、全バイト列・全デコード文字列・中間行配列を同時に保持しない。最終 `ExcelData.rows` は保持するが、CSV/TSVの `raw_rows` は生成せず、擬似Workbookも全セル格子を複製しない（P2-07で実装中）。UTF-8 BOM / UTF-8 / CP932、Sniffer、引用符内改行、空行除去、列幅正規化、TSVを回帰テストで確認。TSVフォールバックとmypy型エラーを修正後、Linux / Windows CIが成功。入力サイズ／行数／列数の上限は未導入であり、別途仕様決定が必要。
 
 **場所:** `src/services/data_reader.py` の `read_csv`
 
@@ -201,6 +201,14 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 - 文字コード判定のための先頭サンプルと、実データのストリーミング処理を分ける。
 - ExcelDataが全行を必要とする現行仕様を維持する場合も、重複中間配列を減らす。
 - BOM、UTF-8、CP932、引用符内改行、空行、区切り判定の互換性テストを維持する。
+
+### P2-07: 数万行CSVでのデータ表現重複
+
+**Stage C 実装中（PR準備ブランチ `refactor/stage-c-p2-07-csv-memory`）:** P2-04でファイル入力はストリーミング化したが、CSVの `rows` / `raw_rows` に加えて擬似Workbookの全セル格子を生成していた。CSVにはExcelのnumber format等のrawメタデータがないため、`raw_rows` を廃止し、`CellWorkbook` は `rows` から対象セルを遅延生成する。シート表示は既存の2,000行×100列上限内のみをmaterializeする。Excelのraw値・日付・数値書式は変更しない。
+
+**計画:** `docs/CSV_LARGE_DATA_PLAN_2026-12-11.md`。50,000行の機能テストと100,000行の性能測定を行い、Stage 1後もRSSが過大な場合のみCSV専用SQLite RowStoreを別段階で評価する。現時点でRSS改善量・性能値は未測定。
+
+**場所:** `src/services/data_reader.py` の `read_csv` / `_attach_table_workbook`、`cell_workbook_from_table_data`
 
 ### P2-05: 設定ストアの可変グローバル状態
 
