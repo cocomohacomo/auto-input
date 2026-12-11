@@ -134,11 +134,22 @@ class TestDataFolder(unittest.TestCase):
         (self.exe_dir / "config.json").write_text("{}", encoding="utf-8")
         self.assertEqual(paths.migrate_legacy_data(), [])
 
-    def test_migration_failure_does_not_stop_startup(self) -> None:
-        (self.exe_dir / "config.json").write_text("{}", encoding="utf-8")
+    def test_migration_failure_does_not_publish_partial_config(self) -> None:
+        old = self.exe_dir / "config.json"
+        old.write_bytes(b'{"version": 3, "value": "original"}')
         self._deny_exe_dir()
-        with patch("src.paths.shutil.copy2", side_effect=PermissionError("denied")):
+
+        def copy_partial(_source: Path, destination: Path) -> None:
+            destination.write_bytes(b'{"version":')
+            raise OSError("simulated interrupted copy")
+
+        with patch("src.paths.shutil.copy2", side_effect=copy_partial):
             self.assertEqual(paths.migrate_legacy_data(), [])
+
+        new = self.appdata / "Auto-Input" / "config.json"
+        self.assertFalse(new.exists())
+        self.assertEqual(old.read_bytes(), b'{"version": 3, "value": "original"}')
+        self.assertEqual(list(new.parent.glob("*.migration.tmp")), [])
 
 
 class TestCrashReport(unittest.TestCase):
