@@ -218,7 +218,7 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 
 ### P2-06: 固定名一時ファイルの書込競合・後始末
 
-**Stage C 実装中（PR #35）:** `_atomic_write_text` を `tempfile.mkstemp` による同一ディレクトリ内の排他的な一意ファイルへ変更。UTF-8で書いて flush / close 後に `os.replace` する。replace失敗やstream open失敗では一時ファイルを削除し、元の保存先を保持する。固定名 `.tmp` は作らず、既存の同名ファイルも触らない。fsync / ディレクトリ同期は行わず、電源断時の永続化保証を追加する変更ではない。新規テストで固定名tmp保護、fdopen失敗、replace失敗、並行writerの分離と後始末を検証する。Linux / Windows CI待ち。
+**Stage C 完了（PR #35 / merge `ca37837`）。** `_atomic_write_text` を `tempfile.mkstemp` による同一ディレクトリ内の排他的な一意ファイルへ変更。UTF-8で書いて flush / close 後に `os.replace` する。replace失敗やstream open失敗では一時ファイルを削除し、元の保存先を保持する。固定名 `.tmp` は作らず、既存の同名ファイルも触らない。PR CIおよびmain post-merge CI Run `48794697227` のLinux / Windows両ジョブ成功。fsync / ディレクトリ同期は行わず、電源断時の永続化保証は対象外。
 
 **場所:** `src/infra/setting_store.py` の `_atomic_write_text`
 
@@ -264,7 +264,7 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 
 1. P2-04 CSV中間配列を削減（完了。入力上限の仕様決定は残課題）。
 2. P2-05 setting storeをrepository instanceへ段階移行（完了。PR #34 merge `131ce0c`、Linux / Windows CI成功）。
-3. P2-06 atomic writeの一意tmp・障害回復テスト（実装中。PR #35）。
+3. P2-06 atomic writeの一意tmp・障害回復テスト（完了。PR #35 / merge `ca37837`）。
 4. 型付きCommandをparser → validator → formatter → engineの順に段階移行。文字列APIは互換層として残す。
 
 ### Stage D: 品質ゲート
