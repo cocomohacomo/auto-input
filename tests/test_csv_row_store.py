@@ -1,12 +1,10 @@
 """Regression tests for the file-backed CSV row sequence."""
 from __future__ import annotations
 
-import csv
 import tempfile
 import unittest
 from pathlib import Path
 
-from src.domain.csv_row_store import CsvRowStore
 from src.services.data_reader import read_csv
 
 
