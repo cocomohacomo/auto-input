@@ -204,7 +204,7 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 
 ### P2-05: 設定ストアの可変グローバル状態
 
-**実装中（PR #34）:** `SettingsRepository` を導入し、config path・読込キャッシュ・読込警告・書込禁止状態をインスタンス内に集約。`Path` または path provider を注入でき、既定repositoryは `config_path()` を遅延評価する。既存モジュール関数は既定repositoryへの互換facadeとして維持し、既存呼び出し元の一括変更を避ける。既存の schema v3・破損config退避・読込拒否時の保存停止を従来テストで維持しつつ、追加テストで複数パスのキャッシュ独立性、警告の分離、書込禁止状態の分離を確認する。旧テストが直接操作する private `_active` は互換ミラーとしてのみ残し、状態の正本はrepository instance。Linux / Windows CIは実行・確認中であり、成功するまで完了扱いにしない。
+**実装中（PR #34）:** `SettingsRepository` を導入し、config path・読込キャッシュ・読込警告・書込禁止状態をインスタンス内に集約。`Path` または path provider を注入でき、既定repositoryは `config_path()` を遅延評価する。既存モジュール関数は既定repositoryへの互換facadeとして維持し、既存呼び出し元の一括変更を避ける。既存の schema v3・破損config退避・読込拒否時の保存停止を従来テストで維持しつつ、追加テストで複数パスのキャッシュ独立性、警告の分離、書込禁止状態の分離を確認する。モジュール側に可変状態ミラーを残さず、既定 repository への `clear_cache()` / `reset_cache()` facade でキャッシュ操作を提供する。Linux / Windows CIは実行・確認中であり、成功するまで完了扱いにしない。
 
 **場所:** `src/infra/setting_store.py`
 
