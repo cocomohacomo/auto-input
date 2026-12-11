@@ -190,7 +190,7 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 
 ### P2-04: CSV読込がファイル全体を複数表現で保持する
 
-**Stage C 実装中（PR作成前）:** `read_csv` をストリーミング化し、全バイト列・全デコード文字列・中間行配列を同時に保持しない。最終 `ExcelData.rows` と `raw_rows` は現行仕様どおり同時生成して保持し、中間のparsed rows配列は作らない。文字コード候補・Sniffer・ヘッダー・空行除去・列幅正規化の互換性を回帰テストで固定する。入力サイズ／行数／列数の上限は別途仕様決定が必要であり、この変更だけで上限を設けたとは扱わない。
+**Stage C 実装完了（PR #33、merge `8f24808`、CI Run `48775996622` Linux / Windows 全ジョブ成功。main CI Run `48776972939` も両環境成功）:** `read_csv` をストリーミング化し、全バイト列・全デコード文字列・中間行配列を同時に保持しない。最終 `ExcelData.rows` と `raw_rows` は現行仕様どおり同時生成して保持し、中間parsed rows配列は作らない。UTF-8 BOM / UTF-8 / CP932、Sniffer、引用符内改行、空行除去、列幅正規化、TSVを回帰テストで確認。TSVフォールバックとmypy型エラーを修正後、Linux / Windows CIが成功。入力サイズ／行数／列数の上限は未導入であり、別途仕様決定が必要。
 
 **場所:** `src/services/data_reader.py` の `read_csv`
 
@@ -203,6 +203,8 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 - BOM、UTF-8、CP932、引用符内改行、空行、区切り判定の互換性テストを維持する。
 
 ### P2-05: 設定ストアの可変グローバル状態
+
+**Stage C 次工程（PR #34 着手）:** `SettingsRepository` を導入し、設定ファイルパス・読込キャッシュ・読込警告・書込禁止状態をインスタンスに閉じ込める。既存の `setting_store` 公開関数はデフォルトrepositoryへの互換facadeとして残し、呼び出し側を一括変更しない。まず独立したパスを持つ複数repositoryの読込・保存・警告・破損config保護をテストし、既存APIとschema v3の挙動を維持する。
 
 **場所:** `src/infra/setting_store.py`
 
@@ -259,8 +261,8 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 
 ### Stage C: データ読込・構造整理
 
-1. P2-04 CSV中間配列を削減し、入力上限を明示（実装中）。
-2. P2-05 setting storeをrepository instanceへ段階移行。
+1. P2-04 CSV中間配列を削減（完了。入力上限の仕様決定は残課題）。
+2. P2-05 setting storeをrepository instanceへ段階移行（着手。PR #34）。
 3. P2-06 atomic writeの一意tmp・障害回復テスト。
 4. 型付きCommandをparser → validator → formatter → engineの順に段階移行。文字列APIは互換層として残す。
 
