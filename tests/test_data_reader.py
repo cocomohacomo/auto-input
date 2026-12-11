@@ -101,8 +101,9 @@ class TestDataReader(unittest.TestCase):
                     data.rows,
                     [["山田", "1 行目\r\n2 行目"], ["佐藤", "東京"]],
                 )
-                self.assertEqual(len(data.raw_rows), 2)
-                self.assertEqual(data.raw_rows[0][1].value, "1 行目\r\n2 行目")
+                # CSV has no Excel number-format metadata; avoid a duplicate
+                # CellRaw object graph for every value.
+                self.assertEqual(data.raw_rows, [])
                 assert data.workbook is not None
                 self.assertEqual(
                     data.workbook.resolve("legacy", "B2"),
@@ -126,6 +127,31 @@ class TestDataReader(unittest.TestCase):
                 assert data.workbook is not None
                 self.assertEqual(data.workbook.resolve("sample", "C2"), "")
                 self.assertEqual(data.workbook.resolve("sample", "C3"), "5")
+            finally:
+                if data.workbook is not None:
+                    data.workbook.close()
+
+    def test_read_csv_large_input_avoids_raw_rows_and_full_cell_grid(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "large.csv"
+            with path.open("w", encoding="utf-8", newline="") as stream:
+                stream.write("id,value\\n")
+                for index in range(50_000):
+                    stream.write(f"{index},value-{index}\\n")
+            data = read_csv(path)
+            try:
+                self.assertEqual(len(data.rows), 50_000)
+                self.assertEqual(data.raw_rows, [])
+                assert data.workbook is not None
+                self.assertEqual(data.workbook.cells, {})
+                self.assertEqual(
+                    data.workbook.resolve("large", "B50001"),
+                    "value-49999",
+                )
+                grid = data.workbook.load_grid("large")
+                assert grid is not None
+                self.assertEqual(grid.row_count, 2_000)
+                self.assertTrue(grid.truncated)
             finally:
                 if data.workbook is not None:
                     data.workbook.close()
