@@ -125,6 +125,13 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 - キャッシュ削除で遅延読込の正確性や値型（日付・数値書式）が変わらないテストを追加する。
 - ブックclose時にキャッシュも確実に解放する。close後resolve/load_gridの動作を契約化する。
 
+**Stage A-3 実装状況（PR #28、CI検証中）:**
+- `CellWorkbook` のセルキャッシュをブック全体で最大 4,096 セルの LRU に変更。初期投入セルも上限対象とする。
+- eviction 後は元の遅延読込 callback から再取得し、`CellRaw` 等の生値を保持して値型変換の意味を維持する。
+- `close()` は冪等とし、セルキャッシュ・遅延読込 callback を解放。close 後の `resolve()` / `load_grid()` は `None` を返す。
+- LRU 順序、複数シート間の上限、初期キャッシュ、日付書式、close 後の動作を自動テストへ追加。
+- 4,096 は初期の安全上限。実データにおける再参照頻度・RSSの測定値は未取得であり、性能実測の合格とは扱わない。
+
 ### P2-01: MainThreadDispatcherのキューが無制限
 
 **場所:** `src/gui/main_thread.py`
