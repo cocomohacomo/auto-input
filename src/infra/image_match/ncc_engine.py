@@ -175,7 +175,7 @@ class ImageMatchEngine:
 
     def __init__(self) -> None:
         self._prepared_image: Image.Image | None = None
-        self._prepared_key: tuple[str, tuple[int, int], bytes] | None = None
+        self._prepared_key: tuple[tuple[int, int], bytes] | None = None
         self._prepared: list[tuple[float, np.ndarray]] = []
 
     def _template_variants(
@@ -187,14 +187,16 @@ class ImageMatchEngine:
         # run_locate はタイムアウト後の画像寿命を分離するため、毎回テンプレートをコピーする。
         # オブジェクト同一性だけでキャッシュするとコピーごとに全倍率を再生成してしまうため、
         # 画像内容の fingerprint で同一テンプレートを識別する。
-        fingerprint = hashlib.blake2b(template.tobytes(), digest_size=16).digest()
-        cache_key = (template.mode, template.size, fingerprint)
-        if self._prepared_key == cache_key and self._prepared:
-            self._prepared_image = template
-            return self._prepared
         if abort_check is not None:
             abort_check()
         gray = template.convert("RGB").convert("L")
+        # RGB 変換後の画素で識別し、P モード等のパレット差も正しく反映する。
+        fingerprint = hashlib.blake2b(gray.tobytes(), digest_size=16).digest()
+        cache_key = (gray.size, fingerprint)
+        if self._prepared_key == cache_key and self._prepared:
+            gray.close()
+            self._prepared_image = template
+            return self._prepared
         prepared: list[tuple[float, np.ndarray]] = []
         for scale in self._SCALES:
             if abort_check is not None:
