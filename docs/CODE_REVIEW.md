@@ -175,4 +175,4 @@ UI リファクタの前に、壊れにくい順に進める。各段階でテ�
 
 **検証結果:** Linux / Windows PR CI成功。Linux pytest 1,173 passed / 4 skipped / 161 subtests passed。50,000行回帰テスト成功。Linux / Python 3.12の100,000行×4列合成CSVは読込0.1857秒、ピークRSS high-waterは読込前50,968 KiB、読込・表示後92,952 KiB（差分41,984 KiB）。raw_rows=0、キャッシュ1セル、シート表示2,000行。単発の現行測定であり、変更前比較・読込後current RSSではないため、メモリ削減率は未確定。
 
-**残課題:** `ExcelData.rows` は全件メモリ保持のまま。最大ファイルサイズ・行数・列数の製品上限は未定義。10k/50k/100kの同一条件比較、変更前ベースライン、読込後current RSS、ランダムアクセス・長時間処理の計測を追加し、必要ならCSV専用SQLite RowStoreを別PRで評価する。Stage 2の実施は測定結果に基づいて決める。
+**残課題:** `ExcelData.rows` は全件メモリ保持のまま。製品仕様としてSQLiteは不採用。次段階は元CSVを正本とするファイルバックドCsvRowStore（256行間隔の不透明seek cookie疎索引、最大512行・概算8MiBのLRU、Sequence互換API、ファイル変更検知、CellWorkbook.close()連動）。設計・必須テストは `docs/CSV_LARGE_DATA_PLAN_2026-12-11.md` を参照。rows参照監査とquoted newlineを含むtell/seek実証が未完了のため、まだ実装済みとは扱わない。
