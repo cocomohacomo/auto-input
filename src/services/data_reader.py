@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import csv
-import io
 from bisect import bisect_right
 from collections.abc import Mapping
 from datetime import datetime
@@ -352,51 +351,86 @@ def extract_cell_workbook(workbook: Workbook) -> CellWorkbook:
     )
 
 
-def _csv_replacement_ratio(text: str) -> float:
-    """デコード置換文字の割合。"""
-    if not text:
-        return 0.0
-    return text.count("\ufffd") / len(text)
-
-
 def _detect_csv_dialect(sample: str) -> type[csv.Dialect]:
-    """カンマ／タブ／セミコロン／パイプを推定する。失敗時は excel。"""
+    """カンマ／タブ／セミコロン／パイプを推定する。"""
+    delimiters = ",\t;|"
     try:
-        return csv.Sniffer().sniff(sample, delimiters=",\t;|")
+        return csv.Sniffer().sniff(sample, delimiters=delimiters)
     except csv.Error:
+        # Sniffer は列数が不揃いな TSV や空セルを含む短いサンプルで
+        # 判定に失敗することがある。先頭の非空行を使って補完する。
+        first_line = next((line for line in sample.splitlines() if line.strip()), "")
+        counts = {delimiter: first_line.count(delimiter) for delimiter in delimiters}
+        delimiter = max(counts, key=lambda item: counts[item])
+        if counts[delimiter] > 0:
+            return type(
+                "DetectedDialect",
+                (csv.excel,),
+                {"delimiter": delimiter},
+            )
         return csv.excel
 
 
 def read_csv(path: str | Path) -> ExcelData:
-    """CSV を読込む（1 行目 = ヘッダー）。
+    """CSV をストリーミング読込する（1 行目 = ヘッダー）。
 
-    区切りは Sniffer で推定。文字コードは utf-8-sig / utf-8 / cp932。
+    文字コード候補と区切り推定は従来どおり。全ファイルの bytes / decoded text /
+    parsed rows を同時に保持せず、最終的な ExcelData.rows / raw_rows を直接生成する。
     """
     file_path = Path(path)
     if not file_path.exists():
         raise FileNotFoundError(f"CSVファイルが見つかりません: {file_path}")
 
-    raw = file_path.read_bytes()
     for encoding in ("utf-8-sig", "utf-8", "cp932"):
         try:
-            text = raw.decode(encoding)
+            with file_path.open(
+                "r",
+                encoding=encoding,
+                errors="strict",
+                newline="",
+            ) as stream:
+                sample = stream.read(8192)
+                dialect = _detect_csv_dialect(sample)
+                stream.seek(0)
+
+                total_chars = 0
+                replacement_chars = 0
+
+                def counted_lines() -> Any:
+                    nonlocal total_chars, replacement_chars
+                    for line in stream:
+                        total_chars += len(line)
+                        replacement_chars += line.count("\ufffd")
+                        yield line
+
+                reader = csv.reader(counted_lines(), dialect)
+                header_row = next(reader, None)
+                if header_row is None:
+                    return ExcelData(headers=[], rows=[])
+
+                headers = [cell.strip() for cell in header_row]
+                col_count = len(headers)
+                rows: list[list[str]] = []
+                raw_rows: list[list[CellRaw]] = []
+                for row in reader:
+                    values = [cell.strip() for cell in row[:col_count]]
+                    if len(values) < col_count:
+                        values.extend([""] * (col_count - len(values)))
+                    if not any(values):
+                        continue
+                    rows.append(values)
+                    raw_rows.append([CellRaw(value) for value in values])
+
+                if total_chars and replacement_chars / total_chars > 0.01:
+                    continue
+
+                return _attach_table_workbook(
+                    ExcelData(headers=headers, rows=rows, raw_rows=raw_rows),
+                    file_path.stem or "CSV",
+                )
         except UnicodeDecodeError:
             continue
-        if _csv_replacement_ratio(text) > 0.01:
-            continue
-        sample = text[:8192]
-        dialect = _detect_csv_dialect(sample)
-        reader = csv.reader(io.StringIO(text), dialect)
-        header_row = next(reader, None)
-        if header_row is None:
-            return ExcelData(headers=[], rows=[])
-        headers = [cell.strip() for cell in header_row]
-        rows = [[cell.strip() for cell in row] for row in reader]
-        data = _normalize_rows(headers, rows)
-        return _attach_table_workbook(
-            data,
-            file_path.stem or "CSV",
-        )
+
     raise ValueError(f"CSVの文字コードを判別できません: {file_path}")
 
 
