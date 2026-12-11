@@ -23,6 +23,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from src.domain.csv_row_store import CsvRowStore
 from src.services.data_reader import read_csv
 
 
@@ -59,6 +60,7 @@ def main() -> int:
 
         assert len(data.rows) == args.rows
         assert data.raw_rows == []
+        assert isinstance(data.rows, CsvRowStore)
 
         # Measure bounded random access independently from the initial index scan.
         sample_count = min(args.rows, 1_000)
