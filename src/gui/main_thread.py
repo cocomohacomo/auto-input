@@ -61,17 +61,17 @@ class MainThreadDispatcher:
 
     @property
     def pending_count(self) -> int:
-        with self._lock:
+        with self._condition:
             return len(self._queue) + len(self._important)
 
     @property
     def dropped_count(self) -> int:
-        with self._lock:
+        with self._condition:
             return self._dropped_count
 
     @property
     def max_queue_age_ms(self) -> float:
-        with self._lock:
+        with self._condition:
             return self._max_queue_age_ms
 
     def post(
@@ -129,7 +129,7 @@ class MainThreadDispatcher:
 
     def start(self) -> None:
         """画面スレッドから 1 回だけ呼ぶ。"""
-        with self._lock:
+        with self._condition:
             if self._started or self._closed:
                 return
             self._started = True
@@ -137,7 +137,7 @@ class MainThreadDispatcher:
 
     def close(self) -> None:
         """以後の処理を受け付けず、残りも実行しない。post と原子的に同期する。"""
-        with self._lock:
+        with self._condition:
             self._closed = True
             self._queue.clear()
             self._important.clear()
@@ -147,7 +147,7 @@ class MainThreadDispatcher:
         """最大 limit 件を実行し、実行件数を返す。"""
         done = 0
         while done < max(0, limit):
-            with self._lock:
+            with self._condition:
                 if self._closed:
                     break
                 if self._important:
