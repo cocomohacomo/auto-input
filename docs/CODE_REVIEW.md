@@ -167,3 +167,10 @@ UI リファクタの前に、壊れにくい順に進める。各段階でテ�
 | R-20（✅ Stage C / P2-04 / PR #33）| ⚡ | CSV読込でファイル全体のbytes・decoded text・中間行配列を重複保持 | 大容量CSVでピークメモリがファイルサイズの数倍になる可能性 | csv.reader のストリーミング読込へ変更し、最終ExcelData.rows / raw_rowsを同時生成。UTF-8 BOM / UTF-8 / CP932、TSV、引用符内改行、空行・列幅正規化をテスト。PR #33 merge `8f24808`、CI Run #83 Linux / Windows成功、main CI Run `48776972939` も成功。入力上限は未決定 |
 | R-21（✅ Stage C / P2-05 / PR #34）| 🧩 | setting_store の設定パス・キャッシュ・読込警告・書込禁止状態がモジュールに結合 | 複数設定パス・再初期化・テスト間で状態が混線する | SettingsRepositoryへ可変状態を集約。Path / provider 注入、既定repository互換facade、複数インスタンス分離テスト。モジュールグローバルの可変状態を除去。PR #34 merge `131ce0c`、Linux / Windows CI Run `48787659510` 成功、main post-merge Run `48788335606` も両環境成功。 |
 | R-25（🔄 Stage C / P2-06 / PR #35）| 🛡️ | `_atomic_write_text` が固定名 `.tmp` を共有し、作成・書込例外後の一時ファイル残存も限定的にしか処理しない | 複数writerの衝突、他の一時ファイル上書き、失敗時の残骸 | `mkstemp` で同一ディレクトリに一意作成し、flush / close後にreplace。fdopen / replace失敗時の旧ファイル保持とtemp cleanup、既存 `.tmp` 保護、並行writerテストを追加。fsyncは行わず、電源断耐久性は対象外。CI待ち |
+
+
+## 2026-12-11 追加レビュー: P2-07 大容量CSV
+
+P2-04のストリーミング入力後にも、CSVは `ExcelData.rows` / `raw_rows` と擬似Workbook全セル格子を保持していた。CSVはExcelのraw number formatを持たないため、P2-07では `raw_rows` を生成せず、表データからセルを遅延生成する。シート表示は2,000行×100列以内に限定する。Excel/xls/xlsxのraw値と書式は対象外。
+
+実装計画: `docs/CSV_LARGE_DATA_PLAN_2026-12-11.md`。50,000行の機能テスト、100,000行のRSS/時間測定、Linux/Windows CIを完了条件とする。SQLite RowStoreはStage 1の計測結果に基づく別判断とし、現段階で導入しない。
