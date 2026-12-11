@@ -95,6 +95,24 @@ class TestImageSkipExecution(unittest.TestCase):
             )
         click_at.assert_not_called()
 
+    @patch("src.infra.image_click.win_keyboard.click_at")
+    @patch("src.infra.image_click._locate_image_token")
+    def test_skip_does_not_hide_ambiguous_match(
+        self,
+        locate: MagicMock,
+        click_at: MagicMock,
+    ) -> None:
+        from src.infra.image_click import press_image_token
+
+        locate.side_effect = ImageMatchError("画像の一致位置が曖昧です")
+        with self.assertRaisesRegex(ImageMatchError, "曖昧"):
+            press_image_token(
+                "image:1:skip",
+                templates={},
+                window_rect=(0, 0, 100, 100),
+            )
+        click_at.assert_not_called()
+
     def test_engine_notices_on_skip(self) -> None:
         from src.domain.models import ExecutionContext, WindowTarget
         from src.services.input_engine import InputEngine
