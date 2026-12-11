@@ -17,6 +17,8 @@ from src.services.data_reader import (
     sheet_grid_from_table,
     table_as_cell_grid,
     write_sample_test_data,
+    _merge_origin_map,
+    _xls_merge_origin_map,
 )
 
 
@@ -323,6 +325,57 @@ class TestDataReader(unittest.TestCase):
             finally:
                 if data.workbook is not None:
                     data.workbook.close()
+
+
+class TestMergeOriginRectangleIndex(unittest.TestCase):
+    def test_xlsx_merge_map_stores_one_rectangle_not_each_cell(self) -> None:
+        from types import SimpleNamespace
+        from openpyxl.worksheet.cell_range import CellRange
+
+        sheet = SimpleNamespace(
+            merged_cells=SimpleNamespace(
+                ranges=[CellRange("B2:XFD1048576")],
+            ),
+        )
+        index = _merge_origin_map(sheet)  # type: ignore[arg-type]
+        self.assertEqual(len(index), 1)
+        self.assertEqual(index.get((2, 2)), (2, 2))
+        self.assertEqual(index.get((1048576, 16384)), (2, 2))
+        self.assertIsNone(index.get((1, 2)))
+        self.assertIsNone(index.get((2, 1)))
+        self.assertIsNone(index.get((2, 16383 + 1 + 1)))
+
+    def test_xls_merge_map_stores_one_rectangle_not_each_cell(self) -> None:
+        from types import SimpleNamespace
+
+        sheet = SimpleNamespace(merged_cells=[(1, 1048576, 1, 16384)])
+        index = _xls_merge_origin_map(sheet)
+        self.assertEqual(len(index), 1)
+        self.assertEqual(index.get((2, 2)), (2, 2))
+        self.assertEqual(index.get((1048576, 16384)), (2, 2))
+        self.assertIsNone(index.get((1, 2)))
+        self.assertIsNone(index.get((2, 1)))
+
+    def test_rectangle_index_handles_separate_and_adjacent_ranges(self) -> None:
+        from types import SimpleNamespace
+        from openpyxl.worksheet.cell_range import CellRange
+
+        sheet = SimpleNamespace(
+            merged_cells=SimpleNamespace(
+                ranges=[
+                    CellRange("A1:B2"),
+                    CellRange("D1:E2"),
+                    CellRange("A5:B6"),
+                ],
+            ),
+        )
+        index = _merge_origin_map(sheet)  # type: ignore[arg-type]
+        self.assertEqual(len(index), 3)
+        self.assertEqual(index.get((2, 2)), (1, 1))
+        self.assertEqual(index.get((1, 4)), (1, 4))
+        self.assertEqual(index.get((6, 2)), (5, 1))
+        self.assertIsNone(index.get((3, 2)))
+        self.assertIsNone(index.get((2, 3)))
 
 
 if __name__ == "__main__":
