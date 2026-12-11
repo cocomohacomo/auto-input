@@ -106,11 +106,12 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 
 **判定:** メモリ枯渇が現行CIで再現したわけではない。大画面・複数画面での高リスク設計項目。
 
-**Stage B-1 実装結果（PR作成前）:**
+**Stage B-1 実装結果（PR #31、CI Run `48769203469` Linux / Windows 全ジョブ成功）:**
 - FFTスペクトル・積分画像・倍率ごとのFFT/相関/窓統計配列から、画面保持分とworker 1個分の概算メモリを算出。
-- 既定予算768 MiBを目安に、倍率worker数を最大3から1〜3へ適応。予算を超える場合も正確性を優先して最低1 workerで処理する。
+- 既定予算768 MiBを目安に、倍率worker数を最大3から1〜3へ適応。予算超過時も正確性を優先して最低1 workerで処理する。
 - 1080p / 4K の推定値増加、予算に応じた1/2/3 worker選択、逐次・並列の結果一致を自動テストで検証。
-- 予算はworker数を制御するソフト上限であり、Pythonプロセス全体のRSS上限や実画面のピークRSS保証ではない。合成ベンチマークによる実測は別途必要。
+- Linux: pyflakes / mypy / pytest / pip-audit 成功。Windows: pytest / PyInstaller build / `--self-check` 成功。PR #31 は squash merge 済み（`437c960`）。
+- 768 MiBはworker並列数の制御用ソフト予算であり、プロセス全体のRSS上限・実画面でのピークRSS削減を保証しない。実画面・4K・複数画面相当の計測は未実施。
 
 **推奨リファクタ:**
 - `_Screen` と各倍率の一時配列の最大shape・dtypeから推定メモリ量を計算する。
@@ -139,7 +140,7 @@ xlsxは `merged.cells` を全列挙し、各座標を辞書へ登録する。xls
 - Linux: pyflakes / mypy / pytest / pip-audit が成功。Windows: pytest / PyInstaller build / `--self-check` が成功。
 - 4,096 は初期の安全上限。実データにおける再参照頻度・RSSの測定値は未取得であり、性能実測の合格とは扱わない。
 
-### P2-01: MainThreadDispatcherのキューが無制限
+**Stage B-2 実装状況（PR作成前）:**\n- 通常UI通知は最大2,048件、重要通知は予約枠128件の有限キューへ分離。通常通知の上限超過は破棄数を記録し、重要通知は画面スレッド側のinline実行またはworker側のbackpressureで保持する。\n- `progress` / `current_row` / `status` / `refresh` / 評価値は意味キーでcoalesce。完了・終了・エラー・停止・警告・ホットキー・同期UI呼出しは重要通知として優先。\n- `Condition`でpost/close/popを同期し、close後のpostを拒否。pending数・最大滞留時間・破棄数を公開し、競合・上限・coalesce・優先度のテストを追加。\n- CI未実行。重要通知の予約枠が埋まったworkerは画面スレッドが空けるまで待機し、closeで待機を解除する。Tk APIの呼出しは引き続き画面スレッドだけ。\n\n### P2-01: MainThreadDispatcherのキューが無制限
 
 **場所:** `src/gui/main_thread.py`
 
