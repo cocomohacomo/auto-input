@@ -52,6 +52,7 @@ class MainThreadDispatcher:
         self._closed = False
         self._started = False
         self._dropped_count = 0
+        self._rejected_important_count = 0
         self._max_queue_age_ms = 0.0
 
     @property
@@ -70,6 +71,11 @@ class MainThreadDispatcher:
             return self._dropped_count
 
     @property
+    def rejected_important_count(self) -> int:
+        with self._condition:
+            return self._rejected_important_count
+
+    @property
     def max_queue_age_ms(self) -> float:
         with self._condition:
             return self._max_queue_age_ms
@@ -83,8 +89,9 @@ class MainThreadDispatcher:
     ) -> bool:
         """どのスレッドからでも呼べる。受理した場合 True。close 後は False。
 
-        通常通知は上限時に破棄数を記録して False。important は専用枠が空くまで
-        producerを待たせる。画面スレッド自身からの投稿だけは安全に inline 実行する。
+        通常通知は上限時に破棄数を記録して False。important も専用枠が満杯なら
+        待たずに False を返し、呼び出し元がタイムアウトや代替処理を選べるようにする。
+        画面スレッド自身からの投稿だけは安全に inline 実行する。
         """
         run_inline = False
         with self._condition:
@@ -112,12 +119,11 @@ class MainThreadDispatcher:
                 if not important:
                     self._dropped_count += 1
                     return False
-                if self._closed:
-                    return False
+                self._rejected_important_count += 1
                 if threading.get_ident() == self._owner_thread_id:
                     run_inline = True
                     break
-                self._condition.wait()
+                return False
 
         if run_inline:
             try:
