@@ -266,15 +266,24 @@ class CsvRowStore(Sequence[list[str]]):
         with self._lock:
             self._ensure_valid()
         # A dedicated stream avoids sharing a mutable cursor with random access.
-        with _bounded_csv_field_size(), self._open() as stream:
+        # csv.field_size_limit is process-global. Hold its guard only while
+        # parsing one logical record, never across a generator yield: callers
+        # may pause an iterator while another thread performs random access.
+        with self._open() as stream:
             reader = csv.reader(_ReadlineIterator(stream), self.dialect)
-            header = next(reader, None)
+            with _bounded_csv_field_size():
+                header = next(reader, None)
             if self._expected_headers is not None and tuple(
                 cell.strip() for cell in (header or [])
             ) != self._expected_headers:
                 raise RuntimeError("CSVヘッダーが読み込み後に変更されました。再読込してください。")
             yielded = 0
-            for raw in reader:
+            while True:
+                with _bounded_csv_field_size():
+                    try:
+                        raw = next(reader)
+                    except StopIteration:
+                        break
                 normalized = self._normalize(raw)
                 if normalized is None:
                     continue
