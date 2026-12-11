@@ -38,6 +38,7 @@ infra/        Win32・永続化（setting_store, win_*。Win32 API の読み込�
 | `key_names.py` | キー名の表（正式名・別名・表示名・仮想キーコード・拡張キー）。コマンドの解析・開始ホットキー（`trigger_parse`）・キー送信（`win_keyboard`）が共通で使う |
 | `nav_suggestions.py` | 候補。`[Tab]` は `[tabl` まで `[Table]` と衝突しない |
 | `cell_value.py` | 値型 date / datetime / time / serial / text |
+| `models.py` の `CellWorkbook` | ブック単位の遅延セル解決。最大 4,096 セルの LRU キャッシュを持ち、close 時にキャッシュと遅延読込元を解放 |
 | `scope.py` | 実行対象フロー数、`[Table:N]` / `[Data:sheet,A1]` 解決 |
 | `setting_store.py` | `config.json` スキーマ 3 の読書・v2 移行 |
 | `win32_api.py` | user32 / kernel32 / imm32 の読み込みと、使う関数の型宣言（argtypes / restype）・共有の構造体（`INPUT` / `RECT` / `POINT` / `MONITORINFO`）とコールバック型（`WNDENUMPROC` / `HOOKPROC`）。ほかのモジュールは `WinDLL` を呼ばず、型も宣言しない（`tests/test_win32_api.py` が確かめる）。64bit 版のハンドル切り詰めを防ぐため（v2.8.4） |
@@ -69,6 +70,14 @@ infra/        Win32・永続化（setting_store, win_*。Win32 API の読み込�
 8. 正常完了時はカレント行を進める（最終行は維持）
 
 行ナビ（`current_row_index`）はテーブルレコード用であり、シートビューの概念ではない。
+
+### CellWorkbook のキャッシュとライフサイクル
+
+- セル参照のキャッシュ上限はブック全体で 4,096 セル。シートごとの辞書を LRU 順で管理し、上限超過時は最も古いセル値を退避する。
+- キャッシュには `CellRaw` などの生値を保持し、`display` / `date` / `datetime` / `time` / `serial` / `text` の整形は参照時に行う。
+- 初期投入されたセル値も同じ上限の対象とする。
+- `close()` は冪等。遅延読込 callback とセルキャッシュを解放し、以後の `resolve()` / `load_grid()` は `None` を返す。
+- eviction 後の再参照は遅延読込を再実行する。値の正確性をキャッシュ保持に依存させない。
 
 ## 設定（config.json スキーマ 3）
 
