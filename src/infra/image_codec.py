@@ -21,7 +21,7 @@ MAX_DECODE_SIDE = 4096
 # 予算を超える単一画像は decode_png の呼出し元へ返すが、キャッシュには残さない。
 DECODE_CACHE_MAX_BYTES = 64 * 1024 * 1024
 
-_CacheInfo = namedtuple("CacheInfo", "hits misses maxsize currsize")
+_CacheInfo = namedtuple("_CacheInfo", "hits misses maxsize currsize")
 _decode_cache: OrderedDict[str, tuple[Image.Image, int]] = OrderedDict()
 _decode_cache_lock = threading.RLock()
 _decode_cache_bytes = 0
