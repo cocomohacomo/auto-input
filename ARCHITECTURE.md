@@ -38,6 +38,7 @@ infra/        Win32・永続化（setting_store, win_*。Win32 API の読み込�
 | `key_names.py` | キー名の表（正式名・別名・表示名・仮想キーコード・拡張キー）。コマンドの解析・開始ホットキー（`trigger_parse`）・キー送信（`win_keyboard`）が共通で使う |
 | `nav_suggestions.py` | 候補。`[Tab]` は `[tabl` まで `[Table]` と衝突しない |
 | `cell_value.py` | 値型 date / datetime / time / serial / text |
+| `models.py` の `CellWorkbook` | ブック単位の遅延セル解決。最大 4,096 セルの LRU キャッシュを持ち、close 時にキャッシュと遅延読込元を解放 |
 | `scope.py` | 実行対象フロー数、`[Table:N]` / `[Data:sheet,A1]` 解決 |
 | `setting_store.py` | `config.json` スキーマ 3 の読書・v2 移行 |
 | `win32_api.py` | user32 / kernel32 / imm32 の読み込みと、使う関数の型宣言（argtypes / restype）・共有の構造体（`INPUT` / `RECT` / `POINT` / `MONITORINFO`）とコールバック型（`WNDENUMPROC` / `HOOKPROC`）。ほかのモジュールは `WinDLL` を呼ばず、型も宣言しない（`tests/test_win32_api.py` が確かめる）。64bit 版のハンドル切り詰めを防ぐため（v2.8.4） |
