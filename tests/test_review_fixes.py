@@ -113,6 +113,22 @@ class TestMainThreadDispatcher(unittest.TestCase):
         dispatcher.run_pending()
         self.assertEqual(ran, [1, 2])
 
+    def test_close_releases_important_producer_waiting_for_capacity(self) -> None:
+        dispatcher = MainThreadDispatcher(lambda _ms, _fn: None, max_important=1)
+        accepted: list[bool] = []
+        dispatcher.post(lambda: None, key="first", important=True)
+        worker = threading.Thread(
+            target=lambda: accepted.append(
+                dispatcher.post(lambda: None, key="second", important=True)
+            )
+        )
+        worker.start()
+        dispatcher.close()
+        worker.join(timeout=2)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(accepted, [False])
+        self.assertEqual(dispatcher.pending_count, 0)
+
     def test_close_and_post_are_synchronized(self) -> None:
         dispatcher = MainThreadDispatcher(lambda _ms, _fn: None, max_pending=5000)
         barrier = threading.Barrier(3)
