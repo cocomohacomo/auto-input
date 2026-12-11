@@ -73,10 +73,10 @@ class TestDataFolder(unittest.TestCase):
         paths._writable_cache.pop(self.exe_dir, None)
         real_unlink = Path.unlink
 
-        def fail_probe_unlink(path: Path, *args: object, **kwargs: object) -> None:
+        def fail_probe_unlink(path: Path, missing_ok: bool = False) -> None:
             if path.name.startswith(".auto-input-write-test-"):
                 raise PermissionError("cleanup denied")
-            real_unlink(path, *args, **kwargs)
+            real_unlink(path, missing_ok=missing_ok)
 
         with patch.object(Path, "unlink", fail_probe_unlink):
             self.assertTrue(paths.is_writable_dir(self.exe_dir))
