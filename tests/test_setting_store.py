@@ -525,6 +525,51 @@ class TestConfigDurability(unittest.TestCase):
             self.assertEqual(backup.read_text(encoding="utf-8"), "AAA")
             self.assertEqual(broken.read_text(encoding="utf-8"), "BBB")
 
+    def test_existing_broken_backups_are_never_replaced(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            backup = path.with_name("config.json.bak")
+            broken = path.with_name("config.json.broken")
+            broken1 = path.with_name("config.json.broken.1")
+            backup.write_text("preserve-bak", encoding="utf-8")
+            broken.write_text("preserve-broken", encoding="utf-8")
+            broken1.write_text("preserve-broken-1", encoding="utf-8")
+            path.write_text("CCC", encoding="utf-8")
+
+            with patch("src.infra.setting_store.config_path", return_value=path):
+                setting_store.load_settings()
+                setting_store.reset_cache()
+                path.write_text("DDD", encoding="utf-8")
+                setting_store.load_settings()
+
+            self.assertEqual(backup.read_text(encoding="utf-8"), "preserve-bak")
+            self.assertEqual(broken.read_text(encoding="utf-8"), "preserve-broken")
+            self.assertEqual(broken1.read_text(encoding="utf-8"), "preserve-broken-1")
+            self.assertEqual(
+                path.with_name("config.json.broken.2").read_text(encoding="utf-8"),
+                "CCC",
+            )
+            self.assertEqual(
+                path.with_name("config.json.broken.3").read_text(encoding="utf-8"),
+                "DDD",
+            )
+
+    def test_failed_backup_copy_removes_partial_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            path.write_text("broken-json", encoding="utf-8")
+            with patch("src.infra.setting_store.config_path", return_value=path):
+                with patch(
+                    "src.infra.setting_store.shutil.copyfileobj",
+                    side_effect=OSError("copy failed"),
+                ):
+                    setting_store.load_settings()
+                warning = setting_store.consume_load_warning()
+
+            self.assertIn("退避コピーは作成できませんでした", warning or "")
+            self.assertTrue(path.is_file())
+            self.assertFalse(path.with_name("config.json.bak").exists())
+
     def test_bad_fields_do_not_drop_flows(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.json"

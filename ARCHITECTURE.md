@@ -83,7 +83,7 @@ infra/        Win32・永続化（setting_store, win_*。Win32 API の読み込�
 
 - `version` … 常に `3`（アプリ版 2.6 とは別）
 - 保存は `config.json.tmp` へ書いてから置換する
-- JSON が壊れているときは `config.json.bak`（既存なら `config.json.broken`）へ退避し、初期設定で起動する
+- JSON が壊れているときは `config.json.bak`、`config.json.broken`、`config.json.broken.1` 以降の連番へ排他的に作成して退避し、既存の復旧コピーを上書きせず初期設定で起動する
 - ファイルが開けないときは上書きしない
 - `flows[].command` … コマンド列（待機は `[N]` トークン）
 - `flows[].label` … 任意ラベル
