@@ -19,6 +19,7 @@ from src.services.data_reader import (
     sheet_grid_from_table,
     table_as_cell_grid,
     write_sample_test_data,
+    _MergeOriginIndex,
     _merge_origin_map,
     _xls_merge_origin_map,
 )
@@ -519,6 +520,28 @@ class TestMergeOriginRectangleIndex(unittest.TestCase):
         self.assertEqual(index.get((6, 2)), (5, 1))
         self.assertIsNone(index.get((3, 2)))
         self.assertIsNone(index.get((2, 3)))
+
+    def test_rectangle_index_skips_expired_ranges_after_long_vertical_merge(self) -> None:
+        # A full-height merge in the last column used to keep a cumulative
+        # prefix maximum high for every later range. A miss near the bottom
+        # therefore scanned all expired ranges. Block maxima retain the
+        # rectangle representation while allowing those blocks to be skipped.
+        ranges = [
+            (1, 16_384, 1_048_576, 16_384, (1, 16_384)),
+        ]
+        ranges.extend(
+            (row, 1, row + 1, 1, (row, 1))
+            for row in range(1, 20_001, 2)
+        )
+        index = _MergeOriginIndex(ranges)
+        self.assertEqual(len(index), 10_001)
+        self.assertEqual(index.get((20_100, 1)), None)
+        self.assertEqual(index.get((19_999, 1)), (19_999, 1))
+        self.assertEqual(index.get((1_048_576, 16_384)), (1, 16_384))
+        self.assertEqual(
+            len(index._block_max_rows),
+            (len(ranges) + index._BLOCK_SIZE - 1) // index._BLOCK_SIZE,
+        )
 
 
 if __name__ == "__main__":
