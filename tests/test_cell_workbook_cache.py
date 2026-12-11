@@ -8,7 +8,6 @@ from unittest.mock import patch
 
 from src.domain.cell_value import CellRaw
 from src.domain.models import (
-    CELL_WORKBOOK_CACHE_MAX_ENTRIES,
     CellWorkbook,
     SheetGrid,
 )
