@@ -7,6 +7,9 @@
 from __future__ import annotations
 
 import re
+import traceback
+from types import TracebackType
+from typing import Any
 
 # C:\…  \\server\…  /home/…  /Users/… （区切りまで）。最後の要素（ファイル名）は残す。
 _PATH = re.compile(
@@ -18,6 +21,30 @@ _PATH = re.compile(
 def mask_paths(text: str) -> str:
     """文中のファイルの場所を「<path>\\ファイル名」にする。"""
     return _PATH.sub(lambda _m: "<path>\\", text)
+
+
+def safe_exception_fields(
+    exc: BaseException,
+    tb: TracebackType | None = None,
+) -> dict[str, Any]:
+    """例外の型とユーザーデータを含まないスタック位置だけを返す。"""
+    frames = traceback.extract_tb(tb if tb is not None else exc.__traceback__)
+    stack = tuple(
+        mask_paths(f"{frame.filename}:{frame.lineno} in {frame.name}")
+        for frame in frames
+    )
+    return {"error_type": type(exc).__name__, "stack": stack}
+
+
+def safe_log_fields(fields: dict[str, Any]) -> dict[str, Any]:
+    """例外文字列・tracebackなど、任意の入力値を含み得る項目を伏せる。"""
+    safe: dict[str, Any] = {}
+    for key, value in fields.items():
+        if key.casefold() in {"error", "exception", "traceback"}:
+            safe[key] = "<redacted>"
+        else:
+            safe[key] = value
+    return safe
 
 
 def loggable_token(token: str) -> str:
