@@ -181,10 +181,13 @@ class CsvRowStore(Sequence[list[str]]):
                 if normalized is None:
                     continue
                 with self._lock:
-                    self._ensure_valid()
+                    if self._closed:
+                        raise ValueError("CSV row store is closed")
                     self._remember(yielded, normalized)
                 yielded += 1
                 yield list(normalized)
+        with self._lock:
+            self._ensure_valid()
 
     @property
     def cached_row_count(self) -> int:
