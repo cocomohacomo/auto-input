@@ -73,6 +73,47 @@ class TestDataReader(unittest.TestCase):
                 if data.workbook is not None:
                     data.workbook.close()
 
+    def test_read_csv_streams_cp932_and_preserves_quoted_newlines(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "legacy.csv"
+            path.write_bytes(
+                '氏名,備考\\r\\n山田,"1 行目\\r\\n2 行目"\\r\\n佐藤,東京\\r\\n'.encode("cp932"),
+            )
+            data = read_csv(path)
+            try:
+                self.assertEqual(data.headers, ["氏名", "備考"])
+                self.assertEqual(
+                    data.rows,
+                    [["山田", "1 行目\\r\\n2 行目"], ["佐藤", "東京"]],
+                )
+                self.assertEqual(data.raw_rows, [])
+                assert data.workbook is not None
+                self.assertEqual(
+                    data.workbook.resolve("legacy", "B2"),
+                    "1 行目\\r\\n2 行目",
+                )
+            finally:
+                if data.workbook is not None:
+                    data.workbook.close()
+
+    def test_read_csv_streams_tab_delimited_and_normalizes_width(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sample.tsv"
+            path.write_text(
+                "a\\tb\\tc\\n1\\t2\\n\\t\\t\\n3\\t4\\t5\\tignored\\n",
+                encoding="utf-8",
+            )
+            data = read_csv(path)
+            try:
+                self.assertEqual(data.headers, ["a", "b", "c"])
+                self.assertEqual(data.rows, [["1", "2", ""], ["3", "4", "5"]])
+                assert data.workbook is not None
+                self.assertEqual(data.workbook.resolve("sample", "C2"), "")
+                self.assertEqual(data.workbook.resolve("sample", "C3"), "5")
+            finally:
+                if data.workbook is not None:
+                    data.workbook.close()
+
     def test_read_data_by_extension(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             csv_path = Path(tmp) / "a.csv"
