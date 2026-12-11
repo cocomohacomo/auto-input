@@ -37,6 +37,27 @@ def _create_sample_xlsx(path: Path) -> None:
 class TestDataReader(unittest.TestCase):
     """Excel / CSV 読込。"""
 
+    def test_xlsx_cell_complexity_limit_is_checked_before_loading(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "too-many-cells.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.append(["a", "b", "c"])
+            ws.append([1, 2, 3])
+            wb.save(path)
+            wb.close()
+            with patch("src.services.data_reader.MAX_XLSX_CELLS", 5):
+                with self.assertRaisesRegex(ValueError, "セル数"):
+                    read_excel(path)
+
+    def test_xlsx_file_size_limit_is_enforced(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "too-large.xlsx"
+            _create_sample_xlsx(path)
+            with patch("src.services.data_reader.MAX_XLSX_FILE_BYTES", 1):
+                with self.assertRaisesRegex(ValueError, "大き過ぎます"):
+                    read_excel(path)
+
     def test_read_excel_skips_empty_rows(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "sample.xlsx"
