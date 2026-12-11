@@ -83,7 +83,7 @@ class SettingsRepository:
         if self._config_write_blocked:
             raise OSError(_CONFIG_WRITE_BLOCKED)
         payload = _settings_payload(settings)
-        text = json.dumps(payload, ensure_ascii=False, indent=2) + "\\n"
+        text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
         _atomic_write_text(self._path_provider(), text)
 
     def _remember_corrupt_config(self, path: Path) -> None:
@@ -228,7 +228,7 @@ _config_write_blocked = False
 def _sync_legacy_cache_reset() -> None:
     # 旧テストコードが private な _active を None に戻す操作を互換維持する。
     if _active is None and _default_repository._active is not None:
-        _default_repository.clear_cache()
+        _default_repository._active = None
 
 
 def consume_load_warning() -> str | None:
@@ -329,6 +329,9 @@ def load_settings() -> SettingFile:
     global _active
     _sync_legacy_cache_reset()
     _active = _default_repository.load_settings()
+    global _load_warning, _config_write_blocked
+    _load_warning = _default_repository._load_warning
+    _config_write_blocked = _default_repository._config_write_blocked
     return _active
 
 
