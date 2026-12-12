@@ -69,6 +69,25 @@ class TestTypedCommand(unittest.TestCase):
         self.assertEqual((image.image_template_id, image.image_miss_mode), ("1", "rest"))
         self.assertEqual((wait_image.image_template_id, wait_image.image_miss_mode), ("2", ""))
 
+    def test_loop_validation_uses_typed_command_kind(self) -> None:
+        from src.domain.nav_parse.validation import (
+            _loop_balance_error,
+            _loop_balance_error_commands,
+        )
+
+        examples = (
+            "[Loop:2],[Tab],[EndLoop]",
+            "[EndLoop]",
+            "[LoopRows]",
+            "[Loop:2],[Loop:3],[EndLoop]",
+        )
+        for line in examples:
+            commands = parse_nav_commands(line)
+            self.assertEqual(
+                _loop_balance_error_commands(commands),
+                _loop_balance_error([command.token for command in commands]),
+            )
+
     def test_loop_command_fields_and_typed_end_lookup(self) -> None:
         from src.domain.loop_control import find_command_loop_end
 

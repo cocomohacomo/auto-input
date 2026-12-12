@@ -34,6 +34,7 @@ from src.domain.nav_parse.parse_keys import (
 )
 from src.domain.nav_parse.parse_image import _image_bracket_error
 from src.domain.nav_parse.formatting import format_commands
+from src.domain.nav_parse.command import Command, CommandKind
 from src.domain.nav_parse.parser import (
     _SEND_MODE_SUFFIX_RE,
     _gap_has_significant_content,
@@ -336,33 +337,34 @@ def _locate_bracket_error(text: str) -> tuple[int, str]:
     return 0, "形式が不正です"
 
 
-def _loop_balance_error(tokens: list[str]) -> str | None:
-    """対応の取れない Loop / EndLoop の説明（1 フロー行内）。
-
-    フローまたぎ用の単独マーカー（[LoopRows] / [Loop:N] / [EndLoop] だけ）は
-    行内では閉じなくてよい。閉じ忘れはシナリオ全体の検証で拾う。
-    """
-    if not tokens:
+def _loop_balance_error_commands(commands: list[Command]) -> str | None:
+    """型付きCommand列の対応の取れないLoop / EndLoopを検出する。"""
+    if not commands:
         return None
-    if len(tokens) == 1 and (
-        is_loop_start_token(tokens[0]) or is_loop_end_token(tokens[0])
+    if len(commands) == 1 and commands[0].kind in (
+        CommandKind.LOOP_START,
+        CommandKind.LOOP_END,
     ):
         return None
     depth = 0
-    for token in tokens:
-        if is_loop_start_token(token):
+    for command in commands:
+        if command.kind is CommandKind.LOOP_START:
             depth += 1
             continue
-        if is_loop_end_token(token):
+        if command.kind is CommandKind.LOOP_END:
             if depth == 0:
-                return (
-                    "[EndLoop] に対応する [Loop] / [LoopRows] がありません"
-                )
+                return "[EndLoop] に対応する [Loop] / [LoopRows] がありません"
             depth -= 1
     if depth:
         return "[Loop] / [LoopRows] に対応する [EndLoop] がありません"
     return None
 
+
+def _loop_balance_error(tokens: list[str]) -> str | None:
+    """公開文字列API互換adapter。"""
+    from src.domain.nav_parse.command import to_commands
+
+    return _loop_balance_error_commands(to_commands(tokens))
 
 def validate_nav_line(line: str) -> NavValidationResult:
     """遷移コマンド行を検証し、正規化結果またはエラー位置を返す。"""
@@ -400,10 +402,7 @@ def _line_error_cached(text: str) -> NavValidationResult | None:
 def _line_error(text: str) -> NavValidationResult | None:
     commands = parse_nav_commands(text)
     if commands:
-        # Loop-control helpers remain on the legacy token adapter until their
-        # typed-command migration is completed in the next stage.
-        tokens = [command.token for command in commands]
-        balance = _loop_balance_error(tokens)
+        balance = _loop_balance_error_commands(commands)
         if balance:
             return NavValidationResult(
                 ok=False,
@@ -411,9 +410,9 @@ def _line_error(text: str) -> NavValidationResult | None:
                 error_index=0,
                 error_message=balance,
             )
-        from src.domain.loop_control import loop_rows_body_row_op_error
+        from src.domain.loop_control import loop_rows_body_row_op_error_commands
 
-        row_op = loop_rows_body_row_op_error(tokens)
+        row_op = loop_rows_body_row_op_error_commands(commands)
         if row_op:
             return NavValidationResult(
                 ok=False,

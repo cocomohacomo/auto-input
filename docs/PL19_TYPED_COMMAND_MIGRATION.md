@@ -45,6 +45,7 @@
 - フロー編集画面の予定値評価は `parse_nav_commands` と `CommandKind.DATA` を使い、DATA tokenだけを値解決へ渡す。
 - `engine_loops.py` のmarker判定、同一フローEndLoop探索、フローまたぎ探索、Loop開始回数はCommandのkind / loop_rows / loop_countを使う。
 - scopeのLoopRows禁止組み合わせ・上限なしLoop検査もCommand列で処理し、旧文字列関数は互換adapterとして残す。
+- `nav_parse.validation` のLoop / EndLoop残数検査とLoopRows内禁止行操作検査もCommand列で処理し、旧文字列helperはadapterとして維持。
 - `find_token_loop_end` と文字列tokenを受ける `_start_loop` は互換adapterとして維持。
 
 ### recording.py / InputStep
