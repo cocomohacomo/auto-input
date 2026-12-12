@@ -61,14 +61,17 @@ class TestLogPrivacy(unittest.TestCase):
         self.assertTrue(all(value == "<redacted>" for value in fields.values()))
 
     def test_engine_notice_cannot_leak_window_title_to_debug_log(self) -> None:
+        from contextlib import redirect_stdout
+        from io import StringIO
+
         from src.services.input_engine import InputEngine
-        from src.infra import debug_log as debug_log_module
 
         secret = "PRIVATE_WINDOW_TITLE_9281"
-        with patch.object(debug_log_module, "debug_log") as log:
+        output = StringIO()
+        with patch.dict(os.environ, {"AUTO_INPUT_DEBUG": "1"}), redirect_stdout(output):
             InputEngine()._notice(secret)
-        rendered = repr(log.call_args)
-        self.assertNotIn(secret, rendered)
+        self.assertNotIn(secret, output.getvalue())
+        self.assertIn("<redacted>", output.getvalue())
 
     def test_log_lines_are_masked(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
