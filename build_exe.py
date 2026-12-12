@@ -144,7 +144,12 @@ def build(python: Path | str) -> int:
         dest = DIST / name
         shutil.copy2(src, dest)
         print(f"copied {name} -> {dest}")
-    guide_cmd = [str(python), str(ROOT / "tools" / "build_user_guide.py")]\n    guide_result = subprocess.run(guide_cmd, cwd=ROOT, check=False)\n    if guide_result.returncode != 0 or not (DIST / "README.html").is_file():\n        print("エラー: 配布用 HTML ガイドを生成できませんでした", file=sys.stderr)\n        return guide_result.returncode or 1\n    manifest_cmd = [str(python), str(ROOT / "tools" / "write_build_manifest.py")]
+    guide_cmd = [str(python), str(ROOT / "tools" / "build_user_guide.py")]
+    guide_result = subprocess.run(guide_cmd, cwd=ROOT, check=False)
+    if guide_result.returncode != 0 or not (DIST / "README.html").is_file():
+        print("エラー: 配布用 HTML ガイドを生成できませんでした", file=sys.stderr)
+        return guide_result.returncode or 1
+    manifest_cmd = [str(python), str(ROOT / "tools" / "write_build_manifest.py")]
     print(" ".join(manifest_cmd))
     manifest_result = subprocess.run(manifest_cmd, cwd=ROOT, check=False)
     if manifest_result.returncode != 0:
