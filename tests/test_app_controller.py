@@ -89,6 +89,27 @@ class TestAppControllerRowNav(unittest.TestCase):
         join.assert_called_once()
         self.assertTrue(self.controller._closing)
 
+    def test_shutdown_stops_and_releases_recorder(self) -> None:
+        recorder = MagicMock()
+        self.controller._recorder = recorder
+        self.controller.state.is_recording = True
+        self.controller.shutdown(skip_save=True)
+        recorder.stop.assert_called_once()
+        self.assertIsNone(self.controller._recorder)
+        self.assertFalse(self.controller.state.is_recording)
+
+    def test_shutdown_retains_recorder_when_hook_cleanup_fails(self) -> None:
+        recorder = MagicMock()
+        recorder.stop.side_effect = RuntimeError("hook active")
+        self.controller._recorder = recorder
+        self.controller.state.is_recording = True
+        with patch("src.infra.app_log.write_exception") as log:
+            self.controller.shutdown(skip_save=True)
+        recorder.stop.assert_called_once()
+        self.assertIs(self.controller._recorder, recorder)
+        self.assertTrue(self.controller.state.is_recording)
+        log.assert_called_once()
+
     def test_ui_invoke_times_out_without_running_late(self) -> None:
         queued: list[object] = []
         ran: list[str] = []
