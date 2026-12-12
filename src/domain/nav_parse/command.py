@@ -26,6 +26,7 @@ from src.domain.nav_parse.tokens import (
     is_image_token,
     is_loop_end_token,
     is_loop_start_token,
+    is_loop_rows_token,
     is_now_token,
     is_skip_token,
     is_stop_token,
@@ -80,6 +81,7 @@ class Command:
     clipboard_update: bool = False
     image_template_id: str = ""
     image_miss_mode: str = ""
+    loop_rows: bool = False
 
     @property
     def is_value(self) -> bool:
@@ -128,7 +130,7 @@ def to_command(token: str) -> Command:
     if is_stop_token(token):
         return Command(CommandKind.STOP, token)
     if is_loop_start_token(token):
-        return Command(CommandKind.LOOP_START, token)
+        return Command(CommandKind.LOOP_START, token, loop_rows=is_loop_rows_token(token))
     if is_loop_end_token(token):
         return Command(CommandKind.LOOP_END, token)
     if is_chord_token(token):
