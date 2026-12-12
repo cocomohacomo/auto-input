@@ -13,7 +13,7 @@ from src.infra.log_privacy import safe_log_fields
 
 class TestReleaseHardening(unittest.TestCase):
     def test_build_console_output_uses_non_failing_encoding_errors(self) -> None:
-        from src import build_exe
+        import build_exe
 
         class Stream:
             options: dict[str, str] = {}
