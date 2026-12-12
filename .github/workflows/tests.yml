@@ -1,5 +1,5 @@
 name: tests
-# PL-19B high-priority batch CI trigger
+# PL-19B high-priority batch CI trigger (compatibility fix)
 
 on:
   push:
