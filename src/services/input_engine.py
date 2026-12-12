@@ -25,6 +25,7 @@ from src.domain.empty_data_policy import (
 from src.domain.models import ExecutionContext, InputStep, WindowTarget
 from src.domain.nav_parse import format_nav_line, image_token_miss_mode, image_token_parts, is_action_token
 from src.domain.nav_parse.constants import IMAGE_MISS_REST, WAIT_IMAGE_PREFIX
+from src.domain.nav_parse.command import Command, CommandKind, to_commands
 from src.domain.nav_parse.actions import (
     ACTION_CLICK,
     ACTION_DRAG,
@@ -1024,6 +1025,9 @@ class InputEngine(LoopMachineMixin):
         [Loop] / [EndLoop] / [LoopRows] は操作ではなく範囲の印なので、
         繰り返しの境目や直後にも通常どおりの間隔が入る。
         """
+        # token列との1:1対応を保ったCommand列を一度だけ作る。
+        # loop frameのindexは従来どおりtoken indexを使うため、位置は変換しない。
+        commands = to_commands(tokens)
         gap = _TokenGap(default_ms=max(0, default_interval_ms))
         frames: list[LoopFrame] = []
         index = start
@@ -1041,12 +1045,13 @@ class InputEngine(LoopMachineMixin):
                 continue
             if index >= end:
                 break
-            token = tokens[index]
-            if is_delay_token(token):
-                gap.add_delay(delay_token_ms(token))
+            command = commands[index]
+            token = command.token
+            if command.kind is CommandKind.DELAY:
+                gap.add_delay(command.ms)
                 index += 1
                 continue
-            if is_loop_start_token(token):
+            if command.kind is CommandKind.LOOP_START:
                 rows_loop = is_loop_rows_token(token)
                 end_loop = self._find_loop_end(tokens, index)
                 if end_loop is None or end_loop >= end:
@@ -1062,11 +1067,11 @@ class InputEngine(LoopMachineMixin):
                     if resume is not None:
                         index = resume
                 continue
-            if is_loop_end_token(token):
+            if command.kind is CommandKind.LOOP_END:
                 raise ValueError(
                     "[EndLoop] に対応する [Loop] / [LoopRows] がありません",
                 )
-            if is_current_row_token(token) and self._innermost_rows_frame(frames) is not None:
+            if command.kind is CommandKind.CURRENT_ROW and self._innermost_rows_frame(frames) is not None:
                 forbidden = loop_rows_forbidden_row_token_error(token)
                 if forbidden:
                     raise ValueError(forbidden)
@@ -1075,7 +1080,7 @@ class InputEngine(LoopMachineMixin):
             if self._current_hwnd:
                 self._follow_foreground()
             action, skip_index, message = self._run_action(
-                token,
+                command,
                 gap.default_ms,
                 target=target,
                 context=context,
@@ -1116,7 +1121,7 @@ class InputEngine(LoopMachineMixin):
 
     def _run_action(
         self,
-        token: str,
+        command: Command,
         default_ms: int,
         *,
         target: WindowTarget,
@@ -1125,14 +1130,15 @@ class InputEngine(LoopMachineMixin):
         pc: int,
         control: FlowControl | None,
     ) -> tuple[FlowAction, int | None, str | None]:
-        """操作トークン 1 つを実行する（待機・繰り返しの印は扱わない）。"""
-        if is_stop_token(token):
+        """型付きコマンド 1 つを実行する（待機・繰り返しの印は扱わない）。"""
+        token = command.token
+        if command.kind is CommandKind.STOP:
             return (
                 "end",
                 None,
                 ended_by_stop_message(steps[pc].order),
             )
-        if is_skip_token(token):
+        if command.kind is CommandKind.SKIP:
             return self._apply_decision(decide_skip(steps, pc, skip_token_flow(token)))
         if is_action_token(token):
             self._run_command_action(token, target=target, context=context)
