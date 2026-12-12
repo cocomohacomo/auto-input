@@ -28,7 +28,11 @@ from src.domain.nav_parse.constants import IMAGE_MISS_REST, WAIT_IMAGE_PREFIX
 from src.domain.nav_parse.command import Command, CommandKind, to_command, to_commands
 from src.domain.nav_parse.actions import (
     ACTION_CLICK,
+    ACTION_CONFIRM,
     ACTION_DRAG,
+    ACTION_SCREENSHOT,
+    ACTION_WAIT_WINDOW_GONE,
+    ACTION_WRITE_BACK,
     ACTION_IME,
     ACTION_LOAD,
     ACTION_MOVE,
@@ -69,8 +73,10 @@ from src.infra.image_match.runner import ImageMatchBusy
 from src.infra.win_clipboard import ClipboardError
 from src.infra.win_keyboard import FailSafeError, KeyboardError
 from src.infra.win_window import WindowError
+from src.services.run_outputs import RowInfo
 from src.messages import (
     CLIPBOARD_UNCHANGED,
+    missing_data_id_message,
     CURRENT_ROW_NO_DATA,
     CURRENT_ROW_SET_OUT_OF_RANGE,
     FAILSAFE_STOPPED,
@@ -180,6 +186,12 @@ class _TokenGap:
 
 
 DEFAULT_WAIT_WINDOW_MS = 10_000
+CONFIRM_DEFAULT_MESSAGE = "続けてよいか確認してください。"
+
+
+def confirm_cancelled_message(flow_order: int) -> str:
+    """[Confirm] でキャンセルしたときの文。"""
+    return f"終了（フロー{flow_order}: [Confirm] でキャンセル）"
 
 
 def _clear_start_search_session() -> None:
@@ -228,6 +240,10 @@ class InputEngine(LoopMachineMixin):
         self._start_lock = threading.Lock()
         self._stop = threading.Event()
         self._ui_thread_invoke: Callable[[Callable[[], None]], None] | None = None
+        # [Confirm]: post は UI スレッドへ非同期に渡す関数、ask は UI スレッドで答えを返す関数。
+        self._flow_order = 0
+        self._confirm_post: Callable[[Callable[[], None]], None] | None = None
+        self._confirm_ask: Callable[[str], bool] | None = None
         self._release_vks: list[int] = []
         # 入力先 = いま前面にあるウィンドウ。実行中に切り替わったら追従する。
         self._current_hwnd = 0
@@ -251,6 +267,63 @@ class InputEngine(LoopMachineMixin):
     ) -> None:
         """システムホットキー送信を UI スレッドへ委譲する。"""
         self._ui_thread_invoke = invoke
+
+    def set_confirm_handler(
+        self,
+        post: Callable[[Callable[[], None]], None] | None,
+        ask: Callable[[str], bool] | None,
+    ) -> None:
+        """[Confirm] の確認ダイアログを出す方法を登録する。"""
+        self._confirm_post = post
+        self._confirm_ask = ask
+
+    def _ask_confirm(self, message: str) -> bool:
+        """確認ダイアログを出し、答えが出るまで待つ（その間も停止キー・停止要求は見る）。"""
+        ask = self._confirm_ask
+        if ask is None:
+            raise ValueError("確認ダイアログを表示できません")
+        if self._confirm_post is None:
+            return bool(ask(message))
+        answer: dict[str, bool] = {}
+        done = threading.Event()
+
+        def show() -> None:
+            try:
+                answer["ok"] = bool(ask(message))
+            except Exception as exc:  # noqa: BLE001 - 表示できなければ中止として扱う
+                _log_fault("engine.confirm_failed", exc, level="warning")
+                answer["ok"] = False
+            finally:
+                done.set()
+
+        self._confirm_post(show)
+        while not done.wait(0.05):
+            if self._stop.is_set():
+                raise ImageMatchInterrupted()
+        if not answer.get("ok"):
+            return False
+        # ダイアログで Auto-Input が前面になったので、入力先を前面へ戻してから続ける。
+        win_keyboard.wait_for_physical_release(None)
+        from src.infra.physical_keys import user_key_down_count
+
+        self._user_key_baseline = user_key_down_count()
+        hwnd = self._current_hwnd
+        if hwnd and not win_window.is_foreground(hwnd):
+            try:
+                win_window.activate(hwnd)
+            except WindowError as exc:
+                _log_fault("engine.confirm_activate", exc, level="warning")
+        self._sleep_ms(200)
+        return True
+
+    def _row_info(self, context: ExecutionContext, flow_order: int) -> RowInfo:
+
+        excel = context.excel
+        row = context.current_row_index
+        if excel is None or not (0 <= row < len(excel.rows)):
+            return RowInfo(0, flow_order)
+        key = resolve_data_value(excel, row, 1) or ""
+        return RowInfo(row + 1, flow_order, key)
 
     def _invoke_ui(self, fn: Callable[[], None]) -> None:
         """UI スレッドで fn を同期的に実行する。"""
@@ -660,6 +733,21 @@ class InputEngine(LoopMachineMixin):
                     self._notice("日本語入力を切り替えられませんでした（入力先が IME に対応していない可能性）")
             elif name == ACTION_WAIT_IMAGE_GONE:
                 self._wait_image_gone(args, target=target, context=context)
+            elif name == ACTION_WAIT_WINDOW_GONE:
+                title = args[0]
+                timeout = int(args[1]) if len(args) > 1 else DEFAULT_WAIT_WINDOW_MS
+                gone = win_actions.wait_until(
+                    lambda: not win_actions.find_window(title),
+                    timeout_ms=timeout,
+                    abort_check=self._abort_check,
+                )
+                if not gone:
+                    raise ValueError(f"「{title}」を含むウィンドウが {timeout / 1000:g} 秒以内に閉じませんでした")
+                self._follow_foreground()
+            elif name == ACTION_SCREENSHOT:
+                self._save_evidence_screenshot(args, context)
+            elif name == ACTION_WRITE_BACK:
+                self._write_back(args, context)
             elif name == ACTION_WAIT_WINDOW:
                 title = args[0]
                 timeout = int(args[1]) if len(args) > 1 else DEFAULT_WAIT_WINDOW_MS
@@ -765,6 +853,48 @@ class InputEngine(LoopMachineMixin):
             case_insensitive=item.case_insensitive,
         )
         return self._apply_decision(decide_flow_control(probe, actual=str(value), steps=steps, pc=pc))
+
+    def _output_dir(self, context: ExecutionContext) -> str:
+        if not context.output_dir:
+            raise ValueError("出力フォルダが決まっていません（設定 → シナリオ・ログ → 出力フォルダ）")
+        return context.output_dir
+
+    def _save_evidence_screenshot(self, args: list[str], context: ExecutionContext) -> None:
+        """[Screenshot]: 画面全体を出力フォルダの screenshots に PNG で保存する。"""
+        from pathlib import Path
+
+        from src.services.run_outputs import SCREENSHOT_SUBDIR, expand_screenshot_name, unique_path
+
+        folder = Path(self._output_dir(context)) / SCREENSHOT_SUBDIR
+        info = self._row_info(context, getattr(self, "_flow_order", 0))
+        stem = expand_screenshot_name(args[0] if args else "", info)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise ValueError(f"画面を保存するフォルダを作れません（{exc}）") from exc
+        path = unique_path(folder, stem, ".png")
+        saved = win_actions.save_screenshot(folder, path.stem)
+        if saved is None:
+            raise ValueError("画面を保存できませんでした")
+        self._notice(f"画面を保存しました: {saved.name}")
+
+    def _write_back(self, args: list[str], context: ExecutionContext) -> None:
+        """[WriteBack]: 結果の CSV に 項目・値 を 1 行追記する（値の省略はクリップボード）。"""
+        from src.services.run_outputs import append_result
+
+        value = args[1] if len(args) > 1 else win_clipboard.get_text()
+        info = self._row_info(context, getattr(self, "_flow_order", 0))
+        try:
+            append_result(
+                self._output_dir(context),
+                context.scenario_name,
+                context.data_file,
+                info,
+                args[0],
+                value or "",
+            )
+        except OSError as exc:
+            raise ValueError(f"結果ファイルに書き込めません（{exc}）") from exc
 
     def _save_error_screenshot(self, message: str) -> str:
         """エラー時の画面を保存し、保存先を説明に添える（C4）。"""
@@ -894,16 +1024,31 @@ class InputEngine(LoopMachineMixin):
         except Exception as exc:
             _log_fault("engine.current_row_callback_failed", exc, level="warning")
 
-    def _try_advance_row(self, context: ExecutionContext) -> bool:
-        """LoopRows 用に次の行へ進む。最終行の次は False。"""
+    def _try_advance_row(self, context: ExecutionContext, empty_column: int = 0) -> bool:
+        """LoopRows 用に次の行へ進む（empty_column があれば、その列が空の行まで）。最終行の次は False。"""
         if context.excel is None or not context.excel.rows:
             return False
-        next_index = context.current_row_index + 1
-        if next_index >= len(context.excel.rows):
+        return self._seek_row(context, context.current_row_index + 1, empty_column)
+
+    def _seek_row(self, context: ExecutionContext, start: int, empty_column: int) -> bool:
+        """start 行から、回す行を探してカレント行にする。無ければ行を動かさず False。"""
+        excel = context.excel
+        if excel is None or not excel.rows:
             return False
-        context.current_row_index = next_index
-        self._notify_current_row(next_index)
-        return True
+        index = max(0, start)
+        while index < len(excel.rows):
+            if empty_column:
+                value = resolve_data_value(excel, index, empty_column)
+                if value is None:
+                    raise ValueError(missing_data_id_message(empty_column))
+                if value.strip():
+                    index += 1
+                    continue
+            if index != context.current_row_index:
+                context.current_row_index = index
+                self._notify_current_row(index)
+            return True
+        return False
 
     def _apply_current_row_token(
         self,
@@ -1050,7 +1195,7 @@ class InputEngine(LoopMachineMixin):
                     raise ValueError(
                         f"{'[LoopRows]' if rows_loop else '[Loop]'} に対応する [EndLoop] がありません",
                     )
-                index = self._start_loop(token, index + 1, end_loop, frames)
+                index = self._start_loop(command, index + 1, end_loop, frames, context)
                 if rows_loop:
                     # 行ループの 1 周目: その行の条件分岐（データ列）を評価する。
                     resume, result = self._rows_lap_control(frames, context=context, steps=steps, pc=pc)
@@ -1133,6 +1278,12 @@ class InputEngine(LoopMachineMixin):
         if command.kind is CommandKind.SKIP:
             return self._apply_decision(decide_skip(steps, pc, skip_token_flow(token)))
         if command.kind is CommandKind.ACTION:
+            if command.action == ACTION_CONFIRM and not self._dry_run:
+                prompt = command.args[0] if command.args else CONFIRM_DEFAULT_MESSAGE
+                if not self._ask_confirm(prompt):
+                    return "end", None, confirm_cancelled_message(steps[pc].order)
+                return "continue", None, None
+            self._flow_order = steps[pc].order
             self._run_command_action(command, target=target, context=context)
             return "continue", None, None
         if command.kind is CommandKind.CURRENT_ROW:
@@ -1151,8 +1302,13 @@ class InputEngine(LoopMachineMixin):
         action: FlowAction
         skip_index: int | None
         message: str | None
-        if command.kind is CommandKind.DATA:
-            pending = resolve_data_token_value(token, context)
+        if command.kind in (CommandKind.DATA, CommandKind.JOIN):
+            if command.kind is CommandKind.JOIN:
+                from src.services.data_values import resolve_join_token_value
+
+                pending = resolve_join_token_value(token, context)
+            else:
+                pending = resolve_data_token_value(token, context)
             if pending is None:
                 policy = normalize_on_empty_data(context.on_empty_data)
                 if policy == ON_EMPTY_ERROR:

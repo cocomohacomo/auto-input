@@ -115,6 +115,8 @@ class SettingFile:
     restore_clipboard: bool = False
     error_screenshot: bool = True
     recent_scenarios: list[str] = field(default_factory=list)
+    # [Screenshot] / [WriteBack] の出力先。空ならデータフォルダの output
+    output_folder: str = ""
     # 読込時のみ（永続化しない）。マーカー条件無効化などのお知らせ。
     load_notices: list[str] = field(default_factory=list)
 
@@ -127,7 +129,19 @@ OPTION_FIELDS: tuple[str, ...] = (
     "restore_clipboard",
     "error_screenshot",
     "recent_scenarios",
+    "output_folder",
 )
+MAX_OUTPUT_FOLDER_LEN = 260
+
+
+def normalize_output_folder(value: object) -> str:
+    """出力フォルダ。文字列でない・長すぎるものは空（既定の場所）にする。"""
+    if not isinstance(value, str):
+        return ""
+    text = value.strip().strip('"')
+    if len(text) > MAX_OUTPUT_FOLDER_LEN or "\x00" in text:
+        return ""
+    return text
 MAX_RECENT_SCENARIOS = 8
 
 
@@ -164,6 +178,7 @@ def normalize_options(data: dict) -> dict[str, Any]:
         "restore_clipboard": _parse_bool(data.get("restore_clipboard"), default=False),
         "error_screenshot": _parse_bool(data.get("error_screenshot"), default=True),
         "recent_scenarios": normalize_recent_scenarios(data.get("recent_scenarios")),
+        "output_folder": normalize_output_folder(data.get("output_folder")),
     }
 
 

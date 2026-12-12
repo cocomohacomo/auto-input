@@ -209,6 +209,53 @@ def _qualifier_conflict_error(inner: str) -> str | None:
     return QUALIFIER_CONFLICT if conflict else None
 
 
+FX_HELP = (
+    "整形オプションは date=書式・+1d / -1m / +1y / +1w・monthend・monthstart・"
+    "half・full・digits・trim・nospace・comma・pad=桁数 です"
+)
+
+
+def _fx_bracket_error(inner: str) -> str | None:
+    """整形オプション（half・date=… など）の書き間違い・矛盾の説明。対象外は None。"""
+    from src.domain.value_fx import fx_conflict, has_date_ops, looks_like_fx_word, parse_fx_word
+
+    stripped = inner.strip()
+    if not re.match(r"(?:Table|Data|Now|CurrentSheet)\b|\"", stripped, re.IGNORECASE):
+        return None
+    words = [part.strip() for part in stripped.split(",")[1:]]
+    fx = tuple(word for word in (parse_fx_word(part) for part in words) if word)
+    for part in words:
+        if parse_fx_word(part) is None and looks_like_fx_word(part):
+            if part.casefold().startswith("date="):
+                return f"「{part}」の書式が読めません（例: date=yyyyMMdd、date=gggee年M月d日）"
+            if part.casefold().startswith("pad="):
+                return f"「{part}」は pad=1〜30 の桁数で書いてください"
+            if part[:1] in "+-":
+                return f"「{part}」は +1d / -2m / +1y / +1w のように書いてください"
+    conflict = fx_conflict(fx)
+    if conflict:
+        return conflict
+    if has_date_ops(fx):
+        lowered = stripped.casefold()
+        if lowered.startswith(("\"", "currentsheet")):
+            return "日付の前後・date= は、表・セル・[Now] の値にだけ付けられます"
+        if lowered.startswith("now") and any(item.startswith("date=") for item in fx):
+            return "[Now] の書式は [Now:書式] に書きます（date= は表・セル用です）"
+        if any(word.casefold() in ("serial", "text") for word in words):
+            return "日付の前後・date= は serial / text と一緒に書けません"
+    return None
+
+
+def _join_bracket_error(inner: str) -> str | None:
+    """[Join:…] の書き間違いの説明。"""
+    if not re.match(r"\s*Join\b", inner, re.IGNORECASE):
+        return None
+    return (
+        '[Join:"{1} {2}"] のように、つなげる列を {列ID} で書き、全体を "…" で囲んでください'
+        "（送り方・整形は後ろに ,paste や ,half と書けます。日付の操作は使えません）"
+    )
+
+
 def _data_bracket_error(inner: str) -> str | None:
     """セル参照の入れ子が不正なときの説明。対象外は None。"""
     stripped = inner.strip()
@@ -315,6 +362,8 @@ def _locate_bracket_error(text: str) -> tuple[int, str]:
             detail = (
                 action_bracket_error(inner)
                 or _qualifier_conflict_error(inner)
+                or _fx_bracket_error(inner)
+                or _join_bracket_error(inner)
                 or _data_bracket_error(inner)
                 or _now_bracket_error(inner)
                 or _image_bracket_error(inner)

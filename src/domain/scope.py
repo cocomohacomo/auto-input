@@ -85,6 +85,8 @@ def flow_requires_column_data(commands: list[str]) -> bool:
         for command in parse_nav_commands(line):
             if command.kind is CommandKind.DATA and is_data_column_token(command.token):
                 return True
+            if command.kind is CommandKind.JOIN:
+                return True
     return False
 
 

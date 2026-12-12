@@ -14,8 +14,13 @@ import re
 from src.domain.key_chord import chord_token, repeated_chord_token
 from src.domain.now_format import LEGACY_SHEET_NOW_FORMAT, is_valid_now_format
 from src.domain.nav_parse.actions import parse_action_inner
+from src.domain.value_fx import fx_conflict, has_date_ops, looks_like_fx_word, parse_fx_word
 from src.domain.nav_parse.constants import (
     CURRENT_ROW_BRACKET_RE,
+    DATA_MODES,
+    DATA_VALUE_KINDS,
+    SEND_MODE_TYPE,
+    SEND_MODES,
     CURRENT_SHEET_TOKEN,
     DATA_BRACKET_RE,
     DATA_PREFIX_BODY_RE,
@@ -65,6 +70,50 @@ from src.domain.nav_parse.parse_image import _parse_wait_image_bracket_inner
 from src.domain.nav_parse.formatting import _parse_image_bracket_inner
 
 
+_EACH_PART_RE = re.compile(r"each\s*=", re.IGNORECASE)
+
+
+def _extract_fx(parts: list[str], *, anywhere: bool) -> tuple[list[str], tuple[str, ...], bool]:
+    """欄から整形オプション（half・date=… など）を取り出す。(残り, オプション, 正しいか)。
+
+    anywhere: 表の列参照のように、どの位置の欄からでも拾う（項目名は読み捨てるため）。
+    それ以外（セル参照）は末尾の、送信方法・値の型・each= と並んだ欄だけを見る。
+    """
+    fx: list[str] = []
+    if anywhere:
+        rest: list[str] = []
+        for part in parts:
+            word = parse_fx_word(part)
+            if word is None:
+                if looks_like_fx_word(part):
+                    return parts, (), False
+                rest.append(part)
+            else:
+                fx.append(word)
+    else:
+        index = len(parts)
+        tail: list[str] = []
+        while index > 0:
+            part = parts[index - 1]
+            word = parse_fx_word(part)
+            folded = part.strip().casefold()
+            if word is not None:
+                fx.insert(0, word)
+            elif folded in DATA_MODES or folded in DATA_VALUE_KINDS or _EACH_PART_RE.match(part.strip()):
+                tail.insert(0, part)
+            else:
+                break
+            index -= 1
+        rest = parts[:index] + tail
+    result = tuple(fx)
+    return rest, result, fx_conflict(result) is None
+
+
+def _fx_fits_kind(fx: tuple[str, ...], kind: str) -> bool:
+    """日付の操作は、日付として読める値の型にだけ付けられる。"""
+    return not has_date_ops(fx) or kind not in ("serial", "text")
+
+
 def _parse_table_bracket_inner(inner: str) -> str | None:
     """[Table:N] 列形式。セル参照にはしない。"""
     match = TABLE_BRACKET_RE.match(inner)
@@ -77,11 +126,14 @@ def _parse_table_bracket_inner(inner: str) -> str | None:
     if not tail:
         return _build_table_token(data_id)
     parts = [part.strip() for part in tail.split(",") if part.strip()]
+    parts, fx, fx_ok = _extract_fx(parts, anywhere=True)
     parts, each, each_ok = _take_each(parts)
     _remaining, mode, kind, conflict = pick_column_qualifiers(parts)
     if conflict or not each_ok or (each is not None and mode not in EACH_MODES):
         return None
-    return _build_table_token(data_id, mode=mode, kind=kind, each=each)
+    if not fx_ok or not _fx_fits_kind(fx, kind):
+        return None
+    return _build_table_token(data_id, mode=mode, kind=kind, each=each, fx=fx)
 
 
 def _parse_data_column_bracket(inner: str) -> str | None:
@@ -96,15 +148,18 @@ def _parse_data_column_bracket(inner: str) -> str | None:
     if not tail:
         return _build_data_token(data_id)
     parts = [part.strip() for part in tail.split(",") if part.strip()]
+    parts, fx, fx_ok = _extract_fx(parts, anywhere=True)
     parts, each, each_ok = _take_each(parts)
     remaining, mode, kind, conflict = pick_column_qualifiers(parts)
     if conflict or not each_ok or (each is not None and mode not in EACH_MODES):
         return None
+    if not fx_ok or not _fx_fits_kind(fx, kind):
+        return None
     if not remaining:
-        return _build_data_token(data_id, mode=mode, kind=kind, each=each)
+        return _build_data_token(data_id, mode=mode, kind=kind, each=each, fx=fx)
     if normalize_cell_address(remaining[-1]) is not None:
         return None
-    return _build_data_token(data_id, mode=mode, kind=kind, each=each)
+    return _build_data_token(data_id, mode=mode, kind=kind, each=each, fx=fx)
 
 
 def _parse_data_cell_bracket(inner: str) -> str | None:
@@ -119,9 +174,12 @@ def _parse_data_cell_bracket(inner: str) -> str | None:
         return None
     if len(parts) < 2:
         return None
+    parts, fx, fx_ok = _extract_fx(parts, anywhere=False)
     parts, each, each_ok = _take_each(parts)
     remaining, mode, kind = _split_mode_and_kind(parts)
     if not each_ok or (each is not None and mode not in EACH_MODES):
+        return None
+    if not fx_ok or not _fx_fits_kind(fx, kind):
         return None
     if len(remaining) < 2:
         return None
@@ -138,6 +196,7 @@ def _parse_data_cell_bracket(inner: str) -> str | None:
         each=each,
         mode=mode,
         kind=kind,
+        fx=fx,
     )
 
 
@@ -246,6 +305,12 @@ def _parse_now_bracket_inner(
         return f"{NOW_PREFIX}{bare_format}"
     fmt = fmt.strip()
     if not is_valid_now_format(fmt):
+        return None
+    # 末尾の ,+1d や ,paste は書式ではなく指定（書き間違いを書式の文字として送らない）。
+    if any(
+        looks_like_fx_word(part) or part.strip().casefold() in SEND_MODES
+        for part in fmt.split(",")[1:]
+    ):
         return None
     return f"{NOW_PREFIX}{fmt}"
 
@@ -381,29 +446,97 @@ _SEND_MODE_SUFFIX_RE = re.compile(
 )
 
 
+def _peel_text_qualifiers(
+    inner: str,
+) -> tuple[str, str | None, str | None, bool, tuple[str, ...]] | None:
+    """末尾の ,paste / ,each=Tab / ,half などを剥がす。何も剥がせなければ None。
+
+    (先頭, 送信方法, each のキー名, 正しいか, 整形オプション)。
+    """
+    head = inner.strip()
+    mode: str | None = None
+    each_raw: str | None = None
+    fx: list[str] = []
+    ok = True
+    peeled = False
+    while True:
+        cut = head.rfind(",")
+        if cut < 0:
+            break
+        tail = head[cut + 1 :].strip()
+        folded = tail.casefold()
+        word = parse_fx_word(tail)
+        if folded in SEND_MODES:
+            ok = ok and mode is None
+            mode = mode or folded
+        elif _EACH_PART_RE.match(tail):
+            ok = ok and each_raw is None
+            each_raw = tail.split("=", 1)[1].strip()
+        elif word is not None:
+            fx.insert(0, word)
+        elif looks_like_fx_word(tail):
+            ok = False
+        else:
+            break
+        peeled = True
+        head = head[:cut].rstrip()
+    if not peeled:
+        return None
+    each = None
+    if each_raw is not None:
+        each = _each_key_name(each_raw)
+        ok = ok and each is not None and mode in EACH_MODES
+    result = tuple(fx)
+    ok = ok and fx_conflict(result) is None
+    return head, mode, each, ok, result
+
+
+def _parse_join_inner(inner: str) -> str | None:
+    """[Join:"{1} {2}"] → join:テンプレート（送信方法なしの形）。"""
+    from src.domain.nav_parse.actions import split_action_args
+    from src.domain.nav_parse.tokens import JOIN_PREFIX, join_columns
+
+    match = re.fullmatch(r"Join:(.*)", inner.strip(), re.IGNORECASE | re.DOTALL)
+    if not match:
+        return None
+    args = split_action_args(match.group(1))
+    if args is None or len(args) != 1 or not match.group(1).strip().startswith('"'):
+        return None
+    template = args[0]
+    columns = join_columns(template)
+    if not columns or any(not 1 <= number <= 16384 for number in columns) or len(template) > 500:
+        return None
+    return f"{JOIN_PREFIX}{template}"
+
+
 def _parse_generated_text_with_mode(inner: str) -> str | None:
     """["文字列",key] / [Now:書式,paste] / [CurrentSheet,key] を解析する。
 
     送信モードはトップレベルの値コマンドにだけ付けられる（入れ子のシート欄には付けない）。
     """
-    match = _SEND_MODE_SUFFIX_RE.match(inner.strip())
-    if not match:
+    peeled = _peel_text_qualifiers(inner)
+    if peeled is None:
         return None
-    head = match.group("head").strip()
+    head, mode, each, ok, fx = peeled
+    if not ok:
+        return None
+    now_base = _parse_now_bracket_inner(head)
+    join_base = _parse_join_inner(head)
     base = (
         _parse_quoted_string_inner(head)
-        or _parse_now_bracket_inner(head)
+        or now_base
         or _parse_current_sheet_bracket_inner(head)
+        or join_base
     )
     if base is None:
         return None
-    mode = match.group("mode").casefold()
-    each = None
-    if match.group("each") is not None:
-        each = _each_key_name(match.group("each").strip())
-        if each is None or mode not in EACH_MODES:
+    if join_base is not None and mode is None:
+        mode = "paste"  # 表の値と同じく、つなげた値も既定は貼り付け
+    if has_date_ops(fx):
+        # 日付の前後は [Now] だけ。[Now] の書式は [Now:書式] に書くので date= は使わない。
+        if now_base is None or any(item.startswith("date=") for item in fx):
             return None
-    return wrap_send_mode(base, mode, each=each)
+    return wrap_send_mode(base, mode or SEND_MODE_TYPE, each=each, fx=fx)
 
 
 def _parse_bracket_inner(inner: str) -> str | None:
@@ -416,6 +549,9 @@ def _parse_bracket_inner(inner: str) -> str | None:
     with_mode = _parse_generated_text_with_mode(inner)
     if with_mode is not None:
         return with_mode
+    join = _parse_join_inner(inner)
+    if join is not None:
+        return wrap_send_mode(join, "paste")
     now_token = _parse_now_bracket_inner(inner)
     if now_token is not None:
         return now_token
@@ -431,9 +567,14 @@ def _parse_bracket_inner(inner: str) -> str | None:
     stripped = inner.strip()
     if stripped.casefold() == "stop":
         return STOP_TOKEN
-    loop_rows = re.fullmatch(r"LoopRows", stripped, re.IGNORECASE)
+    loop_rows = re.fullmatch(r"LoopRows(?::\s*empty\s*=\s*(\d{1,5}))?", stripped, re.IGNORECASE)
     if loop_rows:
-        return LOOP_ROWS_TOKEN
+        if loop_rows.group(1) is None:
+            return LOOP_ROWS_TOKEN
+        column = int(loop_rows.group(1))
+        if not 1 <= column <= 16384:
+            return None
+        return f"{LOOP_ROWS_TOKEN}:empty={column}"
     if stripped.casefold() == "loop":
         return LOOP_UNLIMITED_TOKEN
     loop_match = re.fullmatch(

@@ -93,6 +93,7 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
         self.root.bind("<Control-n>", lambda _e: self._shortcut(self._add_flow))
         self.root.bind("<Control-N>", lambda _e: self._shortcut(self._add_flow))
         self.controller.set_main_thread_runner(self._call_on_main)
+        self.controller.set_confirm_dialog(self._ask_run_confirm)
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.bind("<Configure>", self._on_root_configure, add="+")
         self.root.after(100, self._register_hwnd)
