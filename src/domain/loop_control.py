@@ -8,12 +8,9 @@ from typing import Literal
 from src.domain.nav_parse import (
     current_row_token_action,
     is_current_row_token,
-    is_delay_token,
     is_loop_count_token,
     is_loop_end_token,
     is_loop_rows_token,
-    is_loop_start_token,
-    is_unlimited_loop_token,
     parse_nav_commands,
 )
 from src.domain.nav_parse.command import Command, CommandKind, to_commands
