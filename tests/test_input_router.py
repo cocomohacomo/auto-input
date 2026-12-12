@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from src.domain.nav_parse import parse_nav_line
+from src.domain.nav_parse.command import CommandKind, to_command
 from src.services.input_router import (
     RouterContext,
     TokenRoute,
@@ -48,6 +49,19 @@ class TestPlanToken(unittest.TestCase):
         plan = plan_token("text:hello")
         self.assertEqual(plan.route, TokenRoute.TEXT)
 
+    def test_typed_chord_route_uses_structured_fields(self) -> None:
+        command = to_command(parse_nav_line("[Ctrl+C]")[0])
+        plan = plan_token(command)
+        self.assertEqual(plan.route, TokenRoute.CHORD)
+        self.assertIs(plan.command, command)
+        self.assertEqual(command.kind, CommandKind.CHORD)
+
+    def test_typed_win_chord_keeps_ui_thread_requirement(self) -> None:
+        command = to_command(parse_nav_line("[(Ctrl+Win)+Right*2]")[0])
+        plan = plan_token(command)
+        self.assertEqual(plan.route, TokenRoute.WIN)
+        self.assertTrue(plan.run_on_ui_thread)
+
 
 class TestExecuteToken(unittest.TestCase):
     """実行委譲。"""
@@ -86,6 +100,21 @@ class TestExecuteToken(unittest.TestCase):
     def test_key_route(self, press: MagicMock) -> None:
         execute_token("tab")
         press.assert_called_once_with("tab")
+
+    @patch("src.infra.win_keyboard.press_chord")
+    def test_typed_chord_dispatch_uses_parsed_chord(self, press: MagicMock) -> None:
+        command = to_command(parse_nav_line("[Ctrl+C]")[0])
+        execute_token(command)
+        press.assert_called_once()
+        chord = press.call_args.args[0]
+        self.assertEqual(chord.hold, ("ctrl",))
+        self.assertEqual(chord.actions, ("c",))
+
+    @patch("src.services.input_router.send_text")
+    def test_typed_text_dispatch_uses_parsed_payload(self, send: MagicMock) -> None:
+        command = to_command("type:text:hello")
+        execute_token(command)
+        send.assert_called_once_with("hello", "type", each=None)
 
     @patch("src.services.input_router._dispatch")
     def test_ui_invoke_used_for_vd(
