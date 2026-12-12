@@ -74,7 +74,9 @@ class InputRecorder:
         self._thread: threading.Thread | None = None
         self._thread_id = 0
         self._ready = threading.Event()
+        self._stopped = threading.Event()
         self._ok = False
+        self._unhook_ok = True
         self._procs: list[object] = []
 
     @property
@@ -91,10 +93,22 @@ class InputRecorder:
 
     def stop(self) -> list[RecordedEvent]:
         """記録を止め、集めた操作を返す。"""
-        if self._thread_id:
-            user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)
-        if self._thread is not None:
-            self._thread.join(timeout=2.0)
+        thread = self._thread
+        if thread is None:
+            return self.events
+        if thread.is_alive() and self._thread_id:
+            # PostThreadMessage は一時的に失敗することがある。終了確認まで再送する。
+            for _attempt in range(5):
+                if not thread.is_alive():
+                    break
+                if user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0):
+                    break
+                time.sleep(0.05)
+            thread.join(timeout=2.0)
+        if thread.is_alive():
+            raise RuntimeError("入力記録フックの終了を確認できませんでした")
+        if not self._stopped.is_set() or not self._unhook_ok:
+            raise RuntimeError("入力記録フックの解除を確認できませんでした")
         return self.events
 
     def _add(self, event: RecordedEvent) -> None:
@@ -174,6 +188,9 @@ class InputRecorder:
                 user32.TranslateMessage(ctypes.byref(msg))
                 user32.DispatchMessageW(ctypes.byref(msg))
         finally:
+            unhook_ok = True
             for hook in (key_hook, mouse_hook):
-                if hook:
-                    user32.UnhookWindowsHookEx(hook)
+                if hook and not user32.UnhookWindowsHookEx(hook):
+                    unhook_ok = False
+            self._unhook_ok = unhook_ok
+            self._stopped.set()
