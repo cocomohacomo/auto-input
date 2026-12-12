@@ -355,19 +355,20 @@ class FlowEditingMixin(ControllerHost):
 
     def _planned_values(self, line: str, context) -> str:
         """実行前の評価値の見込み（カレント行で [Table:…] / [Data:…] が送る値）。"""
-        from src.domain.nav_parse import is_data_token, parse_nav_line
+        from src.domain.nav_parse import parse_nav_commands
+        from src.domain.nav_parse.command import CommandKind
         from src.services.data_values import resolve_data_token_value
 
         try:
-            tokens = parse_nav_line(line)
+            commands = parse_nav_commands(line)
         except ValueError:
             return ""
         values: list[str] = []
-        for token in tokens:
-            if not is_data_token(token):
+        for command in commands:
+            if command.kind is not CommandKind.DATA:
                 continue
             try:
-                value = resolve_data_token_value(token, context)
+                value = resolve_data_token_value(command.token, context)
             except ValueError:
                 continue
             if value:

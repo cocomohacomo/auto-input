@@ -9,14 +9,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from src.domain.loop_control import LoopFrame, find_token_loop_end, marker_kind
-from src.domain.models import ExecutionContext, InputStep
-from src.domain.nav_parse import (
-    is_loop_end_token,
-    is_loop_rows_token,
-    is_loop_start_token,
-    loop_token_count,
+from src.domain.loop_control import (
+    LoopFrame,
+    find_command_loop_end,
+    marker_kind_commands,
 )
+from src.domain.models import ExecutionContext, InputStep
+from src.domain.nav_parse.command import Command, CommandKind, to_command, to_commands
 from src.services.flow_decision import FlowAction
 
 # 送らずに試すとき、回数を書かない [Loop] を何周で打ち切るか。
@@ -61,16 +60,20 @@ class LoopMachineMixin:
             pc: int,
         ) -> tuple[FlowAction, int | None, str | None, int | None]: ...
 
-    def _start_loop(self, token: str, body_start: int, end: int, frames: list[LoopFrame]) -> int:
+    def _start_loop(self, command: Command | str, body_start: int, end: int, frames: list[LoopFrame]) -> int:
         """ループ開始の印。枠を積み、次に実行する位置を返す。
 
         1 つのフロー内（トークン位置）とフローをまたぐループ（フロー位置）で共通。
         回数 0 の [Loop:0] は枠を積まず、[EndLoop] の次へ進む。
         """
-        if is_loop_rows_token(token):
+        if isinstance(command, str):
+            command = to_command(command)
+        if command.kind is not CommandKind.LOOP_START:
+            raise ValueError("ループ開始コマンドではありません")
+        if command.loop_rows:
             frames.append(LoopFrame("rows", body_start, end))
             return body_start
-        count = loop_token_count(token)
+        count = command.loop_count
         if count == 0:
             return end + 1
         frames.append(LoopFrame("count", body_start, end, count))
@@ -141,7 +144,7 @@ class LoopMachineMixin:
 
     def _find_loop_end(self, tokens: list[str], start: int) -> int | None:
         """対応する [EndLoop] の位置を返す。"""
-        return find_token_loop_end(tokens, start)
+        return find_command_loop_end(to_commands(tokens), start)
 
     @staticmethod
     def _innermost_rows_frame(frames: list[LoopFrame]) -> int | None:
@@ -154,7 +157,7 @@ class LoopMachineMixin:
     @staticmethod
     def _scenario_marker_kind(tokens: list[str]) -> str | None:
         """単独フローのループマーカー種別。rows / count / end / None。"""
-        return marker_kind(tokens)
+        return marker_kind_commands(to_commands(tokens))
 
     def _find_scenario_loop_end(
         self,
@@ -164,10 +167,11 @@ class LoopMachineMixin:
         """フローまたぎループの対応 EndLoop フロー位置。"""
         depth = 1
         for pc in range(start_pc + 1, len(steps)):
-            for token in steps[pc].tokens:
-                if is_loop_start_token(token):
+            commands = to_commands(steps[pc].tokens)
+            for command in commands:
+                if command.kind is CommandKind.LOOP_START:
                     depth += 1
-                elif is_loop_end_token(token):
+                elif command.kind is CommandKind.LOOP_END:
                     depth -= 1
                     if depth == 0:
                         if self._scenario_marker_kind(steps[pc].tokens) == "end":
@@ -186,7 +190,7 @@ class LoopMachineMixin:
                     "[Loop] / [LoopRows] に対応する [EndLoop] がありません",
                 )
             run.abandoned_ends.discard(end_pc)
-            run.pc = self._start_loop(step.tokens[0], run.pc + 1, end_pc, run.loops)
+            run.pc = self._start_loop(to_command(step.tokens[0]), run.pc + 1, end_pc, run.loops)
             return True
         if marker != "end":
             return False

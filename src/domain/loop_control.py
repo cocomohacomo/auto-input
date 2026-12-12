@@ -133,19 +133,24 @@ def is_loop_marker_command(command: str) -> bool:
     return marker_kind_commands(parse_nav_commands(text)) is not None
 
 
-def find_token_loop_end(tokens: list[str], start: int) -> int | None:
-    """tokens[start] の開始に対応する EndLoop 添字。"""
+def find_command_loop_end(commands: list[Command], start: int) -> int | None:
+    """型付きCommand列の開始に対応するEndLoop添字。"""
     depth = 1
     index = start + 1
-    while index < len(tokens):
-        if is_loop_start_token(tokens[index]):
+    while index < len(commands):
+        if commands[index].kind is CommandKind.LOOP_START:
             depth += 1
-        elif is_loop_end_token(tokens[index]):
+        elif commands[index].kind is CommandKind.LOOP_END:
             depth -= 1
             if depth == 0:
                 return index
         index += 1
     return None
+
+
+def find_token_loop_end(tokens: list[str], start: int) -> int | None:
+    """公開文字列API互換adapter。"""
+    return find_command_loop_end(to_commands(tokens), start)
 
 
 def loop_rows_forbidden_row_token_error(token: str) -> str | None:
