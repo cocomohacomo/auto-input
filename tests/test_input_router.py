@@ -112,7 +112,7 @@ class TestExecuteToken(unittest.TestCase):
 
     @patch("src.services.input_router.send_text")
     def test_typed_text_dispatch_uses_parsed_payload(self, send: MagicMock) -> None:
-        command = to_command("type:text:hello")
+        command = to_command("text:hello")
         execute_token(command)
         send.assert_called_once_with("hello", "type", each=None)
 
