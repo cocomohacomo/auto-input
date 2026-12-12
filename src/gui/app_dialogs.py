@@ -6,9 +6,10 @@ AutoInputApp が用意する。
 
 from __future__ import annotations
 
+import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import filedialog, messagebox, ttk
 
 from src.gui.app_host import AppHost
 from src.infra import fs_safe
@@ -112,24 +113,72 @@ class AppDialogsMixin(AppHost):
             )
         )
 
-    def _ask_run_confirm(self, message: str) -> bool:
-        """[Confirm]: 実行を止めて人に確かめる。OK で続け、キャンセルで終了する。"""
+    def _ask_run_confirm(self, message: str, cancelled: threading.Event) -> bool:
+        """[Confirm]: 停止要求で閉じられるモーダル確認画面。"""
         root = self.root
         keep_topmost = bool(self.controller.state.always_on_top)
+        dialog = tk.Toplevel(root)
+        result = {"ok": False}
+        poll_id: str | None = None
+
+        def close(answer: bool = False) -> None:
+            result["ok"] = answer
+            try:
+                if dialog.winfo_exists():
+                    dialog.destroy()
+            except tk.TclError:
+                pass
+
+        def poll_cancel() -> None:
+            nonlocal poll_id
+            if cancelled.is_set():
+                close(False)
+                return
+            try:
+                if dialog.winfo_exists():
+                    poll_id = root.after(50, poll_cancel)
+            except tk.TclError:
+                return
+
         try:
             root.attributes("-topmost", True)
             root.lift()
             root.focus_force()
-            return bool(
-                messagebox.askokcancel(
-                    "実行の確認",
-                    f"{message}\n\nOK で続けます。キャンセルで実行を終了します。",
-                    icon=messagebox.QUESTION,
-                    parent=root,
-                )
-            )
+            dialog.title("実行の確認")
+            dialog.transient(root)
+            dialog.resizable(False, False)
+            dialog.protocol("WM_DELETE_WINDOW", lambda: close(False))
+            dialog.bind("<Escape>", lambda _event: close(False))
+            dialog.bind("<Return>", lambda _event: close(True))
+            body = ttk.Frame(dialog, padding=16)
+            body.pack(fill=tk.BOTH, expand=True)
+            ttk.Label(
+                body,
+                text=f"{message}\n\nOK で続けます。キャンセルで実行を終了します。",
+                justify=tk.LEFT,
+                wraplength=460,
+            ).pack(fill=tk.X)
+            buttons = ttk.Frame(body)
+            buttons.pack(fill=tk.X, pady=(16, 0))
+            ttk.Button(buttons, text="キャンセル", command=lambda: close(False)).pack(side=tk.RIGHT)
+            ttk.Button(buttons, text="OK", command=lambda: close(True)).pack(side=tk.RIGHT, padx=(0, 8))
+            dialog.grab_set()
+            dialog.update_idletasks()
+            dialog.lift()
+            dialog.focus_force()
+            poll_id = root.after(50, poll_cancel)
+            root.wait_window(dialog)
+            return result["ok"] and not cancelled.is_set()
         finally:
-            root.attributes("-topmost", keep_topmost)
+            if poll_id is not None:
+                try:
+                    root.after_cancel(poll_id)
+                except tk.TclError:
+                    pass
+            try:
+                root.attributes("-topmost", keep_topmost)
+            except tk.TclError:
+                pass
 
     def _apply_imported_view(self) -> None:
         """インポート後の最前面と列幅を画面へ反映する。"""
