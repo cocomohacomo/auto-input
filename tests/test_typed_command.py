@@ -69,6 +69,14 @@ class TestTypedCommand(unittest.TestCase):
         self.assertEqual((image.image_template_id, image.image_miss_mode), ("1", "rest"))
         self.assertEqual((wait_image.image_template_id, wait_image.image_miss_mode), ("2", ""))
 
+    def test_recording_helpers_keep_string_token_compatibility(self) -> None:
+        from src.domain.recording import _merge_repeats, _parse_one
+
+        self.assertEqual(_parse_one("[Tab][Enter]"), ["tab", "enter"])
+        merged = _merge_repeats(["tab", "tab"])
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(format_nav_line(merged), "[Tab*2]")
+
     def test_legacy_token_list_is_a_fresh_mutable_adapter(self) -> None:
         first = parse_nav_line("[Tab][Enter]")
         first.clear()

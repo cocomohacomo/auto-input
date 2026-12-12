@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from src.domain import key_names
 from src.domain.key_chord import chord_token
-from src.domain.nav_parse import format_nav_line
+from src.domain.nav_parse import format_nav_line, parse_nav_commands
 from src.domain.nav_parse.actions import (
     ACTION_CLICK,
     ACTION_SCROLL,
@@ -207,9 +207,8 @@ def _format_key(name: str) -> str:
 
 
 def _parse_one(text: str) -> list[str]:
-    from src.domain.nav_parse import parse_nav_line
-
-    return parse_nav_line(text)
+    """公開・保存形式は文字列のまま返し、正規parserだけCommandを使う。"""
+    return [command.token for command in parse_nav_commands(text)]
 
 
 def _merge_repeats(tokens: list[str]) -> list[str]:
@@ -225,10 +224,11 @@ def _merge_repeats(tokens: list[str]) -> list[str]:
     result: list[str] = []
     for token, count in zip(merged, counts):
         if count > 1:
-            from src.domain.nav_parse import parse_nav_line
-
             label = format_nav_line([token])[1:-1]
-            result.extend(parse_nav_line(f"[{label}*{count}]"))
+            result.extend(
+                command.token
+                for command in parse_nav_commands(f"[{label}*{count}]")
+            )
         else:
             result.append(token)
     return result

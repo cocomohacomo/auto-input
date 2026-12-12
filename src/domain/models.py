@@ -198,6 +198,8 @@ class InputStep:
     """実行対象 1 フロー分の処理。"""
 
     order: int
+    # 文字列を維持: token index / loop jump / UI参照の互換境界。
+    # 実行側はブロック開始時にCommand列へ一度だけ解析する。
     tokens: list[str]
     flow_control: FlowControl | None = None
 
