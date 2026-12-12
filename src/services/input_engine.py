@@ -49,7 +49,6 @@ from src.domain.loop_control import (
 from src.domain.nav_parse import (
     current_row_token_action,
     current_row_token_amount,
-    is_current_row_token,
     is_clipboard_update_hotkey,
     is_image_token,
     is_loop_rows_token,
