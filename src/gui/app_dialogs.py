@@ -112,6 +112,25 @@ class AppDialogsMixin(AppHost):
             )
         )
 
+    def _ask_run_confirm(self, message: str) -> bool:
+        """[Confirm]: 実行を止めて人に確かめる。OK で続け、キャンセルで終了する。"""
+        root = self.root
+        keep_topmost = bool(self.controller.state.always_on_top)
+        try:
+            root.attributes("-topmost", True)
+            root.lift()
+            root.focus_force()
+            return bool(
+                messagebox.askokcancel(
+                    "実行の確認",
+                    f"{message}\n\nOK で続けます。キャンセルで実行を終了します。",
+                    icon=messagebox.QUESTION,
+                    parent=root,
+                )
+            )
+        finally:
+            root.attributes("-topmost", keep_topmost)
+
     def _apply_imported_view(self) -> None:
         """インポート後の最前面と列幅を画面へ反映する。"""
         state = self.controller.state
@@ -166,6 +185,7 @@ class AppDialogsMixin(AppHost):
             ime_off_on_start=state.ime_off_on_start,
             restore_clipboard=state.restore_clipboard,
             error_screenshot=state.error_screenshot,
+            output_folder=state.output_folder,
             trigger_command=state.trigger_command,
             command_interval_ms=state.command_interval_ms,
             max_skip_count=state.max_skip_count,

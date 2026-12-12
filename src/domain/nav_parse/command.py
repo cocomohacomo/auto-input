@@ -20,6 +20,8 @@ from src.domain.nav_parse.tokens import (
     is_current_row_token,
     is_current_sheet_token,
     is_data_token,
+    is_join_token,
+    join_template,
     is_delay_token,
     image_token_miss_mode,
     image_token_parts,
@@ -27,6 +29,7 @@ from src.domain.nav_parse.tokens import (
     is_loop_end_token,
     is_loop_start_token,
     is_loop_rows_token,
+    loop_rows_empty_column,
     loop_token_count,
     is_now_token,
     is_skip_token,
@@ -48,6 +51,7 @@ class CommandKind(Enum):
     NOW = "now"  # 日時
     CURRENT_SHEET = "current_sheet"
     DATA = "data"  # データファイルの値（[Table] / [Data]）
+    JOIN = "join"  # いまの行の列をつなげた値（[Join:"{1} {2}"]）
     IMAGE = "image"  # 画像をクリック
     WAIT_IMAGE = "wait_image"  # 画像が出るまで待つ
     DELAY = "delay"  # この後の送信間隔
@@ -85,11 +89,19 @@ class Command:
     loop_rows: bool = False
     # LOOP_START: -1 は上限なし、0 は本体を実行しない。
     loop_count: int = 0
+    # LOOP_START（行ループ）: この列が空の行だけ回す。0 は絞り込みなし。
+    loop_empty_column: int = 0
 
     @property
     def is_value(self) -> bool:
         """入力先へ値（文字列）を送るコマンドか。"""
-        return self.kind in (CommandKind.TEXT, CommandKind.NOW, CommandKind.CURRENT_SHEET, CommandKind.DATA)
+        return self.kind in (
+            CommandKind.TEXT,
+            CommandKind.NOW,
+            CommandKind.CURRENT_SHEET,
+            CommandKind.DATA,
+            CommandKind.JOIN,
+        )
 
 
 def to_command(token: str) -> Command:
@@ -97,6 +109,8 @@ def to_command(token: str) -> Command:
     inner, _prefix_mode = split_send_mode(token)
     mode = value_send_mode(token)
     each = value_send_each(token)
+    if is_join_token(inner):
+        return Command(CommandKind.JOIN, token, send_mode=mode, send_each=each, text=join_template(token))
     if is_text_token(inner):
         return Command(CommandKind.TEXT, token, send_mode=mode, send_each=each, text=text_token_content(inner))
     if is_now_token(inner):
@@ -138,6 +152,7 @@ def to_command(token: str) -> Command:
             token,
             loop_rows=is_loop_rows_token(token),
             loop_count=0 if is_loop_rows_token(token) else loop_token_count(token),
+            loop_empty_column=loop_rows_empty_column(token),
         )
     if is_loop_end_token(token):
         return Command(CommandKind.LOOP_END, token)

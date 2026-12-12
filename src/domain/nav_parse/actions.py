@@ -35,6 +35,16 @@ ACTION_DRAG = "drag"
 ACTION_SCROLL = "scroll"
 ACTION_SAVE = "save"
 ACTION_LOAD = "load"
+ACTION_CONFIRM = "confirm"
+ACTION_SCREENSHOT = "screenshot"
+ACTION_WRITE_BACK = "writeback"
+ACTION_WAIT_WINDOW_GONE = "waitwindowgone"
+# [Confirm] / [Screenshot] は引数なしでも書ける。
+NO_ARG_ACTIONS = frozenset({ACTION_CONFIRM, ACTION_SCREENSHOT})
+MAX_CONFIRM_LEN = 200
+MAX_SCREENSHOT_NAME_LEN = 80
+MAX_WRITE_BACK_LEN = 1000
+_BAD_FILE_CHARS = set('\\/:*?"<>|')
 
 CLICK_MODES = ("left", "right", "double")
 MAX_WAIT_MS = 600_000
@@ -180,6 +190,36 @@ def _check_name(kind: str) -> Callable[[list[str]], str | None]:
     return check
 
 
+def _check_confirm(args: list[str]) -> str | None:
+    if len(args) > 1 or (args and len(args[0]) > MAX_CONFIRM_LEN):
+        return f'[Confirm] または [Confirm:"確認の文"] と書いてください（{MAX_CONFIRM_LEN} 文字まで）'
+    return None
+
+
+def _check_screenshot(args: list[str]) -> str | None:
+    if len(args) > 1:
+        return '[Screenshot] または [Screenshot:"ファイル名"] と書いてください'
+    if args:
+        name = args[0].strip()
+        if not name or len(name) > MAX_SCREENSHOT_NAME_LEN or any(ch in _BAD_FILE_CHARS for ch in name):
+            return (
+                "ファイル名に \\ / : * ? \" < > | は使えません"
+                f"（{MAX_SCREENSHOT_NAME_LEN} 文字まで。{{行}} {{日付}} {{時刻}} {{フロー}} を置き換えます）"
+            )
+    return None
+
+
+def _check_write_back(args: list[str]) -> str | None:
+    if not 1 <= len(args) <= 2 or not _NAME_RE.match(args[0]):
+        return (
+            '[WriteBack:項目名] または [WriteBack:項目名,"書く文字"] と書いてください'
+            "（項目名は空白・カンマ・括弧・引用符を含まない 32 文字まで）"
+        )
+    if len(args) == 2 and len(args[1]) > MAX_WRITE_BACK_LEN:
+        return f"書く文字は {MAX_WRITE_BACK_LEN} 文字までです"
+    return None
+
+
 def _ints(args: list[str]) -> list[str]:
     return [str(int(value)) if _INT_RE.match(value) else value for value in args]
 
@@ -259,6 +299,34 @@ ACTION_SPECS: dict[str, ActionSpec] = {
             _ints,
             lambda a: f"[Scroll:{a[0]}]",
         ),
+        ActionSpec(
+            ACTION_WAIT_WINDOW_GONE,
+            "WaitWindowGone",
+            _check_wait("WaitWindowGone", title=True),
+            _wait_normalize,
+            lambda a: f"[WaitWindowGone:{_quote(a[0])}" + (f",{a[1]}" if len(a) > 1 else "") + "]",
+        ),
+        ActionSpec(
+            ACTION_CONFIRM,
+            "Confirm",
+            _check_confirm,
+            lambda a: [a[0]] if a and a[0].strip() else [],
+            lambda a: f"[Confirm:{_quote(a[0])}]" if a else "[Confirm]",
+        ),
+        ActionSpec(
+            ACTION_SCREENSHOT,
+            "Screenshot",
+            _check_screenshot,
+            lambda a: [a[0].strip()] if a else [],
+            lambda a: f"[Screenshot:{_quote(a[0])}]" if a else "[Screenshot]",
+        ),
+        ActionSpec(
+            ACTION_WRITE_BACK,
+            "WriteBack",
+            _check_write_back,
+            lambda a: [a[0], *([a[1]] if len(a) == 2 else [])],
+            lambda a: f"[WriteBack:{a[0]}" + (f",{_quote(a[1])}" if len(a) > 1 else "") + "]",
+        ),
         ActionSpec(ACTION_SAVE, "Save", _check_name("Save"), lambda a: [a[0]], lambda a: f"[Save:{a[0]}]"),
         ActionSpec(ACTION_LOAD, "Load", _check_name("Load"), lambda a: [a[0]], lambda a: f"[Load:{a[0]}]"),
     )
@@ -266,13 +334,15 @@ ACTION_SPECS: dict[str, ActionSpec] = {
 _BY_LABEL = {spec.label.casefold(): spec for spec in ACTION_SPECS.values()}
 
 
-def _split_name(inner: str) -> tuple[ActionSpec, str] | None:
+def _split_name(inner: str) -> tuple[ActionSpec, str | None] | None:
     head, sep, body = inner.strip().partition(":")
-    if not sep:
-        return None
     spec = _BY_LABEL.get(head.strip().casefold())
     if spec is None:
         return None
+    if not sep:
+        if spec.name not in NO_ARG_ACTIONS:
+            return None
+        return spec, None
     return spec, body
 
 
@@ -282,7 +352,7 @@ def parse_action_inner(inner: str) -> str | None:
     if found is None:
         return None
     spec, body = found
-    args = split_action_args(body)
+    args = [] if body is None else split_action_args(body)
     if args is None or spec.check(args) is not None:
         return None
     return action_token(spec.name, *spec.normalize(args))
@@ -294,7 +364,7 @@ def action_bracket_error(inner: str) -> str | None:
     if found is None:
         return None
     spec, body = found
-    args = split_action_args(body)
+    args = [] if body is None else split_action_args(body)
     if args is None:
         return f"[{spec.label}:…] の引用符の対応が不正です"
     return spec.check(args)

@@ -205,6 +205,9 @@ class RunControlMixin(ControllerHost):
             step_mode=self.state.step_mode,
             start_flow_index=self._start_step_index(),
             error_screenshot_dir=self._error_screenshot_dir(),
+            output_dir=self._output_dir(),
+            scenario_name=self.state.scenario_name,
+            data_file=self.state.excel_path,
         )
 
     def _start_step_index(self) -> int:
@@ -224,6 +227,14 @@ class RunControlMixin(ControllerHost):
             if step.order >= target + 1:
                 return index
         return 0
+
+    def _output_dir(self) -> str:
+        """[Screenshot] / [WriteBack] の出力フォルダ。設定が空ならデータフォルダの output。"""
+        if self.state.output_folder:
+            return self.state.output_folder
+        from src.paths import config_path
+
+        return str(config_path().parent / "output")
 
     def _error_screenshot_dir(self) -> str:
         if not self.state.error_screenshot:
