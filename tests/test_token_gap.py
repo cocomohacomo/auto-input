@@ -5,7 +5,9 @@
 """
 
 import unittest
+from unittest.mock import patch
 
+from src.domain.nav_parse.command import CommandKind, to_commands
 from src.domain.models import ExcelData, ExecutionContext, InputStep, WindowTarget
 from src.domain.nav_parse import parse_nav_line
 from src.services.input_engine import InputEngine, _TokenGap
@@ -133,6 +135,42 @@ class TestAbortCheckAfterWait(unittest.TestCase):
             control=None,
         )
         self.assertEqual(recorder.log, ["check", "tab", 500, "check", "enter"])
+
+
+class TestTypedExecutorBoundary(unittest.TestCase):
+    """PL-19B: token blockを一度だけCommand化し、実行handlerへ渡す。"""
+
+    def test_command_conversion_occurs_once_and_action_receives_command(self) -> None:
+        engine = InputEngine()
+        tokens = parse_nav_line("[Tab]")
+        steps = [InputStep(order=1, tokens=tokens)]
+        captured: list[object] = []
+
+        def record(command: object, *_args: object, **_kwargs: object) -> tuple[str, None, None]:
+            captured.append(command)
+            return "continue", None, None
+
+        with (
+            patch("src.services.input_engine.to_commands", wraps=to_commands) as convert,
+            patch.object(engine, "_run_action", side_effect=record),
+        ):
+            engine._execute_token_block(
+                tokens,
+                0,
+                len(tokens),
+                INTERVAL,
+                target=WindowTarget(hwnd=0, title=""),
+                context=ExecutionContext(image_templates={}),
+                steps=steps,
+                pc=0,
+                control=None,
+            )
+
+        self.assertEqual(convert.call_count, 1)
+        self.assertEqual(len(captured), 1)
+        command = captured[0]
+        self.assertEqual(getattr(command, "kind", None), CommandKind.KEY)
+        self.assertEqual(getattr(command, "token", None), "tab")
 
 
 class TestTokenGapUnit(unittest.TestCase):
