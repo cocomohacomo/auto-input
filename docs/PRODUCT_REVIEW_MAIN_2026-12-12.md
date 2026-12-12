@@ -4,11 +4,11 @@
 
 - Repository: `cocomohacomo/auto-input`
 - Branch: `main`
-- Reviewed commit: `37ac3d499682d5f1cd239c3d64423c498edd2105`
+- Reviewed commit: `e71d0d2dec43ae1c4d250fb8c2c009298b4c70ca`
 - Product version: `2.9.0`
 - Review type: 機能拡張を除外した、製品品質・堅牢性・セキュリティ・データ保全・性能・並行性・保守性・テスト・ビルド運用のレビュー
 - 主要対象: `src/` 全体のうちデータ読込、設定/ログ、GUI dispatcher、Win32 lifecycle、画像decode/match、build/CI、および既存レビュー文書
-- この文書はコードレビューと改善計画であり、ここに記載した対策を実装済みとは扱わない。
+- この文書はレビュー基準時点の指摘と改善計画を記録する。後続の実装状況は末尾の実装追補を参照し、実機検証項目はCI合格と分離する。
 
 **総合判定: 基本アーキテクチャと自動検証基盤は良好。ただし、ログの個人情報保護、起動時の二重起動防止、データフォルダ移行、共有データの並行アクセス、入力サイズ上限、画像処理の実メモリ予算、CI供給網の再現性に、製品レベルで先に解消すべき項目が残る。**
 
@@ -520,3 +520,23 @@ main commit `4501897` はPR #40のマージコミット。PR CI Run `48810560916
 - 「性能改善」は同一環境・同一データ・同一計測方法の変更前後比較がある場合にのみ主張する。
 
 **進捗（2026-12-12、main `37ac3d4`）:** PL-01はPR #42、PL-02/03/15およびPL-04/05/06/07/08/10/11/13/14はPR #46、PL-09/12はPR #47でmainへ反映済み。PL-12のLinux benchmarkでは10,001範囲のmiss p50が旧方式0.465msから新方式0.046msへ、100,001範囲では5.059msから0.496msへ改善。Stage 2は完了。Stage 3を開始し、最初にPL-16（Actions SHA pinとCIツール固定）を実施中。
+
+
+## 10. 実装追補（2026-12-12、branch fix/product-hardening-non-device）
+
+### 実装済み（CI検証待ち）
+- P1-01: app log / debug logの任意文字列フィールドに message、window_title、title、text、value、clipboard、command、token、urlを追加し、値をredaction。合成秘密文字列を使ったdebug stdout漏えい回帰テストを追加。
+- P1-02: InputRecorder.stop() はWM_QUIT送信を再試行し、thread終了とUnhookWindowsHookEx成功を確認できない場合に例外を返す。RecordingMixinは停止成功後にだけ記録状態・参照を解除し、アプリ終了時も記録停止に失敗した場合は終了を中断する。
+- P2-供給網: requirements-build.txt全体を対象とするpip-auditをCIへ追加。
+- CI push対象に本ブランチを追加。
+
+### 未実装・要追加作業
+- MainThreadDispatcher重要通知の飽和時配信保証は、UIスレッド待機とのデッドロック条件を既存テストで保護しているため、単純なblocking backpressureへ戻さない。通知拒否時の代替経路を別途設計し、重要通知を失わないことを自動テストで証明する必要がある。
+- Excel巨大ブックの実RSS閾値、NCC timeout後のnative workerの実リソース残留、長時間のRSS/GDI/User handle、繰返しフック競合は合成CIのみで実機合格としない。
+- 現在の実装ブランチのLinux/Windows CIおよびmain反映後CIは未確認。
+
+### 実機検証として残す項目
+- DPI / 複数モニター / 4K実キャプチャ精度・ピークRSS
+- 実アプリへのSendInput、IME、UIPI、仮想デスクトップ、foreground追従
+- 実環境での長時間CPU/RSS/GDI/User handle
+- 署名・SmartScreen・ウイルス対策・インストール先ACL
