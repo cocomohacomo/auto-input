@@ -57,6 +57,18 @@ class TestTypedCommand(unittest.TestCase):
             commands = parse_nav_commands(line)
             self.assertEqual(format_commands(commands), format_nav_line(parse_nav_line(line)))
 
+    def test_key_chord_and_image_payloads_are_parsed_once(self) -> None:
+        commands = parse_nav_commands("[Tab*3][Ctrl+C][Image:1,rest][WaitImage:2]")
+        self.assertEqual([item.kind for item in commands], [
+            CommandKind.KEY, CommandKind.CHORD, CommandKind.IMAGE, CommandKind.WAIT_IMAGE,
+        ])
+        key, chord, image, wait_image = commands
+        self.assertEqual((key.key, key.repeat), ("tab", 3))
+        self.assertEqual((chord.chord_hold, chord.chord_actions), (("ctrl",), ("c",)))
+        self.assertTrue(chord.clipboard_update)
+        self.assertEqual((image.image_template_id, image.image_miss_mode), ("1", "rest"))
+        self.assertEqual((wait_image.image_template_id, wait_image.image_miss_mode), ("2", ""))
+
     def test_legacy_token_list_is_a_fresh_mutable_adapter(self) -> None:
         first = parse_nav_line("[Tab][Enter]")
         first.clear()
