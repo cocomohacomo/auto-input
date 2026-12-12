@@ -542,3 +542,9 @@ main commit `4501897` はPR #40のマージコミット。PR CI Run `48810560916
 - 実アプリへのSendInput、IME、UIPI、仮想デスクトップ、foreground追従
 - 実環境での長時間CPU/RSS/GDI/User handle
 - 署名・SmartScreen・ウイルス対策・インストール先ACL
+
+
+### main反映記録
+- main fast-forward: `e71d0d2` → `4ed0522acd4034956d1e2e107df257c2c7f5f8c5`（2026-12-12）。
+- 反映直前の対象コミットCI Run #282（Linux / Windows、テスト・性能benchmark・依存監査・Windows exe build/self-check）は両方success。
+- main反映後の最終CIはこの追補コミットに対する新規Runで再確認する。
