@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+from src.domain.nav_parse.command import CommandKind
+
 from src.domain.key_chord import (
     chord_token,
     is_chord_token,
