@@ -40,7 +40,10 @@ def safe_log_fields(fields: dict[str, Any]) -> dict[str, Any]:
     """例外文字列・tracebackなど、任意の入力値を含み得る項目を伏せる。"""
     safe: dict[str, Any] = {}
     for key, value in fields.items():
-        if key.casefold() in {"error", "exception", "traceback"}:
+        if key.casefold() in {
+            "error", "exception", "traceback", "message", "window_title",
+            "title", "text", "value", "clipboard", "command", "token", "url",
+        }:
             safe[key] = "<redacted>"
         else:
             safe[key] = value
