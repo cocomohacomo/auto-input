@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 
-from src.domain.key_chord import is_chord_token
+from src.domain.key_chord import is_chord_token, parse_chord_token
 from src.domain.nav_parse.actions import action_parts, is_action_token
 from src.domain.nav_parse.tokens import (
     delay_token_ms,
@@ -21,6 +21,8 @@ from src.domain.nav_parse.tokens import (
     is_current_sheet_token,
     is_data_token,
     is_delay_token,
+    image_token_miss_mode,
+    image_token_parts,
     is_image_token,
     is_loop_end_token,
     is_loop_start_token,
@@ -33,6 +35,7 @@ from src.domain.nav_parse.tokens import (
     text_token_content,
     value_send_mode,
 )
+from src.domain.nav_parse.parse_keys import key_token_base, key_token_repeat
 
 
 class CommandKind(Enum):
@@ -67,6 +70,14 @@ class Command:
     # TEXT: 送る文字列 / DELAY: ミリ秒
     text: str = ""
     ms: int = 0
+    # KEY / CHORD: 解析済みキー情報。IMAGE: テンプレートIDと不一致時の動作。
+    key: str = ""
+    repeat: int = 1
+    chord_hold: tuple[str, ...] = field(default_factory=tuple)
+    chord_actions: tuple[str, ...] = field(default_factory=tuple)
+    clipboard_update: bool = False
+    image_template_id: str = ""
+    image_miss_mode: str = ""
 
     @property
     def is_value(self) -> bool:
@@ -90,9 +101,21 @@ def to_command(token: str) -> Command:
         name, args = action_parts(token)
         return Command(CommandKind.ACTION, token, action=name, args=tuple(args))
     if is_wait_image_token(token):
-        return Command(CommandKind.WAIT_IMAGE, token)
+        image_id = image_token_parts(token)[0]
+        return Command(
+            CommandKind.WAIT_IMAGE,
+            token,
+            image_template_id=image_id,
+            image_miss_mode=image_token_miss_mode(token),
+        )
     if is_image_token(token):
-        return Command(CommandKind.IMAGE, token)
+        image_id = image_token_parts(token)[0]
+        return Command(
+            CommandKind.IMAGE,
+            token,
+            image_template_id=image_id,
+            image_miss_mode=image_token_miss_mode(token),
+        )
     if is_delay_token(token):
         return Command(CommandKind.DELAY, token, ms=delay_token_ms(token))
     if is_current_row_token(token):
@@ -106,8 +129,21 @@ def to_command(token: str) -> Command:
     if is_loop_end_token(token):
         return Command(CommandKind.LOOP_END, token)
     if is_chord_token(token):
-        return Command(CommandKind.CHORD, token)
-    return Command(CommandKind.KEY, token)
+        chord = parse_chord_token(token)
+        return Command(
+            CommandKind.CHORD,
+            token,
+            key=token,
+            chord_hold=chord.hold,
+            chord_actions=chord.actions,
+            clipboard_update=chord.updates_clipboard,
+        )
+    return Command(
+        CommandKind.KEY,
+        token,
+        key=key_token_base(token),
+        repeat=key_token_repeat(token),
+    )
 
 
 def to_commands(tokens: list[str]) -> list[Command]:
