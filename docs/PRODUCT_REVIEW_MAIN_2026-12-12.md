@@ -401,9 +401,9 @@ main commit `4501897` はPR #40のマージコミット。PR CI Run `48810560916
 **実装開始（branch `build/pl-18-reproducible-manifest`）**
 - `tools/write_build_manifest.py` を追加。OS/release/architecture、Python実装・patch version、pip version、source commit、requirements lock SHA-256、インストール済みdistribution/versionを記録する。
 - Manifestは `dist/build-manifest.json` にUTF-8 JSONとして出力し、timestamp/絶対パスは含めない。依存入力の追跡可能性を改善するが、bit-for-bit再現性は主張しない。
-- `build_exe.py --clean-env` はpip 26.3.1を先に固定してからbuild lockを導入し、ビルド成功後にmanifestを生成する。
+- `build_exe.py --clean-env` は毎回venvを再作成し、pip 26.3.1を先に固定してからbuild lockを導入し、ビルド成功後にmanifestを生成する。既存venvの残留依存を排除する。
 - `tests/test_build_manifest.py` を追加し、lock hash、環境情報、commit、パス非記録、git情報欠落時の動作を検証する。
-- CIのPython patch pinとmanifest artifact検証はPL-17のmain反映後にworkflowへ追加し、Linux/Windows両方で検証する。
+- CIはPython 3.12.10をLinux/Windowsで固定し、Linux manifest生成とWindows clean-env buildの双方でcommit・Python patch・lock hash・非bit-for-bit宣言を検証する。
 
 ## 6. アーキテクチャ・保守性・テスト品質
 
