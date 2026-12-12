@@ -693,6 +693,7 @@ class TestInputEngine(unittest.TestCase):
         mock_execute.assert_called_once_with(
             tokens[0],
             unittest.mock.ANY,
+            command=unittest.mock.ANY,
             ui_invoke=unittest.mock.ANY,
         )
         sent.assert_called_once_with(1, "stop")
