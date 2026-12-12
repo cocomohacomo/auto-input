@@ -24,8 +24,6 @@ from src.domain.nav_parse.tokens import (
     pick_column_qualifiers,
     _each_key_name,
     _split_mode_and_kind,
-    is_loop_end_token,
-    is_loop_start_token,
 )
 from src.domain.nav_parse.parse_keys import (
     _parse_caret_modifiers,
