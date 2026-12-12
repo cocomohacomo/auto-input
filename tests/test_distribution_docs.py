@@ -22,8 +22,8 @@ def _load_generator():
 
 def _normalize_html_layout(source: str) -> str:
     """Ignore formatting-only whitespace between HTML tags."""
-    source = source.replace("\\r\\n", "\\n")
-    return re.sub(r">\\s+<", "><", source).strip()
+    source = source.replace("\r\n", "\n")
+    return re.sub(r">\s+<", "><", source).strip()
 
 
 def test_unified_guide_is_generated_from_both_authoring_sources():
