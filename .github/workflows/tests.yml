@@ -72,6 +72,7 @@ jobs:
         # 実際に exe を作り、画面を開かずに主要な部品が動くかを確かめる（--self-check）。
         run: |
           python build_exe.py --clean-env
+          if ($LASTEXITCODE -ne 0) { throw "build_exe.py failed with exit code $LASTEXITCODE" }
           if (-not (Test-Path dist\build-manifest.json)) { throw "build manifest missing" }
           python -c "import hashlib,json,os,pathlib; m=json.loads(pathlib.Path('dist/build-manifest.json').read_text(encoding='utf-8')); assert m['schema_version']==1; assert m['source_commit']==os.environ['GITHUB_SHA']; assert m['python']['version']=='3.12.10'; assert m['lockfiles']['requirements.lock']==hashlib.sha256(pathlib.Path('requirements.lock').read_bytes()).hexdigest(); assert m['lockfiles']['requirements-build.txt']==hashlib.sha256(pathlib.Path('requirements-build.txt').read_bytes()).hexdigest(); assert m['reproducibility']['bit_for_bit_binary_reproducibility_claimed'] is False"
           $p = Start-Process -FilePath dist\Auto-Input.exe -ArgumentList '--self-check' -Wait -PassThru
