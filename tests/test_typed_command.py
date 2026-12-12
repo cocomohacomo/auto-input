@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 
 from src.domain.nav_catalog import NAV_COMMAND_CATALOG
-from src.domain.nav_parse import parse_nav_line
+from src.domain.nav_parse import format_commands, format_nav_line, parse_nav_commands, parse_nav_line
 from src.domain.nav_parse.command import CommandKind, to_command, to_commands
 
 
@@ -35,12 +35,32 @@ class TestTypedCommand(unittest.TestCase):
 
     def test_every_catalog_example_has_a_kind_and_keeps_its_token(self) -> None:
         for suggestion in NAV_COMMAND_CATALOG:
-            for token in parse_nav_line(suggestion.token):
-                command = to_command(token)
+            commands = parse_nav_commands(suggestion.token)
+            self.assertEqual([item.token for item in commands], parse_nav_line(suggestion.token))
+            for command in commands:
                 self.assertIs(type(command.kind), CommandKind)
-                self.assertEqual(command.token, token)
-                if ":" in token and command.kind is CommandKind.KEY:
-                    self.fail(f"{suggestion.token} の {token} が単独キーに分類された")
+                if ":" in command.token and command.kind is CommandKind.KEY:
+                    self.fail(f"{suggestion.token} の {command.token} が単独キーに分類された")
+
+    def test_typed_parser_and_formatter_match_legacy_adapter(self) -> None:
+        examples = (
+            "[Tab][Win+Up]",
+            '[Run:"a.exe","-x"],[Click:1,2]',
+            '["日本語, カンマ"]',
+            "[Table:1,type,each=Tab]",
+            "[Image:1,skip],[WaitImage:2,rest]",
+            "[Loop:2],[Tab],[EndLoop]",
+            "^c",
+            "[Now:yyyyMMdd],[CurrentSheet]",
+        )
+        for line in examples:
+            commands = parse_nav_commands(line)
+            self.assertEqual(format_commands(commands), format_nav_line(parse_nav_line(line)))
+
+    def test_legacy_token_list_is_a_fresh_mutable_adapter(self) -> None:
+        first = parse_nav_line("[Tab][Enter]")
+        first.clear()
+        self.assertEqual(parse_nav_line("[Tab][Enter]"), ["tab", "enter"])
 
 
 if __name__ == "__main__":
