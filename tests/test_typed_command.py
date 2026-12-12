@@ -80,6 +80,30 @@ class TestTypedCommand(unittest.TestCase):
         self.assertEqual(find_command_loop_end(nested, 0), 5)
         self.assertEqual(find_command_loop_end(nested, 2), 4)
 
+    def test_typed_loop_validation_matches_string_adapters(self) -> None:
+        from src.domain.loop_control import (
+            count_loop_wraps_rows_error,
+            count_loop_wraps_rows_error_commands,
+            unlimited_loop_without_action_error,
+            unlimited_loop_without_action_error_commands,
+        )
+
+        count_lines = ["[Loop:2]", "[LoopRows]", "[EndLoop]", "[EndLoop]"]
+        typed_count = [parse_nav_commands(line) for line in count_lines]
+        legacy_count = [parse_nav_line(line) for line in count_lines]
+        self.assertEqual(
+            count_loop_wraps_rows_error_commands(typed_count),
+            count_loop_wraps_rows_error(legacy_count),
+        )
+
+        unlimited_lines = ["[Loop]", "[50]", "[EndLoop]"]
+        typed_unlimited = [parse_nav_commands(line) for line in unlimited_lines]
+        legacy_unlimited = [parse_nav_line(line) for line in unlimited_lines]
+        self.assertEqual(
+            unlimited_loop_without_action_error_commands(typed_unlimited),
+            unlimited_loop_without_action_error(legacy_unlimited),
+        )
+
     def test_recording_helpers_keep_string_token_compatibility(self) -> None:
         from src.domain.recording import _merge_repeats, _parse_one
 
