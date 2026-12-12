@@ -23,6 +23,17 @@ class TestNavValidation(unittest.TestCase):
         self.assertTrue(result.ok)
         self.assertEqual(result.normalized, "[Ctrl+C]")
 
+    def test_validation_formats_through_typed_commands(self) -> None:
+        for source, expected in (
+            ("[Tab][Enter]", "[Tab],[Enter]"),
+            ("[Repeat:2],[Tab],[EndRepeat]", "[Loop:2],[Tab],[EndLoop]"),
+            ("[Image:1,skip]", "[Image:1,skip]"),
+        ):
+            with self.subTest(source=source):
+                result = validate_nav_line(source)
+                self.assertTrue(result.ok, result.error_message)
+                self.assertEqual(result.normalized, expected)
+
     def test_validate_stream_error(self) -> None:
         result = validate_nav_line("invalid")
         self.assertFalse(result.ok)
