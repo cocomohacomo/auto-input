@@ -382,6 +382,7 @@ main commit `4501897` はPR #40のマージコミット。PR CI Run `48810560916
 - Windows CIにbuild依存ツリー監査を追加し、
   `pip-audit -r requirements-build.txt` でruntime + PyInstaller + 推移依存を監査する。
 - CIツール自体も `pip-audit -r requirements-ci.txt` で推移依存まで監査する。
+- 初回Windows実行ではpip-requirements-parserがOS既定のcp1252でUTF-8のrequirementsを読み、非ASCIIコメントでUnicodeDecodeErrorとなった。監査コマンドのstepに `PYTHONUTF8=1` を設定し、requirementsのUTF-8読み込みをOS間で統一した（修正commit `ed40495`）。
 - `--no-deps` は付けず、依存閉包全体を対象とする。Windows側で実際に使うビルド依存グラフを監査するため、Linux専用jobに誤ったWindows-only package resolutionを持ち込まない。
 - 既存Linux runtime監査は軽量な直接依存監査として維持し、監査範囲の役割を分離する。
 
@@ -519,4 +520,4 @@ main commit `4501897` はPR #40のマージコミット。PR CI Run `48810560916
 - SQLite、DB、sidecar、一時DBは引き続き不採用。
 - 「性能改善」は同一環境・同一データ・同一計測方法の変更前後比較がある場合にのみ主張する。
 
-**進捗（2026-12-12、main `1445b9c`）:** Stage 2は完了。PL-16はPR #48でmainへ反映済み（Actions SHA pin、CIツール固定、Linux/Windows全CI成功）。PL-17はPR #49でbuild/CI依存の推移依存脆弱性監査を追加中。
+**進捗（2026-12-12、main `1445b9c`）:** Stage 2は完了。PL-16はPR #48でmainへ反映済み（Actions SHA pin、CIツール固定、Linux/Windows全CI成功）。PL-17はPR #49でbuild/CI依存の推移依存脆弱性監査を追加中。Windows cp1252/UTF-8の読込失敗を `PYTHONUTF8=1` で修正し、再CIで監査結果を確認する。
