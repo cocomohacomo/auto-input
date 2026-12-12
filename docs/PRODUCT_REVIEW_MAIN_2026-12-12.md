@@ -398,6 +398,13 @@ main commit `4501897` はPR #40のマージコミット。PR CI Run `48810560916
 - まずPython patch、pip、build依存を固定し、ビルドmanifest（OS/Python/依存lock/commit）を成果物へ記録する。
 - bit-for-bit再現を求める場合は時刻・パス・PyInstaller archive差分も検証してから宣言する。
 
+**実装開始（branch `build/pl-18-reproducible-manifest`）**
+- `tools/write_build_manifest.py` を追加。OS/release/architecture、Python実装・patch version、pip version、source commit、requirements lock SHA-256、インストール済みdistribution/versionを記録する。
+- Manifestは `dist/build-manifest.json` にUTF-8 JSONとして出力し、timestamp/絶対パスは含めない。依存入力の追跡可能性を改善するが、bit-for-bit再現性は主張しない。
+- `build_exe.py --clean-env` はpip 26.3.1を先に固定してからbuild lockを導入し、ビルド成功後にmanifestを生成する。
+- `tests/test_build_manifest.py` を追加し、lock hash、環境情報、commit、パス非記録、git情報欠落時の動作を検証する。
+- CIのPython patch pinとmanifest artifact検証はPL-17のmain反映後にworkflowへ追加し、Linux/Windows両方で検証する。
+
 ## 6. アーキテクチャ・保守性・テスト品質
 
 ### PL-19 [P2] 型付きCommandと文字列tokenの二重表現が残る
