@@ -25,7 +25,7 @@ from src.domain.empty_data_policy import (
 from src.domain.models import ExecutionContext, InputStep, WindowTarget
 from src.domain.nav_parse import format_nav_line
 from src.domain.nav_parse.constants import IMAGE_MISS_REST, WAIT_IMAGE_PREFIX
-from src.domain.nav_parse.command import Command, CommandKind, to_commands
+from src.domain.nav_parse.command import Command, CommandKind, to_command, to_commands
 from src.domain.nav_parse.actions import (
     ACTION_CLICK,
     ACTION_DRAG,
