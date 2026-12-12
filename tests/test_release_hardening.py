@@ -63,19 +63,22 @@ class TestReleaseHardening(unittest.TestCase):
         )
         completed: list[int] = []
         self.assertTrue(dispatcher.post(lambda: completed.append(1), important=True))
-        self.assertTrue(dispatcher.post(lambda: completed.append(2), important=True))
         accepted: list[bool] = []
 
-        def producer() -> None:
+        def producer(value: int) -> None:
             accepted.append(
-                dispatcher.post(lambda: completed.append(3), important=True)
+                dispatcher.post(lambda: completed.append(value), important=True)
             )
 
-        worker = threading.Thread(target=producer)
-        worker.start()
-        worker.join(timeout=1)
-        self.assertFalse(worker.is_alive(), "important queue saturation blocked a worker")
-        self.assertEqual(accepted, [False])
+        overflow_worker = threading.Thread(target=producer, args=(2,))
+        overflow_worker.start()
+        overflow_worker.join(timeout=1)
+        self.assertFalse(overflow_worker.is_alive())
+        rejected_worker = threading.Thread(target=producer, args=(3,))
+        rejected_worker.start()
+        rejected_worker.join(timeout=1)
+        self.assertFalse(rejected_worker.is_alive(), "important queue saturation blocked a worker")
+        self.assertEqual(accepted, [True, False])
         self.assertEqual(dispatcher.rejected_important_count, 1)
         self.assertEqual(dispatcher.run_pending(), 2)
         self.assertEqual(completed, [1, 2])
