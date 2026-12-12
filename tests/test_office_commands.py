@@ -214,6 +214,22 @@ class TestLoopRowsEmpty(unittest.TestCase):
         run_block(quiet_engine(sent), '[LoopRows:empty=2],[Table:1],[EndLoop],["end"]', context)
         self.assertEqual(sent, [])
 
+    def test_flow_level_loop_rows_visits_only_empty_column_rows(self) -> None:
+        context = context_with([["a", "済"], ["b", ""], ["c", "済"], ["d", " "]])
+        engine = quiet_engine([])
+        frames = []
+        command = to_command(parse_nav_line("[LoopRows:empty=2]")[0])
+
+        self.assertEqual(engine._start_loop(command, 1, 3, frames, context), 1)
+        visited = [context.current_row_index]
+        while frames:
+            next_pc, again = engine._finish_loop_lap(frames, context)
+            if again:
+                visited.append(context.current_row_index)
+            else:
+                self.assertEqual(next_pc, 4)
+        self.assertEqual(visited, [1, 3])
+
     def test_notation(self) -> None:
         self.assertEqual(roundtrip("[LoopRows:empty=5]"), "[LoopRows:empty=5]")
         self.assertIsNotNone(nav_line_error("[LoopRows:empty=0]"))
