@@ -122,18 +122,26 @@ class AppController(
 
     def shutdown(self, *, skip_save: bool = False) -> None:
         """終了時処理（入力停止・ホットキー停止・必要なら保存）。"""
-        self._closing = True
         recorder = self._recorder
         if recorder is not None:
             try:
                 recorder.stop()
-            except Exception as exc:  # noqa: BLE001 - shutdownでもhook cleanupを試みる
+            except Exception as exc:  # noqa: BLE001 - hookが残る可能性がある間は終了しない
                 from src.infra.app_log import write_exception
 
                 write_exception("error", "recorder.shutdown_failed", exc)
-            else:
-                self._recorder = None
-                self.state.is_recording = False
+                self.pending_error = (
+                    "入力記録フックの終了を確認できませんでした。"
+                    "記録を停止してから、もう一度終了してください。"
+                )
+                self.state.status_message = self.pending_error
+                self.notify_change()
+                return
+            self._recorder = None
+            self.state.is_recording = False
+        # 録画フックの停止を確認してから終了状態へ移る。
+        # 失敗時は _closing=False のままなので、UIから再試行できる。
+        self._closing = True
         self._hotkey_listener.stop()
         self._stop_stale_hotkey_listeners()
         self._engine.stop()
