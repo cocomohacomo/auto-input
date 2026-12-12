@@ -141,6 +141,18 @@ class TestRecording(unittest.TestCase):
         self.assertIs(controller._recorder, recorder)
 
 
+    def test_input_recorder_caps_event_memory_and_reports_overflow(self) -> None:
+        from src.domain.recording import RecordedEvent
+        from src.infra.input_recorder import InputRecorder
+
+        recorder = InputRecorder()
+        with patch("src.infra.input_recorder.MAX_RECORDED_EVENTS", 1):
+            recorder._add(RecordedEvent(0.0, "key", 0x41))
+            recorder._add(RecordedEvent(0.1, "key", 0x42))
+        self.assertEqual(len(recorder.events), 1)
+        self.assertTrue(recorder.overflowed)
+
+
 # --- ホットキー（A1） ---
 
 
