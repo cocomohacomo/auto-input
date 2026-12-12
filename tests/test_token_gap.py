@@ -172,6 +172,24 @@ class TestTypedExecutorBoundary(unittest.TestCase):
         self.assertEqual(getattr(command, "kind", None), CommandKind.KEY)
         self.assertEqual(getattr(command, "token", None), "tab")
 
+    def test_action_dispatch_uses_typed_command(self) -> None:
+        engine = InputEngine()
+        command = to_commands(parse_nav_line("[Click:10,20]"))[0]
+        steps = [InputStep(order=1, tokens=[command.token])]
+        with patch.object(engine, "_run_command_action") as run_action:
+            result = engine._run_action(
+                command,
+                0,
+                target=WindowTarget(hwnd=0, title=""),
+                context=ExecutionContext(image_templates={}),
+                steps=steps,
+                pc=0,
+                control=None,
+            )
+        self.assertEqual(result, ("continue", None, None))
+        run_action.assert_called_once()
+        self.assertIs(run_action.call_args.args[0], command)
+
 
 class TestTokenGapUnit(unittest.TestCase):
     def test_states(self) -> None:
