@@ -3,7 +3,7 @@ name: tests
 
 on:
   push:
-    branches: [main, build/pl-18-reproducible-manifest, refactor/pl-19-typed-command-pipeline, refactor/pl-19b-typed-executor, refactor/pl-19b-control-command, refactor/pl-19b-value-action-command, refactor/pl-19b-high-priority-batch, refactor/pl-19c-router-win-command, refactor/pl-19d-scope-command-boundaries, refactor/pl-19e-validation-command-boundary]
+    branches: [main, fix/product-hardening-non-device, build/pl-18-reproducible-manifest, refactor/pl-19-typed-command-pipeline, refactor/pl-19b-typed-executor, refactor/pl-19b-control-command, refactor/pl-19b-value-action-command, refactor/pl-19b-high-priority-batch, refactor/pl-19c-router-win-command, refactor/pl-19d-scope-command-boundaries, refactor/pl-19e-validation-command-boundary]
   pull_request:
   workflow_dispatch:
 
@@ -44,8 +44,10 @@ jobs:
         run: |
           python -c "import build_exe,subprocess; p=build_exe.prepare_clean_env(); subprocess.run([str(p), 'tools/write_build_manifest.py'], check=True)"
           python -c "import hashlib,json,os,pathlib; m=json.loads(pathlib.Path('dist/build-manifest.json').read_text(encoding='utf-8')); assert m['schema_version']==1; assert m['source_commit']==os.environ['GITHUB_SHA']; assert m['python']['version']=='3.12.10'; assert m['lockfiles']['requirements.lock']==hashlib.sha256(pathlib.Path('requirements.lock').read_bytes()).hexdigest(); assert m['lockfiles']['requirements-build.txt']==hashlib.sha256(pathlib.Path('requirements-build.txt').read_bytes()).hexdigest(); assert m['reproducibility']['bit_for_bit_binary_reproducibility_claimed'] is False"
-      - name: Known vulnerabilities in pinned dependencies
+      - name: Known vulnerabilities in pinned runtime dependencies
         run: pip-audit -r requirements.lock --no-deps --disable-pip --progress-spinner off
+      - name: Known vulnerabilities in build dependency graph
+        run: pip-audit -r requirements-build.txt --disable-pip --progress-spinner off
 
   windows:
     # 実際の Win32 API で動かす（判定に使う）。Actions の Windows はサーバー版で、仮想デスクトップは
