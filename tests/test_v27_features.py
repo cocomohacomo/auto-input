@@ -153,6 +153,53 @@ class TestRecording(unittest.TestCase):
         self.assertTrue(recorder.overflowed)
 
 
+class TestInputRecorderLifecycle(unittest.TestCase):
+    def test_successful_stop_unhooks_both_hooks(self) -> None:
+        from src.infra import input_recorder
+
+        recorder = input_recorder.InputRecorder()
+        with (
+            patch.object(input_recorder.kernel32, "GetCurrentThreadId", return_value=123),
+            patch.object(input_recorder.user32, "PeekMessageW", return_value=1),
+            patch.object(input_recorder.user32, "SetWindowsHookExW", side_effect=[11, 22]),
+            patch.object(input_recorder.user32, "GetMessageW", return_value=0),
+            patch.object(input_recorder.user32, "UnhookWindowsHookEx", return_value=1) as unhook,
+        ):
+            self.assertTrue(recorder.start())
+            recorder.stop()
+        self.assertEqual(unhook.call_count, 2)
+        self.assertTrue(recorder._stopped.is_set())
+
+    def test_partial_hook_setup_is_cleaned_up(self) -> None:
+        from src.infra import input_recorder
+
+        recorder = input_recorder.InputRecorder()
+        with (
+            patch.object(input_recorder.kernel32, "GetCurrentThreadId", return_value=123),
+            patch.object(input_recorder.user32, "PeekMessageW", return_value=1),
+            patch.object(input_recorder.user32, "SetWindowsHookExW", side_effect=[11, 0]),
+            patch.object(input_recorder.user32, "UnhookWindowsHookEx", return_value=1) as unhook,
+        ):
+            self.assertFalse(recorder.start())
+            recorder.stop()
+        unhook.assert_called_once_with(11)
+
+    def test_unhook_failure_is_not_reported_as_stopped(self) -> None:
+        from src.infra import input_recorder
+
+        recorder = input_recorder.InputRecorder()
+        with (
+            patch.object(input_recorder.kernel32, "GetCurrentThreadId", return_value=123),
+            patch.object(input_recorder.user32, "PeekMessageW", return_value=1),
+            patch.object(input_recorder.user32, "SetWindowsHookExW", side_effect=[11, 22]),
+            patch.object(input_recorder.user32, "GetMessageW", return_value=0),
+            patch.object(input_recorder.user32, "UnhookWindowsHookEx", return_value=0),
+        ):
+            self.assertTrue(recorder.start())
+            with self.assertRaisesRegex(RuntimeError, "解除を確認"):
+                recorder.stop()
+
+
 # --- ホットキー（A1） ---
 
 
