@@ -187,7 +187,15 @@ def save_screenshot(folder: Path, stem: str) -> Path | None:
             try:
                 # 名前の確認と作成を排他的に行う。exists() 後の save() による競合上書きを防ぐ。
                 with path.open("xb") as handle:
-                    image.save(handle, format="PNG")
+                    try:
+                        image.save(handle, format="PNG")
+                    except Exception:
+                        # 保存途中で失敗した不完全なファイルを証跡として残さない。
+                        try:
+                            path.unlink()
+                        except OSError:
+                            pass
+                        raise
                 return path
             except FileExistsError:
                 number += 1
