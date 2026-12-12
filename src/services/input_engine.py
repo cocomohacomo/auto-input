@@ -781,11 +781,13 @@ class InputEngine(LoopMachineMixin):
     def _run_image_token(
         self,
         token: str,
-        command: Command,
+        command: Command | None = None,
         *,
         target: WindowTarget,
         context: ExecutionContext,
     ) -> str | None:
+        # 既存の文字列呼び出しを維持し、Executor本線では生成済みCommandを再利用する。
+        command = command or to_command(token)
         templates: dict[str, ImageTemplate] = context.image_templates
         match_rect = self._match_rect(target, context)
         full_desktop = context.image_match_full_desktop
