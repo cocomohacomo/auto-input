@@ -19,7 +19,7 @@ from pathlib import Path
 RESULT_HEADER = ("日時", "シナリオ", "データファイル", "行", "キー", "項目", "値")
 SCREENSHOT_SUBDIR = "screenshots"
 _BAD_NAME_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
-_WINDOWS_RESERVED_STEM = re.compile(r"^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$", re.IGNORECASE)
+_WINDOWS_RESERVED_STEM = re.compile(r"^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$", re.IGNORECASE)
 _write_lock = threading.Lock()
 
 
