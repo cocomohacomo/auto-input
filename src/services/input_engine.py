@@ -286,8 +286,14 @@ class InputEngine(LoopMachineMixin):
             return bool(ask(message))
         answer: dict[str, bool] = {}
         done = threading.Event()
+        cancelled = threading.Event()
 
         def show() -> None:
+            # UI キューに積んだ後、実行前に停止された場合はダイアログを出さない。
+            # UI スレッドへ遅れて届いた callback が停止後に利用者を妨げないようにする。
+            if cancelled.is_set() or self._stop.is_set():
+                done.set()
+                return
             try:
                 answer["ok"] = bool(ask(message))
             except Exception as exc:  # noqa: BLE001 - 表示できなければ中止として扱う
@@ -299,6 +305,7 @@ class InputEngine(LoopMachineMixin):
         self._confirm_post(show)
         while not done.wait(0.05):
             if self._stop.is_set():
+                cancelled.set()
                 raise ImageMatchInterrupted()
         if not answer.get("ok"):
             return False
