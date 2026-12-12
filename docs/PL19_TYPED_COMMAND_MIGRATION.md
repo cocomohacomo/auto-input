@@ -1,6 +1,6 @@
 # PL-19 Typed Command Migration
 
-基準: main `83d45c6044cda6d5f40797f3b0af2fbf72a57c2d`
+基準: PL-19A main merge `b4b9644082c53b7e8d9f592118d1e2063b0b44ad`
 
 ## 目的
 
@@ -39,6 +39,15 @@
 - 公開互換adapter以外の不要な文字列再解釈を除く。
 - 全シナリオcorpusとLinux/Windows CIを通して完了判定する。
 
+## PL-19B 実装前調査
+
+- 実行の中心は `src/services/input_engine.py` の `_execute_token_block()` と `_run_action()`。
+- `InputStep.tokens` は保存・UI・既存loop helperとの互換性を保つため文字列リストのまま維持する。
+- `Command.token` は元tokenを保持するため、Win32 backend等の既存文字列APIへ渡す互換境界を明示できる。
+- `_execute_token_block()` はローカルindexをloop markerの位置として使用する。Command列はtoken列と1:1・同順序で生成し、indexを変換しないこと。
+- `_run_action()` にはstop/skip/action/current-row/data/image/keyの複数分岐がある。最初の移行単位は制御系（delay/loop/stop/skip）とし、値送信・画像・キー送信は挙動固定テストを追加してから段階移行する。
+- `_TokenGap`、clipboard sequence判定、failsafe、pause/resume、foreground追従、UI thread委譲は移行対象外の挙動として保持する。
+
 ## 完了条件
 
 1. 既存文字列APIの互換性を維持する。
@@ -50,6 +59,8 @@
 
 ## 進捗
 
-- PL-19Aを実装中。
-- Parserのtyped API、formatterのtyped API、validation入口の移行、scenario reviewの二重変換除去を追加。
-- 互換adapterの回帰テストを追加。CI結果待ち。
+- PL-19A実装完了。typed parser/formatter API、validation入口の移行、scenario reviewの二重変換除去、互換adapterの回帰テストを追加。
+- 修正後のPL-19A CI Run `48924896376` はLinux/Windowsとも成功。
+- PL-19Aはmainへmerge commit `b4b9644082c53b7e8d9f592118d1e2063b0b44ad` で反映済み。
+- main反映後CI Run `48926905833` は検証中。
+- PL-19Bは専用ブランチ `refactor/pl-19b-typed-executor` で開始。現段階はexecutor境界の調査・移行単位の確定。コード変更と回帰テストはこれから実施する。
