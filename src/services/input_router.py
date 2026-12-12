@@ -73,11 +73,12 @@ def execute_token(
     token: str | Command,
     ctx: RouterContext | None = None,
     *,
+    command: Command | None = None,
     ui_invoke: Callable[[Callable[[], None]], None] | None = None,
 ) -> None:
     """トークンを実行する（本番・テスト共通の唯一の入口）。"""
     exec_ctx = ctx or RouterContext()
-    plan = plan_token(token)
+    plan = plan_token(token if command is None else command)
     debug_log(
         "router.execute",
         token=loggable_token(plan.token),
