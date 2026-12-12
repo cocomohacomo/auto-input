@@ -8,9 +8,9 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from src.domain.nav_parse import parse_nav_line
+from src.domain.nav_parse import parse_nav_commands
 from src.domain.nav_parse.actions import ACTION_RUN, ACTION_WINDOW, format_action_token
-from src.domain.nav_parse.command import CommandKind, to_commands
+from src.domain.nav_parse.command import CommandKind
 
 REVIEWED_ACTIONS = (ACTION_RUN, ACTION_WINDOW)
 
@@ -19,7 +19,7 @@ def launch_commands(commands: Sequence[str]) -> list[tuple[int, str]]:
     """(フロー番号（1 から）, 正式表記) の一覧。[Run] と [Window] だけ。"""
     found: list[tuple[int, str]] = []
     for order, line in enumerate(commands, start=1):
-        for command in to_commands(parse_nav_line(line or "")):
+        for command in parse_nav_commands(line or ""):
             if command.kind is CommandKind.ACTION and command.action in REVIEWED_ACTIONS:
                 found.append((order, format_action_token(command.token)))
     return found
