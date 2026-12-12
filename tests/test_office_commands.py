@@ -24,6 +24,7 @@ from src.domain.value_fx import (
     to_halfwidth,
 )
 from src.infra.setting_schema import normalize_options
+from src.infra import win_actions
 from src.services.data_values import resolve_data_token_value, resolve_join_token_value
 from src.services.input_engine import InputEngine
 from src.services.run_outputs import (
@@ -258,6 +259,55 @@ class TestOutputs(unittest.TestCase):
         self.assertEqual(tuple(rows[0]), RESULT_HEADER)
         self.assertEqual(rows[1][2:], ["data.xlsx", "1", "A001", "番号", "123"])
         self.assertEqual(rows[2][5:], ["状態", "済"])
+
+    def test_screenshot_never_overwrites_on_name_collision(self) -> None:
+        class FakeImage:
+            def save(self, handle, format: str) -> None:
+                self.assert_png_format = format
+                handle.write(b"png")
+
+        with tempfile.TemporaryDirectory() as folder:
+            image = FakeImage()
+            with patch(
+                "src.infra.image_match.win32_capture.grab_virtual_screen",
+                return_value=(image, 1.0),
+            ):
+                first = win_actions.save_screenshot(Path(folder), "evidence")
+                second = win_actions.save_screenshot(Path(folder), "evidence")
+            self.assertEqual(first.name if first else None, "evidence.png")
+            self.assertEqual(second.name if second else None, "evidence_2.png")
+            self.assertEqual(first.read_bytes() if first else None, b"png")
+            self.assertEqual(second.read_bytes() if second else None, b"png")
+
+    def test_confirm_callback_queued_before_stop_is_ignored(self) -> None:
+        engine = quiet_engine([])
+        queued: list[object] = []
+        asked: list[str] = []
+        engine.set_confirm_handler(queued.append, lambda message: asked.append(message) or True)
+        errors: list[BaseException] = []
+
+        def wait_for_confirm() -> None:
+            try:
+                engine._ask_confirm("確認")
+            except BaseException as exc:
+                errors.append(exc)
+
+        import threading
+
+        worker = threading.Thread(target=wait_for_confirm)
+        worker.start()
+        # _ask_confirm が UI callback をキューへ渡したことを確認してから停止する。
+        for _ in range(100):
+            if queued:
+                break
+            threading.Event().wait(0.01)
+        self.assertEqual(len(queued), 1)
+        engine.stop()
+        worker.join(timeout=1)
+        self.assertFalse(worker.is_alive())
+        queued[0]()  # type: ignore[operator]
+        self.assertEqual(asked, [])
+        self.assertEqual(len(errors), 1)
 
     def test_writeback_and_screenshot_from_engine(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
