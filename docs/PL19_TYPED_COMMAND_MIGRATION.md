@@ -66,4 +66,8 @@
 - PL-19Bの制御系移行を `refactor/pl-19b-control-command` で開始。`_execute_token_block()` はtoken列と1:1対応するCommand列を1回だけ生成し、delay/loop/current-rowの境界判定をCommandKindで行う。loop frameのindexは従来のtoken indexを維持する。
 - `_run_action()` はCommandを受け取り、stop/skipをCommandKindで分岐する。action/current-row/data/image/keyの実行副作用、clipboard、IME、failsafe、pause/resume、foreground追従、UI thread委譲は従来処理を維持。
 - `tests/test_token_gap.py` にCommand変換が1回であること、およびhandlerへCommandを渡す境界テストを追加。既存のrepeat/nested repeat/delay/skip/current-rowテストも実行対象。
-- PL-19B制御系移行のLinux/Windows CIは未確認。
+- PL-19B制御系移行はcommit `72212c0b134a44db3d0775e41d785e2a3c461011` で実装。CI Run `48931881556` はLinux/Windowsとも成功し、mainへfast-forward merge済み。
+- main反映後CI Run `48932288623` は実行中。Linuxは静的チェック・mypy・全テスト成功後に性能ベンチマークを実行中。Windowsは依存導入後のテスト実行中。
+- PL-19B後半の初回段階として、`_run_action()` のACTION / CURRENT_ROW / DATA分岐をCommandKindで判定し、ACTION handlerにはCommandを渡すよう変更。handler内のaction名・引数はCommandの構造化フィールドから取得し、tokenはログ・dry-run等の互換用途に保持。
+- `tests/test_token_gap.py` にACTION dispatchがCommandをそのままhandlerへ渡す境界テストを追加。
+- ブランチ `refactor/pl-19b-value-action-command` で作業中。commit `f2fce5116107c4056860c8de19e71b95e0e685fa`。CI Run `48932414207` は実行中。ACTION / CURRENT_ROW / DATAの既存回帰テストを含め、CI成功後に次のIMAGE / KEY / CHORD経路へ進む。
