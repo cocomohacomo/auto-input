@@ -99,7 +99,16 @@ class TestMainThreadDispatcher(unittest.TestCase):
         )
         ran: list[int] = []
         self.assertTrue(dispatcher.post(lambda: ran.append(1), key="terminal", important=True))
-        self.assertTrue(dispatcher.post(lambda: ran.append(2), key="warning", important=True))
+        accepted: list[bool] = []
+        worker = threading.Thread(
+            target=lambda: accepted.append(
+                dispatcher.post(lambda: ran.append(2), key="warning", important=True)
+            )
+        )
+        worker.start()
+        worker.join(timeout=0.2)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(accepted, [True])
         self.assertEqual(dispatcher.pending_count, 2)
         self.assertEqual(dispatcher.run_pending(), 2)
         self.assertEqual(ran, [1, 2])
@@ -145,7 +154,11 @@ class TestMainThreadDispatcher(unittest.TestCase):
         dispatcher.close()
 
     def test_close_releases_important_producer_waiting_for_capacity(self) -> None:
-        dispatcher = MainThreadDispatcher(lambda _ms, _fn: None, max_important=1)
+        dispatcher = MainThreadDispatcher(
+            lambda _ms, _fn: None,
+            max_important=1,
+            max_important_overflow=0,
+        )
         accepted: list[bool] = []
         dispatcher.post(lambda: None, key="first", important=True)
         worker = threading.Thread(
