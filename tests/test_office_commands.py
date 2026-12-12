@@ -254,10 +254,9 @@ class TestConfirm(unittest.TestCase):
 
         def ask(_message: str, cancelled: threading.Event) -> bool:
             started.set()
-            while not cancelled.wait(0.01):
-                if release.is_set():
-                    return True
-            return False
+            cancelled.wait(timeout=1)
+            # Deliberately return True even after stop to exercise the worker-side guard.
+            return True
 
         engine.set_confirm_handler(queued.append, ask)
 
