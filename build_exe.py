@@ -29,6 +29,7 @@ ICON = ROOT / "assets" / "app.ico"
 ICON_SCRIPT = ROOT / "tools" / "make_icon.py"
 BUILD_VENV = ROOT / ".venv-build"
 BUILD_REQUIREMENTS = ROOT / "requirements-build.txt"
+PINNED_PIP_VERSION = "26.3.1"
 
 # 入っていると exe が大きくなる、アプリが使わないパッケージ（spec の excludes と同じ考え方）。
 UNWANTED_PACKAGES = (
@@ -54,18 +55,20 @@ def _venv_python(path: Path) -> Path:
 
 def prepare_clean_env(path: Path = BUILD_VENV) -> Path:
     """ビルド専用の仮想環境を用意し、その python のパスを返す。"""
+    # 毎回venvを再作成する。既存環境を再利用すると、requirements-build.txtから
+    # 削除された古いパッケージが残り、manifestと実際のビルド入力が一致しなくなる。
+    print(f"Recreating isolated build environment: {path}")
+    venv.EnvBuilder(with_pip=True, clear=True).create(path)
     python = _venv_python(path)
-    if not python.is_file():
-        print(f"ビルド用の仮想環境を作ります: {path}")
-        venv.EnvBuilder(with_pip=True, clear=True).create(path)
+    pip_cmd = [
+        str(python), "-m", "pip", "install", "--disable-pip-version-check",
+        f"pip=={PINNED_PIP_VERSION}",
+    ]
+    print(" ".join(pip_cmd))
+    subprocess.run(pip_cmd, cwd=ROOT, check=True)
     cmd = [
-        str(python),
-        "-m",
-        "pip",
-        "install",
-        "--disable-pip-version-check",
-        "-r",
-        str(BUILD_REQUIREMENTS),
+        str(python), "-m", "pip", "install", "--disable-pip-version-check",
+        "-r", str(BUILD_REQUIREMENTS),
     ]
     print(" ".join(cmd))
     subprocess.run(cmd, cwd=ROOT, check=True)
@@ -129,6 +132,12 @@ def build(python: Path | str) -> int:
         dest = DIST / name
         shutil.copy2(src, dest)
         print(f"copied {name} -> {dest}")
+    manifest_cmd = [str(python), str(ROOT / "tools" / "write_build_manifest.py")]
+    print(" ".join(manifest_cmd))
+    manifest_result = subprocess.run(manifest_cmd, cwd=ROOT, check=False)
+    if manifest_result.returncode != 0:
+        print("エラー: ビルドmanifestを作成できませんでした", file=sys.stderr)
+        return manifest_result.returncode
     exe = DIST / "Auto-Input.exe"
     if exe.is_file():
         size_mb = exe.stat().st_size / 1_000_000

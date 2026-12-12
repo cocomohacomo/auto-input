@@ -62,9 +62,11 @@ def pinned_versions() -> dict[str, str]:
     pins: dict[str, str] = {}
     for path in (LOCK, BUILD_REQUIREMENTS):
         for line in path.read_text(encoding="utf-8").splitlines():
-            line = line.split("#", 1)[0].strip()
-            if "==" in line:
-                name, version = line.split("==", 1)
+            # PEP 508 environment markers (for example, "; sys_platform == \"win32\"")
+            # constrain installation but are not part of the distribution version.
+            requirement = line.split("#", 1)[0].split(";", 1)[0].strip()
+            if "==" in requirement:
+                name, version = requirement.split("==", 1)
                 pins[name.strip().casefold()] = version.strip()
     return pins
 

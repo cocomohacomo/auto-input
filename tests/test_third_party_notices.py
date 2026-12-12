@@ -33,6 +33,26 @@ def test_notices_cover_every_bundled_package_at_the_pinned_version():
         assert title in text
 
 
+
+def test_pinned_versions_ignores_pep508_environment_markers(tmp_path, monkeypatch):
+    tool = _load_tool()
+    runtime = tmp_path / "requirements.lock"
+    build = tmp_path / "requirements-build.txt"
+    runtime.write_text(
+        'pyvda==0.5.0; sys_platform == "win32"\n'
+        "numpy==2.4.2\n",
+        encoding="utf-8",
+    )
+    build.write_text("pyinstaller==6.22.3\n", encoding="utf-8")
+    monkeypatch.setattr(tool, "LOCK", runtime)
+    monkeypatch.setattr(tool, "BUILD_REQUIREMENTS", build)
+
+    assert tool.pinned_versions() == {
+        "pyvda": "0.5.0",
+        "numpy": "2.4.2",
+        "pyinstaller": "6.22.3",
+    }
+
 def test_every_locked_runtime_package_is_listed():
     tool = _load_tool()
     listed = {package.dist.casefold() for package in tool.PACKAGES}
