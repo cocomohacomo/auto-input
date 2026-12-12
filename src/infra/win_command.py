@@ -103,15 +103,23 @@ def classify_win_command(
     )
 
 
+def plan_from_chord_parts(
+    hold_names: tuple[str, ...] | list[str],
+    action_keys: tuple[str, ...] | list[str],
+) -> WinCommandPlan | None:
+    """解析済みhold/actionから実行計画を構築する。Win非含有ならNone。"""
+    return classify_win_command(list(hold_names), list(action_keys))
+
+
 def plan_from_chord_token(token: str) -> WinCommandPlan | None:
-    """キー組み合わせトークンから実行計画を構築する。Win 非含有なら None。"""
+    """公開文字列API互換adapter。"""
     from src.domain.key_chord import is_chord_token
     from src.domain.nav_parse import chord_of
 
     if not is_chord_token(token):
         return None
     chord = chord_of(token)
-    return classify_win_command(list(chord.hold), list(chord.actions))
+    return plan_from_chord_parts(chord.hold, chord.actions)
 
 
 def requires_ui_thread(plan: WinCommandPlan) -> bool:
@@ -119,11 +127,21 @@ def requires_ui_thread(plan: WinCommandPlan) -> bool:
     return plan.kind == WinCommandKind.VIRTUAL_DESKTOP
 
 
-def token_plan(token: str) -> WinCommandPlan | None:
-    """任意トークンから Win 実行計画を返す。"""
+def token_plan(token: object) -> WinCommandPlan | None:
+    """Commandまたは公開文字列tokenからWin実行計画を返す。"""
+    from src.domain.nav_parse.command import Command, CommandKind
+
+    if isinstance(token, Command):
+        if token.kind is CommandKind.KEY and token.key == "win":
+            return classify_win_command(["win"], [])
+        if token.kind is CommandKind.CHORD:
+            return plan_from_chord_parts(token.chord_hold, token.chord_actions)
+        return None
     if token == "win":
         return classify_win_command(["win"], [])
-    return plan_from_chord_token(token)
+    if isinstance(token, str):
+        return plan_from_chord_token(token)
+    return None
 
 
 def _execute_virtual_desktop(plan: WinCommandPlan) -> None:
