@@ -288,10 +288,11 @@ main commit `4501897` はPR #40のマージコミット。PR CI Run `48810560916
 - 10,001件の adversarial regression testを追加。通常の隣接範囲、巨大範囲、境界、miss/hitの意味論を検証。
 - `scripts/benchmark_merge_origin_index.py` を追加し、旧prefix走査と新indexのmiss p50/p95、hit p50/p95を10k/100k件で比較するCIステップを追加。
 
-**残る検証**
-- Linux CIでbenchmark値を確認し、実測が改善しない場合はblock sizeを再調整する。
-- Windows CIでは同じ回帰テストを実行する。性能値はLinux benchmarkを基準にし、閾値を設けない単発測定として記録する。
-- xlsx/xlsの結合セル原点・境界・空セルの既存テストを維持する。
+**検証結果（PR #47 / CI Run `48907170032`）**
+- Linux/Windows両方の全jobが成功。10,001範囲ではmiss p50 0.465ms→0.046ms（約10.1倍）、miss p95 0.486ms→0.053ms。100,001範囲ではmiss p50 5.059ms→0.496ms（約10.2倍）、miss p95 5.253ms→0.560ms。
+- 新方式hit p50は10,001範囲で0.00046ms、100,001範囲で0.00237ms。hit p95はそれぞれ0.00065ms、0.00366ms。
+- Windowsでは同じ回帰テストを含む全テストが成功。既存xlsx/xls結合セルの意味論を維持。
+- benchmarkはGitHub-hosted Linux runner上の単発計測であり、性能閾値を設けず、環境横断の保証とはしない。
 
 ## 4. 並行性・リソースライフサイクル
 
