@@ -95,8 +95,8 @@ class MainThreadDispatcher:
     ) -> bool:
         """どのスレッドからでも呼べる。受理した場合 True。close 後は False。
 
-        通常通知は上限時に破棄数を記録して False。important も専用枠が満杯なら
-        待たずに False を返し、呼び出し元がタイムアウトや代替処理を選べるようにする。
+        通常通知は上限時に破棄数を記録して False。important は主キューと有限spill枠へ
+        非blockingで受理し、両方が満杯の場合のみ False を返す。
         画面スレッド自身からの投稿だけは安全に inline 実行する。
         """
         run_inline = False
