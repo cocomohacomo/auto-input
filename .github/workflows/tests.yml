@@ -15,24 +15,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
+          python -m pip install --upgrade pip==26.3.1
           # pyvda は Windows 専用なので Linux では入れない（テストは代用品を使う）。
           grep -v '^pyvda' requirements.lock > requirements-linux.txt
-          pip install -r requirements-linux.txt pytest xlwt
+          pip install -r requirements-linux.txt -r requirements-ci.txt
       - name: Static check (unused imports, undefined names)
-        run: |
-          pip install pyflakes
-          python -m pyflakes src tests
+        run: python -m pyflakes src tests
       - name: Type check (mypy, as Windows)
-        run: |
-          pip install mypy==2.4.1
-          python -m mypy
+        run: python -m mypy
       - name: Tests
         run: xvfb-run -a python -m pytest -q -p no:cacheprovider tests
       - name: Benchmark 100,000-row CSV memory and read time
@@ -44,9 +40,7 @@ jobs:
       - name: Benchmark adversarial Excel merge-origin lookup
         run: python scripts/benchmark_merge_origin_index.py --ranges 10000 100000 --repeats 100
       - name: Known vulnerabilities in pinned dependencies
-        run: |
-          pip install pip-audit
-          pip-audit -r requirements.lock --no-deps --disable-pip --progress-spinner off
+        run: pip-audit -r requirements.lock --no-deps --disable-pip --progress-spinner off
 
   windows:
     # 実際の Win32 API で動かす（判定に使う）。Actions の Windows はサーバー版で、仮想デスクトップは
@@ -54,14 +48,14 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-build.txt pytest pytest-timeout xlwt
+          python -m pip install --upgrade pip==26.3.1
+          pip install -r requirements-build.txt -r requirements-ci.txt
       - name: Tests
         # 止まったテストを特定できるように、テスト名を 1 件ずつ出し、60 秒止まったら全スレッドの
         # 呼び出し位置を出力し（faulthandler）、120 秒で打ち切る（pytest-timeout）。
@@ -71,11 +65,11 @@ jobs:
         # 実際に exe を作り、画面を開かずに主要な部品が動くかを確かめる（--self-check）。
         run: |
           python -m PyInstaller --noconfirm --clean Auto-Input.spec
-          $p = Start-Process -FilePath dist\Auto-Input.exe -ArgumentList '--self-check' -Wait -PassThru
+          $p = Start-Process -FilePath dist\\Auto-Input.exe -ArgumentList '--self-check' -Wait -PassThru
           Write-Host "self-check exit code: $($p.ExitCode)"
           if ($p.ExitCode -ne 0) { exit 1 }
           # exe のプロパティに出す版（spec が src/paths.py の APP_VERSION から作る）。
-          $expected = (Select-String -Path src\paths.py -Pattern '^APP_VERSION = "([0-9.]+)"').Matches[0].Groups[1].Value
-          $actual = (Get-Item dist\Auto-Input.exe).VersionInfo.ProductVersion
+          $expected = (Select-String -Path src\\paths.py -Pattern '^APP_VERSION = "([0-9.]+)"').Matches[0].Groups[1].Value
+          $actual = (Get-Item dist\\Auto-Input.exe).VersionInfo.ProductVersion
           Write-Host "exe ProductVersion: $actual (expected $expected)"
           if ($actual -ne $expected) { exit 1 }
