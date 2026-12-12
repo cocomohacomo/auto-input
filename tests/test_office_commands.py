@@ -471,6 +471,25 @@ class TestOutputs(unittest.TestCase):
         self.assertEqual(normalize_options({"output_folder": 3})["output_folder"], "")
         self.assertEqual(normalize_options({})["output_folder"], "")
 
+    def test_output_folder_setting_persists_through_repository(self) -> None:
+        import json
+
+        from src.infra.setting_store import SettingsRepository
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "config.json"
+            output = str(Path(folder) / "evidence")
+            repository = SettingsRepository(path)
+            repository.save_settings(
+                "",
+                "Ctrl+Shift+I",
+                100,
+                [""],
+                options={"output_folder": output},
+            )
+            self.assertEqual(repository.load_settings().output_folder, output)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["output_folder"], output)
+
 
 if __name__ == "__main__":
     unittest.main()
