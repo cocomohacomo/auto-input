@@ -63,4 +63,7 @@
 - 修正後のPL-19A CI Run `48924896376` はLinux/Windowsとも成功。
 - PL-19Aはmainへmerge commit `b4b9644082c53b7e8d9f592118d1e2063b0b44ad` で反映済み。
 - main反映後CI Run `48926905833` は検証中。
-- PL-19Bは専用ブランチ `refactor/pl-19b-typed-executor` で開始。現段階はexecutor境界の調査・移行単位の確定。コード変更と回帰テストはこれから実施する。
+- PL-19Bの制御系移行を `refactor/pl-19b-control-command` で開始。`_execute_token_block()` はtoken列と1:1対応するCommand列を1回だけ生成し、delay/loop/current-rowの境界判定をCommandKindで行う。loop frameのindexは従来のtoken indexを維持する。
+- `_run_action()` はCommandを受け取り、stop/skipをCommandKindで分岐する。action/current-row/data/image/keyの実行副作用、clipboard、IME、failsafe、pause/resume、foreground追従、UI thread委譲は従来処理を維持。
+- `tests/test_token_gap.py` にCommand変換が1回であること、およびhandlerへCommandを渡す境界テストを追加。既存のrepeat/nested repeat/delay/skip/current-rowテストも実行対象。
+- PL-19B制御系移行のLinux/Windows CIは未確認。
