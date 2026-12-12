@@ -11,6 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
+DOCS_OUTPUT = ROOT / "docs" / "USER_GUIDE.html"
 SOURCES = (
     ("使い方・画面・設定", ROOT / "readme.txt", "guide"),
     ("コマンドガイド", ROOT / "user_guide_commands.txt", "cmd"),
@@ -95,9 +96,11 @@ footer{{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:
 
 def main() -> None:
     DIST.mkdir(parents=True, exist_ok=True)
-    output = DIST / "README.html"
-    output.write_text(build_html(), encoding="utf-8")
-    print(f"generated {output} ({output.stat().st_size} bytes)")
+    content = build_html()
+    for output in (DOCS_OUTPUT, DIST / "README.html"):
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(content, encoding="utf-8")
+        print(f"generated {output} ({output.stat().st_size} bytes)")
 
 
 if __name__ == "__main__":
