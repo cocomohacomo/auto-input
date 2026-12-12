@@ -55,17 +55,16 @@ def keep_loops_containing(frames: list[LoopFrame], target: int) -> list[LoopFram
     return kept
 
 
-def count_loop_wraps_rows_error(tokens_by_flow: list[list[str]]) -> tuple[int, str] | None:
-    """[Loop:N] の中に [LoopRows] があれば (フロー番号, 理由)。
-
-    2 周目以降の [LoopRows] は最後の行から始まり、最後の行を何度も入力してしまう。
-    """
+def count_loop_wraps_rows_error_commands(
+    commands_by_flow: list[list[Command]],
+) -> tuple[int, str] | None:
+    """型付きCommand列で、回数ループ内のLoopRowsを検出する。"""
     stack: list[str] = []
-    for index, tokens in enumerate(tokens_by_flow):
-        for token in tokens:
-            if is_loop_count_token(token):
+    for index, commands in enumerate(commands_by_flow):
+        for command in commands:
+            if command.kind is CommandKind.LOOP_START and not command.loop_rows:
                 stack.append("count")
-            elif is_loop_rows_token(token):
+            elif command.kind is CommandKind.LOOP_START and command.loop_rows:
                 if "count" in stack:
                     return index + 1, (
                         "[Loop] / [Loop:N] の中に [LoopRows] は置けません"
@@ -73,23 +72,33 @@ def count_loop_wraps_rows_error(tokens_by_flow: list[list[str]]) -> tuple[int, s
                         "行ごとに N 回なら [LoopRows] の中に [Loop:N] を置いてください"
                     )
                 stack.append("rows")
-            elif is_loop_end_token(token) and stack:
+            elif command.kind is CommandKind.LOOP_END and stack:
                 stack.pop()
     return None
 
 
-def unlimited_loop_without_action_error(tokens_by_flow: list[list[str]]) -> tuple[int, str] | None:
-    """回数を書かない [Loop] の中に操作が 1 つも無ければ (フロー番号, 理由)。
+def count_loop_wraps_rows_error(tokens_by_flow: list[list[str]]) -> tuple[int, str] | None:
+    """公開文字列API互換adapter。"""
+    return count_loop_wraps_rows_error_commands(
+        [to_commands(tokens) for tokens in tokens_by_flow]
+    )
 
-    待ち時間やループの印だけを回り続けると、何もせずに CPU を使い続けるため。
-    """
+
+def unlimited_loop_without_action_error_commands(
+    commands_by_flow: list[list[Command]],
+) -> tuple[int, str] | None:
+    """型付きCommand列で、操作のない上限なしループを検出する。"""
     stack: list[list] = []  # [開始フロー番号, 上限なしか, 中に操作があったか]
-    for index, tokens in enumerate(tokens_by_flow):
-        for token in tokens:
-            if is_loop_start_token(token):
-                stack.append([index + 1, is_unlimited_loop_token(token), False])
+    for index, commands in enumerate(commands_by_flow):
+        for command in commands:
+            if command.kind is CommandKind.LOOP_START:
+                stack.append([
+                    index + 1,
+                    not command.loop_rows and command.loop_count < 0,
+                    False,
+                ])
                 continue
-            if is_loop_end_token(token):
+            if command.kind is CommandKind.LOOP_END:
                 if not stack:
                     continue
                 start_flow, unlimited, has_action = stack.pop()
@@ -101,11 +110,20 @@ def unlimited_loop_without_action_error(tokens_by_flow: list[list[str]]) -> tupl
                 if has_action and stack:
                     stack[-1][2] = True
                 continue
-            if is_delay_token(token):
+            if command.kind is CommandKind.DELAY:
                 continue
             for frame in stack:
                 frame[2] = True
     return None
+
+
+def unlimited_loop_without_action_error(
+    tokens_by_flow: list[list[str]],
+) -> tuple[int, str] | None:
+    """公開文字列API互換adapter。"""
+    return unlimited_loop_without_action_error_commands(
+        [to_commands(tokens) for tokens in tokens_by_flow]
+    )
 
 
 def marker_kind_commands(commands: list[Command]) -> str | None:

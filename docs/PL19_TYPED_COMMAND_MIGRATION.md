@@ -38,7 +38,7 @@
 ### scope.py
 - フロー単位の判定とloop構造検査は `parse_nav_commands` / `CommandKind` を正規入力にする。
 - DATAの列ID・セル番地・シート名抽出は、種別をCommandKind.DATAで確認した後に専用DATA parserを使う。
-- 既存loop_controlの文字列APIに渡す箇所は、明示的な `command.token` 射影境界として残す。
+- Loop構造検査・回数制約検査は型付きCommand列で処理し、既存loop_controlの文字列APIは互換adapterとして残す。
 - `InputStep.tokens` はループ位置・実行位置の添字互換を維持するため文字列のまま保持する。
 
 ### flow_editing.py / engine_loops.py

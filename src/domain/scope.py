@@ -292,20 +292,22 @@ def _find_invalid_command(
             error_message=message,
         )
     from src.domain.loop_control import (
-        count_loop_wraps_rows_error,
+        count_loop_wraps_rows_error_commands,
         cross_flow_loop_rows_body_row_op_error,
-        unlimited_loop_without_action_error,
+        unlimited_loop_without_action_error_commands,
     )
 
     # loop_controlの既存公開文字列APIへ渡す箇所だけtoken文字列へ射影する。
     # 種類の判定・ループ構造検査は上流のCommand列で完了している。
-    tokens_by_flow = [
-        [] if is_blank_command(commands[i])
-        else [command.token for command in parse_nav_commands(commands[i])]
+    commands_by_flow = [
+        [] if is_blank_command(commands[i]) else parse_nav_commands(commands[i])
         for i in range(limit)
     ]
-    for check in (count_loop_wraps_rows_error, unlimited_loop_without_action_error):
-        found = check(tokens_by_flow)
+    for check in (
+        count_loop_wraps_rows_error_commands,
+        unlimited_loop_without_action_error_commands,
+    ):
+        found = check(commands_by_flow)
         if found is not None:
             order, message = found
             return order, NavValidationResult(
