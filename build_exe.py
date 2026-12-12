@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent
 DIST = ROOT / "dist"
 SPEC = ROOT / "Auto-Input.spec"
 # THIRD_PARTY_NOTICES.txt は exe に含まれる第三者ソフトウェアのライセンス表示（tools/make_notices.py で作る）。
-SIDECARS = ("readme.txt", "SPEC.md", "user_guide_commands.txt", "THIRD_PARTY_NOTICES.txt")
+SIDECARS = ("SPEC.md", "THIRD_PARTY_NOTICES.txt")
 ICON = ROOT / "assets" / "app.ico"
 ICON_SCRIPT = ROOT / "tools" / "make_icon.py"
 BUILD_VENV = ROOT / ".venv-build"
@@ -142,7 +142,7 @@ def build(python: Path | str) -> int:
         dest = DIST / name
         shutil.copy2(src, dest)
         print(f"copied {name} -> {dest}")
-    manifest_cmd = [str(python), str(ROOT / "tools" / "write_build_manifest.py")]
+    guide_cmd = [str(python), str(ROOT / "tools" / "build_user_guide.py")]\n    guide_result = subprocess.run(guide_cmd, cwd=ROOT, check=False)\n    if guide_result.returncode != 0 or not (DIST / "README.html").is_file():\n        print("エラー: 配布用 HTML ガイドを生成できませんでした", file=sys.stderr)\n        return guide_result.returncode or 1\n    manifest_cmd = [str(python), str(ROOT / "tools" / "write_build_manifest.py")]
     print(" ".join(manifest_cmd))
     manifest_result = subprocess.run(manifest_cmd, cwd=ROOT, check=False)
     if manifest_result.returncode != 0:
