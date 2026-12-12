@@ -17,6 +17,7 @@ POLL_INTERVAL_MS = 20
 MAX_TASKS_PER_TICK = 200
 MAX_PENDING_TASKS = 2048
 MAX_IMPORTANT_TASKS = 128
+MAX_IMPORTANT_OVERFLOW_TASKS = 128
 
 
 @dataclass
@@ -39,15 +40,20 @@ class MainThreadDispatcher:
         interval_ms: int = POLL_INTERVAL_MS,
         max_pending: int = MAX_PENDING_TASKS,
         max_important: int = MAX_IMPORTANT_TASKS,
+        max_important_overflow: int = MAX_IMPORTANT_OVERFLOW_TASKS,
     ) -> None:
         self._schedule = schedule
         self._interval_ms = max(1, int(interval_ms))
         self._max_pending = max(1, int(max_pending))
         self._max_important = max(1, int(max_important))
+        self._max_important_overflow = max(0, int(max_important_overflow))
         self._condition = threading.Condition()
         self._owner_thread_id = threading.get_ident()
         self._queue: OrderedDict[object, _Task] = OrderedDict()
         self._important: OrderedDict[object, _Task] = OrderedDict()
+        # 主キュー満杯時の有限spill領域。UI producerをblockせず、重要通知の
+        # 一時的な集中を吸収する。通常通知より常に優先してdrainする。
+        self._important_overflow: OrderedDict[object, _Task] = OrderedDict()
         self._sequence = 0
         self._closed = False
         self._started = False
@@ -63,7 +69,7 @@ class MainThreadDispatcher:
     @property
     def pending_count(self) -> int:
         with self._condition:
-            return len(self._queue) + len(self._important)
+            return len(self._queue) + len(self._important) + len(self._important_overflow)
 
     @property
     def dropped_count(self) -> int:
@@ -110,6 +116,8 @@ class MainThreadDispatcher:
                 if self._closed:
                     return False
                 existing = target.get(task_key)
+                if existing is None and important:
+                    existing = self._important_overflow.get(task_key)
                 if existing is not None:
                     existing.callback = fn
                     return True
@@ -119,10 +127,14 @@ class MainThreadDispatcher:
                 if not important:
                     self._dropped_count += 1
                     return False
-                self._rejected_important_count += 1
                 if threading.get_ident() == self._owner_thread_id:
+                    self._rejected_important_count += 1
                     run_inline = True
                     break
+                if len(self._important_overflow) < self._max_important_overflow:
+                    self._important_overflow[task_key] = _Task(fn, time.monotonic())
+                    return True
+                self._rejected_important_count += 1
                 return False
 
         if run_inline:
@@ -147,6 +159,7 @@ class MainThreadDispatcher:
             self._closed = True
             self._queue.clear()
             self._important.clear()
+            self._important_overflow.clear()
             self._condition.notify_all()
 
     def run_pending(self, limit: int = MAX_TASKS_PER_TICK) -> int:
@@ -158,6 +171,8 @@ class MainThreadDispatcher:
                     break
                 if self._important:
                     _key, task = self._important.popitem(last=False)
+                elif self._important_overflow:
+                    _key, task = self._important_overflow.popitem(last=False)
                 elif self._queue:
                     _key, task = self._queue.popitem(last=False)
                 else:
