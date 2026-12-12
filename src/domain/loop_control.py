@@ -14,8 +14,10 @@ from src.domain.nav_parse import (
     is_loop_rows_token,
     is_loop_start_token,
     is_unlimited_loop_token,
+    parse_nav_commands,
     parse_nav_line,
 )
+from src.domain.nav_parse.command import Command, CommandKind, to_commands
 
 LoopKind = Literal["count", "rows"]
 
@@ -107,18 +109,21 @@ def unlimited_loop_without_action_error(tokens_by_flow: list[list[str]]) -> tupl
     return None
 
 
-def marker_kind(tokens: list[str]) -> str | None:
-    """単独フローのループマーカー。rows / count / end / None。"""
-    if len(tokens) != 1:
+def marker_kind_commands(commands: list[Command]) -> str | None:
+    """型付きCommand列から単独ループマーカーを返す。"""
+    if len(commands) != 1:
         return None
-    token = tokens[0]
-    if is_loop_rows_token(token):
-        return "rows"
-    if is_loop_count_token(token):
-        return "count"
-    if is_loop_end_token(token):
+    command = commands[0]
+    if command.kind is CommandKind.LOOP_START:
+        return "rows" if command.loop_rows else "count"
+    if command.kind is CommandKind.LOOP_END:
         return "end"
     return None
+
+
+def marker_kind(tokens: list[str]) -> str | None:
+    """公開文字列API互換adapter。"""
+    return marker_kind_commands(to_commands(tokens))
 
 
 def is_loop_marker_command(command: str) -> bool:
@@ -126,7 +131,7 @@ def is_loop_marker_command(command: str) -> bool:
     text = command.strip()
     if not text:
         return False
-    return marker_kind(parse_nav_line(text)) is not None
+    return marker_kind_commands(parse_nav_commands(text)) is not None
 
 
 def find_token_loop_end(tokens: list[str], start: int) -> int | None:
@@ -190,8 +195,8 @@ def cross_flow_loop_rows_body_row_op_error(
         line = commands[index]
         if is_blank_command(line):
             continue
-        tokens = parse_nav_line(line)
-        kind = marker_kind(tokens)
+        commands_in_line = parse_nav_commands(line)
+        kind = marker_kind_commands(commands_in_line)
         if kind == "rows":
             stack.append("rows")
             continue
@@ -205,8 +210,8 @@ def cross_flow_loop_rows_body_row_op_error(
         if "rows" not in stack:
             continue
         # 本体フローには LoopRows 印が無いので、禁止トークンを直接見る
-        for token in tokens:
-            forbidden = loop_rows_forbidden_row_token_error(token)
+        for command in commands_in_line:
+            forbidden = loop_rows_forbidden_row_token_error(command.token)
             if forbidden:
                 return index + 1, forbidden
     return None
