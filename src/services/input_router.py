@@ -109,7 +109,7 @@ def _dispatch(plan: TokenExecutionPlan, ctx: RouterContext) -> None:
         from src.messages import CURRENT_SHEET_NOT_SELECTED
 
         if command.kind is CommandKind.NOW:
-            value = format_now_token_value(token)
+            value = format_now_token_value(command.text or token)
         elif command.kind is CommandKind.CURRENT_SHEET:
             value = ctx.current_sheet_name.strip()
             if not value:
