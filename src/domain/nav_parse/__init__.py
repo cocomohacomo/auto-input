@@ -98,11 +98,13 @@ from src.domain.nav_parse.parse_keys import (
 from src.domain.nav_parse.parse_image import _image_label_field
 from src.domain.nav_parse.formatting import (
     _format_token,
+    format_commands,
     format_data_cell_token,
     format_nav_line,
 )
 from src.domain.nav_parse.parser import (
     now_sheet_format_error,
+    parse_nav_commands,
     parse_nav_line,
     upgrade_legacy_notation,
 )
@@ -155,6 +157,7 @@ __all__ = [
     "data_token_sheet",
     "data_token_value_kind",
     "delay_token_ms",
+    "format_commands",
     "format_data_cell_token",
     "format_nav_line",
     "format_now_token_value",
@@ -198,6 +201,7 @@ __all__ = [
     "normalize_nav_line",
     "now_sheet_format_error",
     "now_token_format",
+    "parse_nav_commands",
     "parse_nav_line",
     "preview_normalize",
     "repeated_chord_token",

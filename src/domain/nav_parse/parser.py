@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from src.domain.nav_parse.command import Command
+
 from functools import lru_cache
 
 import re
@@ -659,24 +664,32 @@ def _parse_caret_stream(text: str) -> list[str]:
     return tokens
 
 
-def parse_nav_line(line: str) -> list[str]:
-    """1 行分の遷移コマンドをトークン名リストで返す。
+def parse_nav_commands(line: str) -> list["Command"]:
+    """1 行分を型付きCommandへ解析する。文字列token APIの内部正規形。"""
+    from src.domain.nav_parse.command import to_commands
 
-    画面を更新するたびに全フローを何度も解析するので、同じ文字列の結果は覚えておく。
-    画像コマンドは登録済みの画像のラベルで解釈が変わる（書き間違いの見分け）ので、毎回解析する。
-    呼び出し元が書き換えてもよいよう、毎回新しいリストを返す。
-    """
     text = line.strip()
     if not text:
         return []
     if "image" in text.casefold():
-        return _parse_text(text)
-    return list(_parse_text_cached(text))
+        return to_commands(_parse_text(text))
+    return list(_parse_commands_cached(text))
 
 
 @lru_cache(maxsize=4096)
-def _parse_text_cached(text: str) -> tuple[str, ...]:
-    return tuple(_parse_text(text))
+def _parse_commands_cached(text: str) -> tuple["Command", ...]:
+    from src.domain.nav_parse.command import to_commands
+
+    return tuple(to_commands(_parse_text(text)))
+
+
+def parse_nav_line(line: str) -> list[str]:
+    """互換adapter: 型付きCommandを従来の内部token listへ戻す。
+
+    呼び出し元が書き換えてもよいよう、毎回新しいリストを返す。
+    新しい内部コードは parse_nav_commands を使用する。
+    """
+    return [command.token for command in parse_nav_commands(line)]
 
 
 def _parse_text(text: str) -> list[str]:
