@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 from src.domain.key_chord import chord_token
 from src.domain.nav_parse import parse_nav_line
+from src.domain.nav_parse.command import to_command
 from src.infra.win_command import (
     WinCommandKind,
     classify_win_command,
@@ -47,6 +48,15 @@ class TestWinCommandClassify(unittest.TestCase):
         self.assertIsNotNone(plan)
         assert plan is not None
         self.assertEqual(plan.kind, WinCommandKind.VIRTUAL_DESKTOP)
+        self.assertTrue(requires_ui_thread(plan))
+
+    def test_typed_command_builds_win_plan_without_token_parser(self) -> None:
+        command = to_command(parse_nav_line("[(Ctrl+Win)+Right*2]")[0])
+        plan = token_plan(command)
+        self.assertIsNotNone(plan)
+        assert plan is not None
+        self.assertEqual(plan.kind, WinCommandKind.VIRTUAL_DESKTOP)
+        self.assertEqual((plan.vd_direction, plan.vd_count), ("right", 2))
         self.assertTrue(requires_ui_thread(plan))
 
     def test_hold_token_shift_win_s_not_ui_thread(self) -> None:
