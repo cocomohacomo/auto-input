@@ -28,7 +28,8 @@ class TestBuildManifest(unittest.TestCase):
                 result = manifest.create_manifest(root)
                 output = root / "dist" / "build-manifest.json"
                 manifest.write_manifest(output, root)
-            decoded = json.loads(output.read_text(encoding="utf-8"))
+            serialized = output.read_text(encoding="utf-8")
+            decoded = json.loads(serialized)
 
         self.assertEqual(result["schema_version"], 1)
         self.assertEqual(result["source_commit"], "a" * 40)
@@ -37,7 +38,7 @@ class TestBuildManifest(unittest.TestCase):
         self.assertEqual(set(result["lockfiles"]), {"requirements.lock", "requirements-build.txt"})
         self.assertEqual(decoded, result)
         self.assertFalse(result["reproducibility"]["bit_for_bit_binary_reproducibility_claimed"])
-        self.assertNotIn(temporary, output.read_text(encoding="utf-8"))
+        self.assertNotIn(temporary, serialized)
 
     def test_missing_git_metadata_is_allowed(self) -> None:
         with patch.object(manifest, "_commit", return_value=None):
