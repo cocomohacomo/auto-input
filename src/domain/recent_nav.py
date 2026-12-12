@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.domain.nav_parse import format_nav_line, parse_nav_line
+from src.domain.nav_parse import format_commands, parse_nav_commands
 
 
 def split_recent_tokens(normalized_line: str) -> list[str]:
@@ -12,7 +12,7 @@ def split_recent_tokens(normalized_line: str) -> list[str]:
     """
     if not normalized_line.strip():
         return []
-    return [format_nav_line([token]) for token in parse_nav_line(normalized_line)]
+    return [format_commands([command]) for command in parse_nav_commands(normalized_line)]
 
 
 def merge_recent_tokens(
