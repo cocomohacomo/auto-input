@@ -29,7 +29,18 @@ class RecordingMixin(ControllerHost):
                 pass
         recorder = InputRecorder(ignore_vks=ignore)
         if not recorder.start():
-            recorder.stop()
+            try:
+                recorder.stop()
+            except Exception:
+                # Hook cleanup could not be confirmed. Retain ownership so the
+                # user can retry stop instead of losing the only thread handle.
+                self._recorder = recorder
+                self.state.is_recording = True
+                self.state.status_message = (
+                    "記録の開始に失敗し、フックの解除も確認できません。停止を再試行してください"
+                )
+                self.notify_change()
+                return self.state.status_message
             return RECORD_START_FAILED
         self._recorder = recorder
         self.state.is_recording = True
