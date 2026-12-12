@@ -24,7 +24,7 @@ def test_unified_guide_is_generated_from_both_authoring_sources():
     html = generator.build_html()
     assert '<html lang="ja">' in html
     assert "画面・設定" in html
-    assert "コマンドガイド" in html
+    assert "コマンドの使い方" in html
     assert "目次" in html
     assert 'href="#guide-' in html
     assert 'href="#cmd-' in html
@@ -38,3 +38,4 @@ def test_packaging_ships_only_one_user_guide_html():
     assert "README.html" in source
     assert not (ROOT / "dist" / "readme.txt").exists()
     assert not (ROOT / "dist" / "user_guide_commands.txt").exists()
+    assert (ROOT / "docs" / "USER_GUIDE.html").read_text(encoding="utf-8") == _load_generator().build_html()
