@@ -41,7 +41,7 @@ jobs:
         run: python scripts/benchmark_merge_origin_index.py --ranges 10000 100000 --repeats 100
       - name: Generate and verify build manifest
         run: |
-          python tools/write_build_manifest.py
+          python -c "import build_exe,subprocess; p=build_exe.prepare_clean_env(); subprocess.run([str(p), 'tools/write_build_manifest.py'], check=True)"
           python -c "import hashlib,json,os,pathlib; m=json.loads(pathlib.Path('dist/build-manifest.json').read_text(encoding='utf-8')); assert m['schema_version']==1; assert m['source_commit']==os.environ['GITHUB_SHA']; assert m['python']['version']=='3.12.10'; assert m['lockfiles']['requirements.lock']==hashlib.sha256(pathlib.Path('requirements.lock').read_bytes()).hexdigest(); assert m['lockfiles']['requirements-build.txt']==hashlib.sha256(pathlib.Path('requirements-build.txt').read_bytes()).hexdigest(); assert m['reproducibility']['bit_for_bit_binary_reproducibility_claimed'] is False"
       - name: Known vulnerabilities in pinned dependencies
         run: pip-audit -r requirements.lock --no-deps --disable-pip --progress-spinner off
