@@ -70,7 +70,7 @@ def requires_ui_thread_for_token(token: str) -> bool:
 
 
 def execute_token(
-    token: str,
+    token: str | Command,
     ctx: RouterContext | None = None,
     *,
     ui_invoke: Callable[[Callable[[], None]], None] | None = None,
