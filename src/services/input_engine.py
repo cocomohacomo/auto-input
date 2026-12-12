@@ -50,11 +50,7 @@ from src.domain.nav_parse import (
     current_row_token_action,
     current_row_token_amount,
     is_clipboard_update_hotkey,
-    is_image_token,
     is_loop_rows_token,
-    is_wait_image_token,
-    key_token_base,
-    key_token_repeat,
     skip_token_flow,
 )
 from src.infra import win_actions, win_clipboard, win_keyboard, win_window
@@ -786,6 +782,7 @@ class InputEngine(LoopMachineMixin):
     def _run_image_token(
         self,
         token: str,
+        command: Command,
         *,
         target: WindowTarget,
         context: ExecutionContext,
@@ -794,7 +791,7 @@ class InputEngine(LoopMachineMixin):
         match_rect = self._match_rect(target, context)
         full_desktop = context.image_match_full_desktop
         target_hwnd = None if full_desktop else self._target_hwnd(target)
-        if is_wait_image_token(token):
+        if command.kind is CommandKind.WAIT_IMAGE:
             template_id = wait_image_token(
                 token,
                 templates=templates,
@@ -815,8 +812,8 @@ class InputEngine(LoopMachineMixin):
                 full_desktop=full_desktop,
             )
         if template_id is None:
-            template_id_hint = image_token_parts(token)[0]
-            if image_token_miss_mode(token) == IMAGE_MISS_REST:
+            template_id_hint = command.image_template_id
+            if command.image_miss_mode == IMAGE_MISS_REST:
                 # 呼び出し元（_run_action）が、このフロー（ループの中ならその周）の残りを飛ばす。
                 self._skip_rest_of_flow = True
                 self._notice(f"{IMAGE_MISS_REST_SKIPPED}: {template_id_hint}")
@@ -829,6 +826,7 @@ class InputEngine(LoopMachineMixin):
         self,
         token: str,
         *,
+        command: Command | None = None,
         target: WindowTarget,
         context: ExecutionContext,
     ) -> str | None:
@@ -841,11 +839,11 @@ class InputEngine(LoopMachineMixin):
         )
         if self._dry_run:
             self._dry_log.append(format_nav_line([token]))
-            if is_image_token(token) or is_wait_image_token(token):
-                return image_token_parts(token)[0]
+            if command is not None and command.kind in (CommandKind.IMAGE, CommandKind.WAIT_IMAGE):
+                return command.image_template_id
             return None
-        if is_image_token(token) or is_wait_image_token(token):
-            return self._run_image_token(token, target=target, context=context)
+        if command is not None and command.kind in (CommandKind.IMAGE, CommandKind.WAIT_IMAGE):
+            return self._run_image_token(token, command, target=target, context=context)
         from src.services.input_router import RouterContext, execute_token
 
         hwnd = self._target_hwnd(target)
@@ -1181,17 +1179,18 @@ class InputEngine(LoopMachineMixin):
             image_template_id = None
             clipboard_before = ""
             clipboard_seq = 0
-            if is_clipboard_update_hotkey(token):
+            if command.clipboard_update:
                 clipboard_before = win_clipboard.get_text()
                 clipboard_seq = win_clipboard.get_sequence_number()
-            repeat = key_token_repeat(token)
-            base = key_token_base(token)
+            repeat = command.repeat
+            base = command.key or token
             self._skip_rest_of_flow = False
             for tap_index in range(repeat):
                 image_template_id = self._press_token(
                     base,
                     target=target,
                     context=context,
+                    command=command,
                 )
                 if self._skip_rest_of_flow:
                     self._skip_rest_of_flow = False
@@ -1199,7 +1198,7 @@ class InputEngine(LoopMachineMixin):
                     return "rest", None, None
                 if tap_index < repeat - 1:
                     self._sleep_ms(default_ms)
-            if is_clipboard_update_hotkey(token):
+            if command.clipboard_update:
                 action, skip_index, message = (
                     self._check_flow_control_after_clipboard(
                         control,
