@@ -526,12 +526,14 @@ main commit `4501897` はPR #40のマージコミット。PR CI Run `48810560916
 
 ### 実装済み（CI検証待ち）
 - P1-01: app log / debug logの任意文字列フィールドに message、window_title、title、text、value、clipboard、command、token、urlを追加し、値をredaction。合成秘密文字列を使ったdebug stdout漏えい回帰テストを追加。
-- P1-02: InputRecorder.stop() はWM_QUIT送信を再試行し、thread終了とUnhookWindowsHookEx成功を確認できない場合に例外を返す。RecordingMixinは停止成功後にだけ記録状態・参照を解除し、アプリ終了時も記録停止に失敗した場合は終了を中断する。
+- P1-02: InputRecorder.stop() はWM_QUIT送信を再試行し、thread終了とUnhookWindowsHookEx成功を確認できない場合に例外を返す。hook setup中の例外でもready/stoppedを通知し、部分的に導入されたhookをfinallyで解除する。RecordingMixinは停止成功後にだけ記録状態・参照を解除し、アプリ終了時も記録停止に失敗した場合は終了を中断する。
+- P1-03: MainThreadDispatcherに有限の重要通知spill領域（追加128件）を追加。workerをblockせず重要通知を一時的な集中から保護し、全予約枠満杯時の拒否数をログへ記録。主キュー、spill、通常キューの優先順位とclose同期をテスト。
+- P2-記録メモリ: InputRecorderの保持イベント数を100,000件に制限。上限到達後は追加保持を停止し、記録結果のステータスに未記録イベントがあることを明示。
 - P2-供給網: requirements-build.txt全体を対象とするpip-auditをCIへ追加。
 - CI push対象に本ブランチを追加。
 
 ### 未実装・要追加作業
-- MainThreadDispatcher重要通知の飽和時配信保証は、UIスレッド待機とのデッドロック条件を既存テストで保護しているため、単純なblocking backpressureへ戻さない。通知拒否時の代替経路を別途設計し、重要通知を失わないことを自動テストで証明する必要がある。
+- MainThreadDispatcherは通常128件の重要通知キューに加え128件のspill枠を持つ。両方の枠が同時に満杯になる極端な過負荷では拒否が起こり得るため、拒否数を監視し、UI threadのblockingを避けたまま必要に応じて容量・イベント集約方針を見直す。
 - Excel巨大ブックの実RSS閾値、NCC timeout後のnative workerの実リソース残留、長時間のRSS/GDI/User handle、繰返しフック競合は合成CIのみで実機合格としない。
 - 現在の実装ブランチのLinux/Windows CIおよびmain反映後CIは未確認。
 
