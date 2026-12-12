@@ -128,6 +128,18 @@ class TestRecording(unittest.TestCase):
         self.assertEqual(controller.state.commands[0], '[Window:"App"],[Click:1,2]')
         self.assertFalse(controller.state.is_recording)
 
+    def test_failed_hook_shutdown_keeps_recording_active(self) -> None:
+        controller = _controller()
+        recorder = MagicMock()
+        recorder.start.return_value = True
+        recorder.stop.side_effect = RuntimeError("hook still active")
+        with patch("src.infra.input_recorder.InputRecorder", return_value=recorder):
+            self.assertIsNone(controller.start_recording())
+            with self.assertRaisesRegex(RuntimeError, "hook still active"):
+                controller.stop_recording()
+        self.assertTrue(controller.state.is_recording)
+        self.assertIs(controller._recorder, recorder)
+
 
 # --- ホットキー（A1） ---
 
