@@ -250,7 +250,6 @@ class TestConfirm(unittest.TestCase):
         engine = quiet_engine([])
         queued: list[object] = []
         started = threading.Event()
-        release = threading.Event()
         errors: list[BaseException] = []
 
         def ask(_message: str, cancelled: threading.Event) -> bool:
@@ -365,6 +364,24 @@ class TestOutputs(unittest.TestCase):
             self.assertEqual(first.read_bytes() if first else None, b"png")
             self.assertEqual(second.read_bytes() if second else None, b"png")
 
+    def test_screenshot_failure_removes_partial_file(self) -> None:
+        class BrokenImage:
+            def save(self, handle, format: str) -> None:
+                handle.write(b"partial")
+                raise OSError("disk full")
+
+        with tempfile.TemporaryDirectory() as folder:
+            with (
+                patch(
+                    "src.infra.image_match.win32_capture.grab_virtual_screen",
+                    return_value=(BrokenImage(), 1.0),
+                ),
+                patch("src.infra.win_actions.write_exception"),
+            ):
+                saved = win_actions.save_screenshot(Path(folder), "broken")
+            self.assertIsNone(saved)
+            self.assertEqual(list(Path(folder).iterdir()), [])
+
     def test_confirm_callback_queued_before_stop_is_ignored(self) -> None:
         engine = quiet_engine([])
         queued: list[object] = []
@@ -428,6 +445,27 @@ class TestOutputs(unittest.TestCase):
                 self.assertEqual(roundtrip(line), line)
         self.assertIsNotNone(nav_line_error('[Screenshot:"a/b"]'))
         self.assertIsNotNone(nav_line_error("[WriteBack:]"))
+
+    def test_wait_window_gone_returns_only_after_title_disappears(self) -> None:
+        engine = quiet_engine([])
+        checks = iter((123, 0))
+        seen: list[str] = []
+        with (
+            patch("src.services.input_engine.win_actions.find_window", side_effect=lambda title: seen.append(title) or next(checks)),
+            patch("src.services.input_engine.win_actions.wait_until", side_effect=lambda condition, **kwargs: condition()),
+            patch.object(engine, "_follow_foreground"),
+        ):
+            run_block(engine, '[WaitWindowGone:"保存中",5000]', context_with([["x"]]))
+        self.assertEqual(seen, ["保存中", "保存中"])
+
+    def test_wait_window_gone_timeout_is_reported(self) -> None:
+        engine = quiet_engine([])
+        with (
+            patch("src.services.input_engine.win_actions.find_window", return_value=123),
+            patch("src.services.input_engine.win_actions.wait_until", return_value=False),
+        ):
+            with self.assertRaisesRegex(ValueError, "閉じませんでした"):
+                run_block(engine, '[WaitWindowGone:"保存中",100]', context_with([["x"]]))
 
     def test_output_folder_setting(self) -> None:
         self.assertEqual(normalize_options({"output_folder": " D:\\out "})["output_folder"], "D:\\out")
