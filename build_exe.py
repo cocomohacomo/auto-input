@@ -55,10 +55,11 @@ def _venv_python(path: Path) -> Path:
 
 def prepare_clean_env(path: Path = BUILD_VENV) -> Path:
     """ビルド専用の仮想環境を用意し、その python のパスを返す。"""
+    # 毎回venvを再作成する。既存環境を再利用すると、requirements-build.txtから
+    # 削除された古いパッケージが残り、manifestと実際のビルド入力が一致しなくなる。
+    print(f"ビルド用の仮想環境を再作成します: {path}")
+    venv.EnvBuilder(with_pip=True, clear=True).create(path)
     python = _venv_python(path)
-    if not python.is_file():
-        print(f"ビルド用の仮想環境を作ります: {path}")
-        venv.EnvBuilder(with_pip=True, clear=True).create(path)
     pip_cmd = [
         str(python), "-m", "pip", "install", "--disable-pip-version-check",
         f"pip=={PINNED_PIP_VERSION}",
