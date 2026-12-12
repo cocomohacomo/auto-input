@@ -180,28 +180,38 @@ class InputRecorder:
         )
 
     def _run(self) -> None:
-        self._thread_id = int(kernel32.GetCurrentThreadId())
-        # stop() の WM_QUIT を必ず受け取れるよう、準備完了を知らせる前にメッセージキューを作る。
-        msg = wintypes.MSG()
-        user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, PM_NOREMOVE)
-        key_proc = HOOKPROC(self._on_key)
-        mouse_proc = HOOKPROC(self._on_mouse)
-        self._procs = [key_proc, mouse_proc]
-        key_hook = user32.SetWindowsHookExW(WH_KEYBOARD_LL, key_proc, None, 0)
-        mouse_hook = user32.SetWindowsHookExW(WH_MOUSE_LL, mouse_proc, None, 0)
-        self._ok = bool(key_hook and mouse_hook)
-        self._ready.set()
+        key_hook = None
+        mouse_hook = None
         try:
+            self._thread_id = int(kernel32.GetCurrentThreadId())
+            # stop() の WM_QUIT を必ず受け取れるよう、準備完了を知らせる前にメッセージキューを作る。
+            msg = wintypes.MSG()
+            user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, PM_NOREMOVE)
+            key_proc = HOOKPROC(self._on_key)
+            mouse_proc = HOOKPROC(self._on_mouse)
+            self._procs = [key_proc, mouse_proc]
+            key_hook = user32.SetWindowsHookExW(WH_KEYBOARD_LL, key_proc, None, 0)
+            mouse_hook = user32.SetWindowsHookExW(WH_MOUSE_LL, mouse_proc, None, 0)
+            self._ok = bool(key_hook and mouse_hook)
+            self._ready.set()
             if not self._ok:
                 debug_log("recorder.hook_failed", error=ctypes.get_last_error())
                 return
             while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
                 user32.TranslateMessage(ctypes.byref(msg))
                 user32.DispatchMessageW(ctypes.byref(msg))
+        except Exception as exc:  # noqa: BLE001 - フックthreadの異常終了を記録
+            write_exception("error", "recorder.thread_failed", exc, with_traceback=True)
         finally:
+            self._ready.set()
             unhook_ok = True
             for hook in (key_hook, mouse_hook):
-                if hook and not user32.UnhookWindowsHookEx(hook):
-                    unhook_ok = False
+                if hook:
+                    try:
+                        if not user32.UnhookWindowsHookEx(hook):
+                            unhook_ok = False
+                    except Exception as exc:  # noqa: BLE001 - cleanupは個別に続行
+                        unhook_ok = False
+                        write_exception("error", "recorder.unhook_failed", exc)
             self._unhook_ok = unhook_ok
             self._stopped.set()
