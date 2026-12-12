@@ -1,7 +1,8 @@
 # Release hardening follow-up (2026-12-12)
 
-This document supersedes the implementation-pending statements in the historical
-review addendum after the commit and CI identifiers below are filled in.
+This document is the current status entry for non-device release hardening.
+It supersedes the implementation-pending statements in the historical review
+addendum. The historical review remains unchanged as an audit trail.
 
 ## Scope
 
@@ -9,7 +10,7 @@ This follow-up covers non-device release risks only. It does not certify DPI,
 multi-monitor capture, real SendInput/IME/UIPI behavior, long-duration physical
 workstation resource usage, signing, SmartScreen, antivirus, or installer ACLs.
 
-## Changes
+## Changes merged
 
 - Shutdown now fails closed if InputRecorder cannot prove that its hook thread
   ended and its hooks were removed. The controller retains the recorder and
@@ -23,19 +24,34 @@ workstation resource usage, signing, SmartScreen, antivirus, or installer ACLs.
 - Regression tests cover shutdown failure containment, unknown-field secret
   redaction, and dispatcher saturation with a nonblocking producer.
 - Existing Excel input complexity limits and image-match timeout/worker-lock
-  behavior remain under their existing tests. No database, SQLite, sidecar,
-  or temporary database is introduced.
+  behavior remain covered by their existing boundary and lifecycle tests.
+- No database, SQLite, sidecar, or temporary database is introduced.
 
-## CI and merge record
+## Merge and CI evidence
 
 - Branch: fix/release-hardening-2026-12-12
-- Branch commit: pending
-- Linux CI: pending
-- Windows CI and EXE self-check: pending
-- Main merge commit: pending
-- Main post-merge CI: pending
+- Branch head / fast-forward main commit: 244993804a19474ab4986c6e195bb96306b92362
+- Main previous head: cc24e590258184610b71129d4d8673a50e9db1a3
+- Branch CI Run #286: success (Linux and Windows)
+  https://github.com/cocomohacomo/auto-input/actions/runs/48979911944
+- Main post-merge CI Run #287: success (Linux and Windows)
+  https://github.com/cocomohacomo/auto-input/actions/runs/48980310369
+- Linux gates: pyflakes, mypy, full pytest, CSV 100k/500k/1m benchmarks,
+  adversarial Excel merge-origin benchmark, build-manifest verification,
+  runtime and build dependency vulnerability audits.
+- Windows gates: full pytest, clean PyInstaller EXE build, --self-check,
+  and ProductVersion verification.
+
+The first branch CI attempt exposed an incorrect assumption in the newly added
+dispatcher saturation test: owner-thread posts intentionally execute inline
+when the reserved queue is full. The test was corrected to fill the primary and
+overflow queues from distinct worker contexts. The corrected branch run and the
+post-merge main run both passed. No product behavior was changed for this test
+correction.
 
 ## Remaining physical-device validation
+
+These are intentionally not represented as CI-complete:
 
 - DPI 100-200%, mixed-DPI multi-monitor, 4K capture accuracy and peak RSS.
 - Real application SendInput, Japanese IME, UIPI/admin privilege behavior,
