@@ -31,6 +31,16 @@ BUILD_VENV = ROOT / ".venv-build"
 BUILD_REQUIREMENTS = ROOT / "requirements-build.txt"
 PINNED_PIP_VERSION = "26.3.1"
 
+
+def _configure_console_output() -> None:
+    """Windows の cp1252 等で日本語の進捗表示がビルドを失敗させないようにする。"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="backslashreplace")
+        except (AttributeError, OSError, ValueError):
+            # IDE / test runner が差し替えた stream は変更できない場合がある。
+            pass
+
 # 入っていると exe が大きくなる、アプリが使わないパッケージ（spec の excludes と同じ考え方）。
 UNWANTED_PACKAGES = (
     "opencv-python-headless",
@@ -170,6 +180,7 @@ def self_check(exe: Path) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _configure_console_output()
     parser = argparse.ArgumentParser(description="Auto-Input.exe をビルドする")
     parser.add_argument(
         "--clean-env",
