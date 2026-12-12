@@ -648,12 +648,13 @@ class InputEngine(LoopMachineMixin):
 
     def _run_command_action(
         self,
-        token: str,
+        command: Command,
         *,
         target: WindowTarget,
         context: ExecutionContext,
     ) -> None:
-        name, args = action_parts(token)
+        name, args = command.action, list(command.args)
+        token = command.token
         if self._dry_run:
             line = format_nav_line([token])
             if name == ACTION_SAVE:
@@ -1134,10 +1135,10 @@ class InputEngine(LoopMachineMixin):
             )
         if command.kind is CommandKind.SKIP:
             return self._apply_decision(decide_skip(steps, pc, skip_token_flow(token)))
-        if is_action_token(token):
-            self._run_command_action(token, target=target, context=context)
+        if command.kind is CommandKind.ACTION:
+            self._run_command_action(command, target=target, context=context)
             return "continue", None, None
-        if is_current_row_token(token):
+        if command.kind is CommandKind.CURRENT_ROW:
             if self._apply_current_row_token(token, context):
                 return "continue", None, None
             return (
@@ -1153,7 +1154,7 @@ class InputEngine(LoopMachineMixin):
         action: FlowAction
         skip_index: int | None
         message: str | None
-        if is_data_token(token):
+        if command.kind is CommandKind.DATA:
             pending = resolve_data_token_value(token, context)
             if pending is None:
                 policy = normalize_on_empty_data(context.on_empty_data)
