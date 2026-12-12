@@ -47,7 +47,6 @@ from src.domain.nav_parse.parser import (
     _split_top_level_commas,
     now_sheet_format_error,
     parse_nav_commands,
-    parse_nav_line,
 )
 
 
