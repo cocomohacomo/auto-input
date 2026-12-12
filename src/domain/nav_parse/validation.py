@@ -33,7 +33,7 @@ from src.domain.nav_parse.parse_keys import (
     _parse_key_repeat_at,
 )
 from src.domain.nav_parse.parse_image import _image_bracket_error
-from src.domain.nav_parse.formatting import format_nav_line
+from src.domain.nav_parse.formatting import format_commands
 from src.domain.nav_parse.parser import (
     _SEND_MODE_SUFFIX_RE,
     _gap_has_significant_content,
@@ -46,6 +46,7 @@ from src.domain.nav_parse.parser import (
     _parse_table_bracket_tokens,
     _split_top_level_commas,
     now_sheet_format_error,
+    parse_nav_commands,
     parse_nav_line,
 )
 
@@ -64,10 +65,10 @@ def preview_normalize(line: str) -> str:
     text = line.strip()
     if not text:
         return ""
-    tokens = parse_nav_line(text)
-    if not tokens:
+    commands = parse_nav_commands(text)
+    if not commands:
         return ""
-    return format_nav_line(tokens)
+    return format_commands(commands)
 
 
 def _clean_with_index_map(text: str) -> tuple[str, list[int]]:
@@ -397,8 +398,11 @@ def _line_error_cached(text: str) -> NavValidationResult | None:
 
 
 def _line_error(text: str) -> NavValidationResult | None:
-    tokens = parse_nav_line(text)
-    if tokens:
+    commands = parse_nav_commands(text)
+    if commands:
+        # Loop-control helpers remain on the legacy token adapter until their
+        # typed-command migration is completed in the next stage.
+        tokens = [command.token for command in commands]
         balance = _loop_balance_error(tokens)
         if balance:
             return NavValidationResult(
