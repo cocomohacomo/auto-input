@@ -1,86 +1,101 @@
-"""解析済みトークンの型付きの表現（R-35 / P2-15 の段階 1）。"""
-
-from __future__ import annotations
+"""scope のテスト。"""
 
 import unittest
 
-from src.domain.nav_catalog import NAV_COMMAND_CATALOG
-from src.domain.nav_parse import format_commands, format_nav_line, parse_nav_commands, parse_nav_line
-from src.domain.nav_parse.command import CommandKind, to_command, to_commands
+from src.domain.models import ExcelData
+from src.domain.scope import (
+    build_flow_steps,
+    calc_execution_flow_count,
+    flow_requires_cell_data,
+    flow_requires_column_data,
+    flow_requires_data,
+    referenced_data_ids,
+    referenced_data_sheets,
+    resolve_cell_value,
+    resolve_data_value,
+)
 
 
-class TestTypedCommand(unittest.TestCase):
-    def kinds(self, line: str) -> list[CommandKind]:
-        return [command.kind for command in to_commands(parse_nav_line(line))]
+class TestScope(unittest.TestCase):
+    """実行対象フロー・ステップ構築。"""
 
-    def test_each_kind(self) -> None:
-        K = CommandKind
-        self.assertEqual(self.kinds("[Tab][Win+Up]"), [K.KEY, K.CHORD])
-        self.assertEqual(self.kinds("[Table:1][Data:sheet1,A1]"), [K.DATA, K.DATA])
-        self.assertEqual(self.kinds("[50][Stop][Skip:2]"), [K.DELAY, K.STOP, K.SKIP])
-        self.assertEqual(self.kinds("[Image:1,skip][WaitImage:1,skip]"), [K.IMAGE, K.WAIT_IMAGE])
-        self.assertEqual(self.kinds("[Now][CurrentSheet][CurrentRowUp:1]"), [K.NOW, K.CURRENT_SHEET, K.CURRENT_ROW])
-        self.assertEqual(self.kinds("[Loop:2],[Tab],[EndLoop]"), [K.LOOP_START, K.KEY, K.LOOP_END])
-        self.assertEqual(self.kinds('[Run:"a.exe"],[Click:1,2]'), [K.ACTION, K.ACTION])
+    def test_calc_execution_flow_count_stops_at_blank(self) -> None:
+        commands = ["[Tab]", "", "[Tab]"]
+        self.assertEqual(calc_execution_flow_count(commands), 1)
 
-    def test_details(self) -> None:
-        delay = to_commands(parse_nav_line("[250]"))[0]
-        self.assertEqual(delay.ms, 250)
-        run = to_commands(parse_nav_line('[Run:"a.exe","-x"]'))[0]
-        self.assertEqual((run.action, run.args), ("run", ("a.exe", "-x")))
-        text = to_command("text:こんにちは")
-        self.assertEqual((text.kind, text.text, text.is_value), (CommandKind.TEXT, "こんにちは", True))
-        table = to_commands(parse_nav_line("[Table:1,type]"))[0]
-        self.assertEqual((table.kind, table.send_mode), (CommandKind.DATA, "type"))
+    def test_flow_requires_data(self) -> None:
+        self.assertTrue(flow_requires_data(["[Tab],[Data:1]"]))
+        self.assertTrue(flow_requires_data(["[Data:sheet1,A2]"]))
+        self.assertFalse(flow_requires_data(["[Tab]"]))
 
-    def test_every_catalog_example_has_a_kind_and_keeps_its_token(self) -> None:
-        for suggestion in NAV_COMMAND_CATALOG:
-            commands = parse_nav_commands(suggestion.token)
-            self.assertEqual([item.token for item in commands], parse_nav_line(suggestion.token))
-            for command in commands:
-                self.assertIs(type(command.kind), CommandKind)
-                if ":" in command.token and command.kind is CommandKind.KEY:
-                    self.fail(f"{suggestion.token} の {command.token} が単独キーに分類された")
+    def test_flow_requires_column_vs_cell(self) -> None:
+        self.assertTrue(flow_requires_column_data(["[Data:1]"]))
+        self.assertFalse(flow_requires_column_data(["[Data:sheet1,A2]"]))
+        self.assertTrue(flow_requires_cell_data(["[Data:sheet1,A2]"]))
+        self.assertFalse(flow_requires_cell_data(["[Data:1]"]))
 
-    def test_typed_parser_and_formatter_match_legacy_adapter(self) -> None:
-        examples = (
-            "[Tab][Win+Up]",
-            '[Run:"a.exe","-x"],[Click:1,2]',
-            '["日本語, カンマ"]',
-            "[Table:1,type,each=Tab]",
-            "[Image:1,skip],[WaitImage:2,rest]",
-            "[Loop:2],[Tab],[EndLoop]",
-            "^c",
-            "[Now:yyyyMMdd],[CurrentSheet]",
+    def test_quoted_data_literal_is_not_column_ref(self) -> None:
+        line = '["see [Data:1]"]'
+        self.assertFalse(flow_requires_column_data([line]))
+        self.assertEqual(referenced_data_ids([line]), set())
+
+    def test_referenced_data_ids(self) -> None:
+        ids = referenced_data_ids(["[Data:1],[Data:3]"])
+        self.assertEqual(ids, {1, 3})
+        self.assertEqual(referenced_data_ids(["[Data:sheet1,A2]"]), set())
+
+    def test_referenced_data_sheets(self) -> None:
+        names = referenced_data_sheets(["[Data:sheet1,A2],[Data:請求書,B1]"])
+        self.assertEqual(names, {"sheet1", "請求書"})
+
+    def test_resolve_cell_value(self) -> None:
+        from src.domain.models import CellWorkbook
+
+        workbook = CellWorkbook(
+            sheet_names=["sheet1"],
+            sheet_name_map={"sheet1": "sheet1"},
+            cells={"sheet1": {"A2": "hello"}},
         )
-        for line in examples:
-            commands = parse_nav_commands(line)
-            self.assertEqual(format_commands(commands), format_nav_line(parse_nav_line(line)))
+        excel = ExcelData(headers=[], rows=[], workbook=workbook)
+        self.assertEqual(resolve_cell_value(excel, "Sheet1", "A2"), "hello")
+        self.assertEqual(resolve_cell_value(excel, "sheet1", "B9"), "")
+        self.assertIsNone(resolve_cell_value(excel, "missing", "A1"))
 
-    def test_key_chord_and_image_payloads_are_parsed_once(self) -> None:
-        commands = parse_nav_commands("[Tab*3][Ctrl+C][Image:1,rest][WaitImage:2]")
-        self.assertEqual([item.kind for item in commands], [
-            CommandKind.KEY, CommandKind.CHORD, CommandKind.IMAGE, CommandKind.WAIT_IMAGE,
-        ])
-        key, chord, image, wait_image = commands
-        self.assertEqual((key.key, key.repeat), ("tab", 3))
-        self.assertEqual((chord.chord_hold, chord.chord_actions), (("ctrl",), ("c",)))
-        self.assertTrue(chord.clipboard_update)
-        self.assertEqual((image.image_template_id, image.image_miss_mode), ("1", "rest"))
-        self.assertEqual((wait_image.image_template_id, wait_image.image_miss_mode), ("2", ""))
+    def test_resolve_data_value(self) -> None:
+        excel = ExcelData(headers=["a", "b"], rows=[["x", "y"]])
+        self.assertEqual(resolve_data_value(excel, 0, 1), "x")
+        self.assertEqual(resolve_data_value(excel, 0, 2), "y")
+        self.assertIsNone(resolve_data_value(excel, 0, 3))
 
-    def test_recording_helpers_keep_string_token_compatibility(self) -> None:
-        from src.domain.recording import _merge_repeats, _parse_one
+    def test_resolve_csv_grid_table_and_cell(self) -> None:
+        from src.services.data_reader import (
+            cell_workbook_from_grids,
+            table_as_cell_grid,
+        )
 
-        self.assertEqual(_parse_one("[Tab][Enter]"), ["tab", "enter"])
-        merged = _merge_repeats(["tab", "tab"])
-        self.assertEqual(len(merged), 1)
-        self.assertEqual(format_nav_line(merged), "[Tab*2]")
+        grid = table_as_cell_grid(["a", "b"], [["x", "y"]])
+        workbook = cell_workbook_from_grids({"sample": grid})
+        excel = ExcelData(
+            headers=["a", "b"],
+            rows=[["x", "y"]],
+            workbook=workbook,
+        )
+        try:
+            self.assertEqual(resolve_data_value(excel, 0, 1), "x")
+            self.assertEqual(
+                resolve_cell_value(excel, "sample", "B2"),
+                "y",
+            )
+            self.assertIsNone(resolve_cell_value(excel, "missing", "A1"))
+        finally:
+            workbook.close()
 
-    def test_legacy_token_list_is_a_fresh_mutable_adapter(self) -> None:
-        first = parse_nav_line("[Tab][Enter]")
-        first.clear()
-        self.assertEqual(parse_nav_line("[Tab][Enter]"), ["tab", "enter"])
+    def test_build_flow_steps(self) -> None:
+        commands = ["[Tab],[Tab]", "[Space],[100]"]
+        steps = build_flow_steps(commands)
+        self.assertEqual(len(steps), 2)
+        self.assertEqual(steps[0].tokens, ["tab", "tab"])
+        self.assertEqual(steps[1].tokens, ["space", "delay:100"])
 
 
 if __name__ == "__main__":
