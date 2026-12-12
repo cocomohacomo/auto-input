@@ -78,11 +78,16 @@
 - WinCommandの実行計画はCommandのchord_hold/chord_actionsから構築。文字列token_planとplan_from_chord_tokenは互換adapterとして維持。
 - UIスレッド委譲、Win32仮想デスクトップ・ウィンドウ配置・キーボード実行、failsafe、foreground HWNDの受け渡しを既存実装のまま維持。
 - input_routerとwin_commandのtyped boundaryテストを追加。従来の文字列APIテストも維持。
+- normalize_nav_line / has_data_tokens / has_nav_tokensをparse_nav_commands + CommandKind経由へ移行。
+- recent_navの分割・正式表記生成をparse_nav_commands / format_commandsへ移行。
+- setting_schema._is_single_commandをtyped parser / formatterへ移行。
+- loop_controlの単独マーカー判定、is_loop_marker_command、フローまたぎ検証をtyped Command経由へ移行。CommandにLoopRows識別を保持。
+- 既存の公開parse_nav_line / format_nav_line、InputStep.tokens、recordingのtoken列、およびdata tokenの列ID・セル参照詳細を扱う専用helperは文字列互換境界として維持。ループ添字と保存形式も維持。
 
 ### 残課題
 
 1. PL-19CブランチのLinux / Windows CIを完走し、失敗ログを確認して修正する。
-2. router / Win32 backend / parser / validator / formatter / executorの文字列API利用を全件分類し、公開互換adapter以外の再解釈が残っていないか確認する。
+2. 残存する文字列API利用を最終棚卸しする。現時点でscopeのdata-column / cell-address解析、recordingの保存token列、InputStepのloop index互換は専用文字列境界として残している。
 3. 必要な内部境界をCommand化し、既存文字列APIの互換性・実行順・送信キー列・UI thread委譲・停止理由を維持する。
 4. CI成功後mainへfast-forwardし、main反映後CIを確認する。
 5. 実機でWin32キー送信、仮想デスクトップ移動、ウィンドウ配置、IME、clipboard、pause/resume、failsafe、foreground追従を確認する。実機検証はCI合格と区別する。
