@@ -19,6 +19,7 @@ from pathlib import Path
 RESULT_HEADER = ("日時", "シナリオ", "データファイル", "行", "キー", "項目", "値")
 SCREENSHOT_SUBDIR = "screenshots"
 _BAD_NAME_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+_WINDOWS_RESERVED_STEM = re.compile(r"^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$", re.IGNORECASE)
 _write_lock = threading.Lock()
 
 
@@ -34,7 +35,10 @@ class RowInfo:
 def safe_file_stem(text: str, fallback: str = "Scenario") -> str:
     """ファイル名に使えない文字を _ にする。"""
     stem = _BAD_NAME_CHARS.sub("_", text).strip(" .")
-    return stem or fallback
+    if not stem:
+        return fallback
+    # Screenshot名は拡張子を付けても Windows の予約デバイス名になる場合がある。
+    return f"_{stem}" if _WINDOWS_RESERVED_STEM.fullmatch(stem) else stem
 
 
 def expand_screenshot_name(template: str, info: RowInfo, when: datetime | None = None) -> str:
@@ -96,6 +100,18 @@ def append_result(
     with _write_lock:
         path.parent.mkdir(parents=True, exist_ok=True)
         new_file = not path.exists() or path.stat().st_size == 0
+        if not new_file:
+            # 既存ファイルが別用途・別形式なら追記せず、利用者のデータを壊さない。
+            try:
+                with path.open("r", encoding="utf-8-sig", newline="") as existing:
+                    existing_header = next(csv.reader(existing), [])
+            except (OSError, UnicodeError, csv.Error) as exc:
+                raise ValueError(f"結果ファイル「{path.name}」の形式を確認できません") from exc
+            if tuple(existing_header) != RESULT_HEADER:
+                raise ValueError(
+                    f"結果ファイル「{path.name}」の見出しが想定と異なります。"
+                    "既存ファイルを別名で保存するか、正しい結果ファイルを指定してください"
+                )
         if new_file:
             writer.writerow(RESULT_HEADER)
         writer.writerow(row)
