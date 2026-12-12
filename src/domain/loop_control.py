@@ -15,7 +15,6 @@ from src.domain.nav_parse import (
     is_loop_start_token,
     is_unlimited_loop_token,
     parse_nav_commands,
-    parse_nav_line,
 )
 from src.domain.nav_parse.command import Command, CommandKind, to_commands
 
@@ -243,8 +242,8 @@ def start_inside_loop_error(
         line = commands[index]
         if is_blank_command(line):
             continue
-        tokens = parse_nav_line(line)
-        kind = marker_kind(tokens)
+        commands_in_line = parse_nav_commands(line)
+        kind = marker_kind_commands(commands_in_line)
         if index == start_flow_index:
             if kind in ("rows", "count"):
                 # 外側ループの内側にある開始マーカーから始めると、
