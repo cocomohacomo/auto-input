@@ -382,7 +382,8 @@ main commit `4501897` はPR #40のマージコミット。PR CI Run `48810560916
 - Windows CIにbuild依存ツリー監査を追加し、
   `pip-audit -r requirements-build.txt` でruntime + PyInstaller + 推移依存を監査する。
 - CIツール自体も `pip-audit -r requirements-ci.txt` で推移依存まで監査する。
-- 初回Windows実行ではpip-requirements-parserがOS既定のcp1252でUTF-8のrequirementsを読み、非ASCIIコメントでUnicodeDecodeErrorとなった。監査コマンドのstepに `PYTHONUTF8=1` を設定し、requirementsのUTF-8読み込みをOS間で統一した（修正commit `ed40495`）。
+- - 再CIではbuild依存ツリー監査は成功。CIツール監査でpytest 9.0.2に `PYSEC-2026-1845` が検出され、修正版9.0.3が提示されたため `requirements-ci.txt` を9.0.3へ更新（commit `ae0f8c4`）。この検出を無視せず、修正版で再監査する。
+初回Windows実行ではpip-requirements-parserがOS既定のcp1252でUTF-8のrequirementsを読み、非ASCIIコメントでUnicodeDecodeErrorとなった。監査コマンドのstepに `PYTHONUTF8=1` を設定し、requirementsのUTF-8読み込みをOS間で統一した（修正commit `ed40495`）。
 - `--no-deps` は付けず、依存閉包全体を対象とする。Windows側で実際に使うビルド依存グラフを監査するため、Linux専用jobに誤ったWindows-only package resolutionを持ち込まない。
 - 既存Linux runtime監査は軽量な直接依存監査として維持し、監査範囲の役割を分離する。
 
