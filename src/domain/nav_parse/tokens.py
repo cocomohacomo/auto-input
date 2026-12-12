@@ -8,6 +8,7 @@ from src.domain import key_names
 from src.domain.key_chord import KeyChord, parse_chord_token
 from src.domain.now_format import STANDALONE_NOW_FORMAT, format_now, is_valid_now_format
 from src.messages import invalid_now_format_message
+from src.domain.value_fx import FX_PART_PREFIX, decode_fx, encode_fx
 from src.domain.nav_parse.constants import (
     CURRENT_ROW_DOWN_PREFIX,
     CURRENT_ROW_SET_PREFIX,
@@ -122,14 +123,38 @@ def now_token_format(token: str) -> str:
     return token[len(NOW_PREFIX) :]
 
 
-def format_now_token_value(token: str) -> str:
-    """現在日時トークンを書式どおり展開する。"""
+def format_now_token_value(token: str, *, fx: tuple[str, ...] = ()) -> str:
+    """現在日時トークンを書式どおり展開する（fx: 日付の前後・文字の整形）。"""
     fmt = now_token_format(token).strip()
     if not fmt:
         fmt = STANDALONE_NOW_FORMAT
     elif not is_valid_now_format(fmt):
         raise ValueError(invalid_now_format_message(fmt))
+    if fx:
+        from src.domain.now_format import local_now
+        from src.domain.value_fx import apply_fx_to_moment
+
+        return apply_fx_to_moment(local_now(), fmt, fx).strip()
     return format_now(fmt).strip()
+
+
+JOIN_PREFIX = "join:"
+JOIN_FIELD_RE = re.compile(r"\{(\d{1,5})\}")
+
+
+def is_join_token(token: str) -> bool:
+    """[Join:"{1} {2}"]（いまの行の列をつなげた値）の内部トークンか。"""
+    return token.startswith(JOIN_PREFIX)
+
+
+def join_template(token: str) -> str:
+    inner, _mode = split_send_mode(token)
+    return inner[len(JOIN_PREFIX) :] if is_join_token(inner) else ""
+
+
+def join_columns(template: str) -> list[int]:
+    """テンプレートが参照する列 ID（出てきた順）。"""
+    return [int(number) for number in JOIN_FIELD_RE.findall(template)]
 
 
 def is_current_sheet_token(token: str) -> bool:
@@ -164,7 +189,13 @@ def _each_label(name: str) -> str:
     return key.label if key is not None else name
 
 
-def wrap_send_mode(token: str, mode: str, *, each: str | None = None) -> str:
+def wrap_send_mode(
+    token: str,
+    mode: str,
+    *,
+    each: str | None = None,
+    fx: tuple[str, ...] = (),
+) -> str:
     """文字列・日時・シート名の値トークンに送信モード（と each）を付ける。
 
     既定（type）で each も無ければ付けずにそのまま返す。
@@ -175,9 +206,11 @@ def wrap_send_mode(token: str, mode: str, *, each: str | None = None) -> str:
         raise ValueError(f"invalid send mode: {mode}")
     if each is not None and normalized not in EACH_MODES:
         raise ValueError("each は type / key と一緒に使います")
-    if normalized == SEND_MODE_TYPE and each is None:
+    if normalized == SEND_MODE_TYPE and each is None and not fx:
         return token
     options = f";each={each}" if each is not None else ""
+    if fx:
+        options += ";" + encode_fx(fx)
     return f"{SEND_PREFIX}{normalized}{options}:{token}"
 
 
@@ -187,13 +220,25 @@ def _split_send_prefix(token: str) -> tuple[str, str | None, str | None]:
         return token, None, None
     body = token[len(SEND_PREFIX) :]
     head, sep, inner = body.partition(":")
-    mode, _semi, option = head.partition(";")
+    mode, *options = head.split(";")
     if not sep or mode not in SEND_MODES:
         return token, None, None
     each = None
-    if option.startswith("each="):
-        each = option[len("each=") :] or None
+    for option in options:
+        if option.startswith("each="):
+            each = option[len("each=") :] or None
     return inner, mode, each
+
+
+def send_wrapper_fx(token: str) -> tuple[str, ...]:
+    """send:…;fx=…: の整形オプション。"""
+    if not token.startswith(SEND_PREFIX):
+        return ()
+    head = token[len(SEND_PREFIX) :].partition(":")[0]
+    for option in head.split(";")[1:]:
+        if option.startswith(FX_PART_PREFIX):
+            return decode_fx(option)
+    return ()
 
 
 def split_send_mode(token: str) -> tuple[str, str | None]:
@@ -209,6 +254,7 @@ def is_generated_text_token(token: str) -> bool:
         is_text_token(inner)
         or is_now_token(inner)
         or is_current_sheet_token(inner)
+        or is_join_token(inner)
     )
 
 
@@ -339,12 +385,39 @@ def data_cell_parts(token: str) -> tuple[str, str, str]:
     return sheet, address, mode
 
 
+def _take_fx(parts: list[str]) -> tuple[list[str], tuple[str, ...]]:
+    """内部トークンの部品から fx=… を取り出す。"""
+    rest: list[str] = []
+    fx: tuple[str, ...] = ()
+    for part in parts:
+        if part.startswith(FX_PART_PREFIX) and not fx:
+            fx = decode_fx(part)
+        else:
+            rest.append(part)
+    return rest, fx
+
+
+def data_token_fx(token: str) -> tuple[str, ...]:
+    """表・セルの内部トークンの整形オプション。"""
+    if not is_data_token(token):
+        return ()
+    return _take_fx(token.split(":"))[1]
+
+
+def value_fx(token: str) -> tuple[str, ...]:
+    """値トークンの整形オプション（無ければ空）。"""
+    if is_data_token(token):
+        return data_token_fx(token)
+    return send_wrapper_fx(token)
+
+
 def data_cell_parts_ex(token: str) -> tuple[str, str, str, str]:
     """セル参照トークンから (シート, 番地, モード, 値型) を返す。"""
     if not is_data_cell_token(token):
         raise ValueError(f"invalid cell data token: {token}")
     body = token[len(DATA_CELL_PREFIX) :]
     parts, _each, _ok = _take_each(body.split(":"))
+    parts, _fx = _take_fx(parts)
     remaining, mode, kind = _split_mode_and_kind(parts)
     if len(remaining) < 2:
         raise ValueError(f"invalid cell data token: {token}")
@@ -402,6 +475,7 @@ def _column_token_parts(token: str) -> tuple[int, str, str]:
     else:
         raise ValueError(f"invalid data token: {token}")
     parts, _each, _ok = _take_each(body.split(":"))
+    parts, _fx = _take_fx(parts)
     if not parts or not parts[0].isdigit():
         raise ValueError(f"invalid data token: {token}")
     remaining, mode, kind = _split_mode_and_kind(parts[1:])
@@ -410,13 +484,20 @@ def _column_token_parts(token: str) -> tuple[int, str, str]:
     return int(parts[0]), mode, kind
 
 
-def _data_token_suffix(kind: str, mode: str, each: str | None = None) -> list[str]:
-    """内部トークン用の値型・モード・each 接尾辞。"""
+def _data_token_suffix(
+    kind: str,
+    mode: str,
+    each: str | None = None,
+    fx: tuple[str, ...] = (),
+) -> list[str]:
+    """内部トークン用の値型・モード・整形・each 接尾辞（each は必ず最後）。"""
     parts: list[str] = []
     if kind in DATA_VALUE_KINDS:
         parts.append(kind)
     if mode != "paste":
         parts.append(mode)
+    if fx:
+        parts.append(encode_fx(fx))
     if each is not None:
         parts.append(f"each={each}")
     return parts
@@ -428,8 +509,9 @@ def _build_table_token(
     mode: str = "paste",
     kind: str = DATA_VALUE_KIND_DISPLAY,
     each: str | None = None,
+    fx: tuple[str, ...] = (),
 ) -> str:
-    suffix = _data_token_suffix(kind, mode, each)
+    suffix = _data_token_suffix(kind, mode, each, fx)
     if not suffix:
         return f"{TABLE_PREFIX}{data_id}"
     return f"{TABLE_PREFIX}{data_id}:" + ":".join(suffix)
@@ -441,9 +523,10 @@ def _build_data_token(
     mode: str = "paste",
     kind: str = DATA_VALUE_KIND_DISPLAY,
     each: str | None = None,
+    fx: tuple[str, ...] = (),
 ) -> str:
     """旧 [Data:N] 列形式の内部トークン。正規化先は table:。"""
-    return _build_table_token(data_id, mode=mode, kind=kind, each=each)
+    return _build_table_token(data_id, mode=mode, kind=kind, each=each, fx=fx)
 
 
 def _build_data_cell_token(
@@ -453,8 +536,9 @@ def _build_data_cell_token(
     mode: str = "paste",
     kind: str = DATA_VALUE_KIND_DISPLAY,
     each: str | None = None,
+    fx: tuple[str, ...] = (),
 ) -> str:
-    suffix = _data_token_suffix(kind, mode, each)
+    suffix = _data_token_suffix(kind, mode, each, fx)
     base = f"{DATA_CELL_PREFIX}{sheet}:{address}"
     if not suffix:
         return base
@@ -528,9 +612,20 @@ def is_loop_count_token(token: str) -> bool:
     )
 
 
+LOOP_ROWS_EMPTY_PREFIX = LOOP_ROWS_TOKEN + ":empty="
+
+
 def is_loop_rows_token(token: str) -> bool:
-    """データ行ループ開始トークンか（[LoopRows]）。"""
-    return token == LOOP_ROWS_TOKEN
+    """データ行ループ開始トークンか（[LoopRows] / [LoopRows:empty=N]）。"""
+    return token == LOOP_ROWS_TOKEN or token.startswith(LOOP_ROWS_EMPTY_PREFIX)
+
+
+def loop_rows_empty_column(token: str) -> int:
+    """[LoopRows:empty=N] の N（列 N が空の行だけ回す）。絞り込みなしは 0。"""
+    if token.startswith(LOOP_ROWS_EMPTY_PREFIX):
+        body = token[len(LOOP_ROWS_EMPTY_PREFIX) :]
+        return int(body) if body.isdigit() else 0
+    return 0
 
 
 def is_loop_start_token(token: str) -> bool:

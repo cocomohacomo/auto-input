@@ -56,6 +56,7 @@ class AppState:
     restore_clipboard: bool = False
     error_screenshot: bool = True
     recent_scenarios: list[str] = field(default_factory=list)
+    output_folder: str = ""
     # 実行の段取り（保存しない）: 連続実行（B3）・ステップ実行・ここから実行（C2）・送らずに試す（C3）
     batch_mode: bool = False
     batch_end_row: int | None = None

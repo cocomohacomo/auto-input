@@ -108,14 +108,19 @@ def _dispatch(plan: TokenExecutionPlan, ctx: RouterContext) -> None:
         from src.domain.nav_parse import SEND_MODE_TYPE, format_now_token_value
         from src.messages import CURRENT_SHEET_NOT_SELECTED
 
+        from src.domain.nav_parse import value_fx
+        from src.domain.value_fx import apply_text_filters
+
+        fx = value_fx(token)
         if command.kind is CommandKind.NOW:
-            value = format_now_token_value(command.text or token)
+            value = format_now_token_value(command.text or token, fx=fx)
         elif command.kind is CommandKind.CURRENT_SHEET:
             value = ctx.current_sheet_name.strip()
             if not value:
                 raise ValueError(CURRENT_SHEET_NOT_SELECTED)
+            value = apply_text_filters(value, fx)
         else:
-            value = command.text
+            value = apply_text_filters(command.text, fx)
         send_text(value, command.send_mode or SEND_MODE_TYPE, each=command.send_each)
         return
     if plan.route == TokenRoute.CHORD:

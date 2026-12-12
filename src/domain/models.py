@@ -230,6 +230,10 @@ class ExecutionContext:
     step_mode: bool = False  # 1 フローごとに一時停止する（C2）
     start_flow_index: int = 0  # この位置のフローから始める（C2。実行順の 0 始まり）
     error_screenshot_dir: str = ""  # エラー時に画面を保存するフォルダ。空なら保存しない（C4）
+    # [Screenshot] / [WriteBack] の出力先と、結果ファイルに添える情報
+    output_dir: str = ""
+    scenario_name: str = ""
+    data_file: str = ""
 
 
 @dataclass

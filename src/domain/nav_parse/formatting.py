@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from src.domain.value_fx import format_fx_suffix
+
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -18,6 +20,7 @@ from src.domain.nav_parse.constants import (
     IMAGE_PREFIX,
     MODIFIER_LABELS,
     SEND_MODE_KEY,
+    SEND_MODE_TYPE,
     WAIT_IMAGE_PREFIX,
 )
 from src.domain.nav_parse.providers import (
@@ -34,6 +37,10 @@ from src.domain.nav_parse.tokens import (
     current_row_token_amount,
     data_cell_parts_ex,
     data_token_each,
+    data_token_fx,
+    send_wrapper_fx,
+    is_join_token,
+    join_template,
     data_token_index,
     data_token_mode,
     data_token_value_kind,
@@ -103,6 +110,10 @@ def _format_chord_token(token: str) -> str:
     return f"[({'+'.join(hold_labels)})+{'+'.join(action_labels)}]"
 
 
+def _quote_join(text: str) -> str:
+    return '"' + text.replace('"', '""') + '"'
+
+
 def _format_text_token(token: str) -> str:
     content = _escape_quoted_content(text_token_content(token))
     return f'["{content}"]'
@@ -132,11 +143,17 @@ def _format_sheet_field(sheet: str) -> str:
     return sheet
 
 
-def _format_data_qualifiers(kind: str, mode: str, each: str | None = None) -> str:
-    """値型・送信モード・each の表示接尾辞。"""
+def _format_data_qualifiers(
+    kind: str,
+    mode: str,
+    each: str | None = None,
+    fx: tuple[str, ...] = (),
+) -> str:
+    """値型・整形・送信モード・each の表示接尾辞。"""
     parts: list[str] = []
     if kind in DATA_VALUE_KINDS:
         parts.append(kind)
+    parts.extend(fx)
     if mode in ("type", "append", SEND_MODE_KEY):
         parts.append(mode)
     if each is not None:
@@ -149,13 +166,13 @@ def _format_data_qualifiers(kind: str, mode: str, each: str | None = None) -> st
 def _format_data_token(token: str) -> str:
     if is_data_cell_token(token):
         sheet, address, mode, kind = data_cell_parts_ex(token)
-        suffix = _format_data_qualifiers(kind, mode, data_token_each(token))
+        suffix = _format_data_qualifiers(kind, mode, data_token_each(token), data_token_fx(token))
         sheet_disp = _format_sheet_field(sheet)
         return f"[Data:{sheet_disp},{address}{suffix}]"
     data_id = data_token_index(token)
     mode = data_token_mode(token)
     kind = data_token_value_kind(token)
-    suffix = _format_data_qualifiers(kind, mode, data_token_each(token))
+    suffix = _format_data_qualifiers(kind, mode, data_token_each(token), data_token_fx(token))
     name = lookup_data_name(data_id)
     if name:
         return (
@@ -224,8 +241,14 @@ def _format_token(token: str) -> str:
     inner, mode, each = _split_send_prefix(token)
     if mode is not None:
         body = _format_token(inner)
+        fx_part = format_fx_suffix(send_wrapper_fx(token))
+        default_mode = "paste" if is_join_token(inner) else SEND_MODE_TYPE
+        if mode == default_mode and each is None:
+            return f"{body[:-1]}{fx_part}]"
         each_part = f",each={_each_label(each)}" if each is not None else ""
-        return f"{body[:-1]},{mode}{each_part}]"
+        return f"{body[:-1]}{fx_part},{mode}{each_part}]"
+    if is_join_token(token):
+        return f"[Join:{_quote_join(join_template(token))}]"
     if is_action_token(token):
         return format_action_token(token)
     if is_delay_token(token):
@@ -249,7 +272,10 @@ def _format_token(token: str) -> str:
     if is_skip_token(token):
         return f"[Skip:{skip_token_flow(token)}]"
     if is_loop_rows_token(token):
-        return "[LoopRows]"
+        from src.domain.nav_parse.tokens import loop_rows_empty_column
+
+        column = loop_rows_empty_column(token)
+        return f"[LoopRows:empty={column}]" if column else "[LoopRows]"
     if is_loop_count_token(token):
         return loop_token_label(token)
     if is_loop_end_token(token):

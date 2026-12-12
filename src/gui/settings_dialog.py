@@ -75,6 +75,7 @@ class SettingsForm:
     ime_off_on_start: bool = False
     restore_clipboard: bool = False
     error_screenshot: bool = True
+    output_folder: str = ""
 
 
 class SettingsDialog(tk.Toplevel):
@@ -116,6 +117,7 @@ class SettingsDialog(tk.Toplevel):
         self._build_safety_section(self._tabs[TAB_SAFETY], form)
         self._build_assist_section(self._tabs[TAB_SAFETY], form)
         self._build_scenario_section(self._tabs[TAB_SCENARIO], form)
+        self._build_output_section(self._tabs[TAB_SCENARIO], form)
         self._build_log_section(self._tabs[TAB_SCENARIO], form)
         self._build_footer(root)
 
@@ -435,6 +437,34 @@ class SettingsDialog(tk.Toplevel):
             row=5,
         )
 
+    def _build_output_section(self, parent: ttk.Frame, form: SettingsForm) -> None:
+        """[Screenshot] の画面と [WriteBack] の結果ファイルの置き場所。"""
+        box = self._section(parent, "出力")
+        self._label(box, "出力フォルダ", row=0)
+        self.output_folder_var = tk.StringVar(value=form.output_folder)
+        row = ttk.Frame(box)
+        row.grid(row=0, column=1, sticky=tk.EW, padx=(8, 0), pady=(4, 0))
+        ttk.Entry(row, textvariable=self.output_folder_var, width=28).pack(side=tk.LEFT, fill=tk.X, expand=True)
+        ttk.Button(row, text="参照…", command=self._choose_output_folder).pack(side=tk.LEFT, padx=(4, 0))
+        self._hint(
+            box,
+            "[Screenshot] の画面（screenshots フォルダ）と [WriteBack] の結果ファイル"
+            "（結果_シナリオ名.csv）を置きます。空ならデータフォルダの output です",
+            row=1,
+        )
+
+    def _choose_output_folder(self) -> None:
+        from tkinter import filedialog
+
+        chosen = filedialog.askdirectory(
+            parent=self,
+            title="出力フォルダを選ぶ",
+            initialdir=self.output_folder_var.get().strip() or None,
+            mustexist=False,
+        )
+        if chosen:
+            self.output_folder_var.set(chosen)
+
     def _build_scenario_section(
         self,
         parent: ttk.Frame,
@@ -618,6 +648,7 @@ class SettingsDialog(tk.Toplevel):
                 "ime_off_on_start": bool(self.ime_off_var.get()),
                 "restore_clipboard": bool(self.restore_clipboard_var.get()),
                 "error_screenshot": bool(self.error_screenshot_var.get()),
+                "output_folder": self.output_folder_var.get().strip(),
             },
         )
         if applied:
@@ -695,6 +726,7 @@ class SettingsDialog(tk.Toplevel):
         self.ime_off_var.set(form.ime_off_on_start)
         self.restore_clipboard_var.set(form.restore_clipboard)
         self.error_screenshot_var.set(form.error_screenshot)
+        self.output_folder_var.set(form.output_folder)
         self.scenario_name_var.set(form.scenario_name)
         self.log_level_var.set(
             LOG_LEVEL_LABELS[normalize_log_level(form.log_level)],

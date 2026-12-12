@@ -21,7 +21,7 @@ APP_NAME = "Auto-Input"
 DATA_FILES = ("config.json",)
 
 # 製品／リリース版。config.json のスキーマ version（3）とは別。
-APP_VERSION = "2.9.0"
+APP_VERSION = "3.0"
 
 
 def app_dir() -> Path:

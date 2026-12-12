@@ -28,6 +28,7 @@ class LoopFrame:
     end: int
     remaining: int = 0  # 回数ループの残り周回。負なら上限なし（[Loop]）
     laps: int = 0  # 回り終えた周回数
+    empty_column: int = 0  # 行ループ: この列が空の行だけ回す（0 は全行）
 
     @property
     def is_rows(self) -> bool:

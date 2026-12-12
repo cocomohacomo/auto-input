@@ -42,7 +42,8 @@ class LoopMachineMixin:
     if TYPE_CHECKING:
         _dry_run: bool
 
-        def _try_advance_row(self, context: ExecutionContext) -> bool: ...
+        def _try_advance_row(self, context: ExecutionContext, empty_column: int = 0) -> bool: ...
+        def _seek_row(self, context: ExecutionContext, start: int, empty_column: int) -> bool: ...
         def _abort_check(self) -> None: ...
         def _notice(self, message: str) -> None: ...
         def _check_data_column_control(
@@ -60,7 +61,14 @@ class LoopMachineMixin:
             pc: int,
         ) -> tuple[FlowAction, int | None, str | None, int | None]: ...
 
-    def _start_loop(self, command: Command | str, body_start: int, end: int, frames: list[LoopFrame]) -> int:
+    def _start_loop(
+        self,
+        command: Command | str,
+        body_start: int,
+        end: int,
+        frames: list[LoopFrame],
+        context: ExecutionContext | None = None,
+    ) -> int:
         """ループ開始の印。枠を積み、次に実行する位置を返す。
 
         1 つのフロー内（トークン位置）とフローをまたぐループ（フロー位置）で共通。
@@ -71,7 +79,13 @@ class LoopMachineMixin:
         if command.kind is not CommandKind.LOOP_START:
             raise ValueError("ループ開始コマンドではありません")
         if command.loop_rows:
-            frames.append(LoopFrame("rows", body_start, end))
+            column = command.loop_empty_column
+            if column and context is not None:
+                # 列が空の行まで進める。1 行も無ければループを回さずに [EndLoop] の次へ。
+                if not self._seek_row(context, context.current_row_index, column):
+                    self._notice(f"列 {column} が空の行が無いため、[LoopRows] を飛ばしました")
+                    return end + 1
+            frames.append(LoopFrame("rows", body_start, end, empty_column=column))
             return body_start
         count = command.loop_count
         if count == 0:
@@ -86,7 +100,9 @@ class LoopMachineMixin:
         終わったら枠を降ろして [EndLoop] の次へ。
         """
         frame = frames[-1]
-        again = self._try_advance_row(context) if frame.is_rows else self._count_loop_again(frame)
+        again = (
+            self._try_advance_row(context, frame.empty_column) if frame.is_rows else self._count_loop_again(frame)
+        )
         if again:
             return frame.body_start, True
         frames.pop()
@@ -190,7 +206,7 @@ class LoopMachineMixin:
                     "[Loop] / [LoopRows] に対応する [EndLoop] がありません",
                 )
             run.abandoned_ends.discard(end_pc)
-            run.pc = self._start_loop(to_command(step.tokens[0]), run.pc + 1, end_pc, run.loops)
+            run.pc = self._start_loop(to_command(step.tokens[0]), run.pc + 1, end_pc, run.loops, exec_context)
             return True
         if marker != "end":
             return False

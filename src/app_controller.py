@@ -85,6 +85,17 @@ class AppController(
         if self._on_change:
             self._on_change()
 
+    def set_confirm_dialog(self, ask: Callable[[str], bool] | None) -> None:
+        """[Confirm] で出す確認ダイアログ（UI スレッドで呼ばれ、OK なら True）を登録する。"""
+
+        def post(callback: Callable[[], None]) -> None:
+            if self._main_thread_runner is None:
+                callback()
+                return
+            self._schedule_main(callback, important=True)
+
+        self._engine.set_confirm_handler(post, ask)
+
     def set_main_thread_runner(
         self,
         runner: Callable[[Callable[[], None]], None],

@@ -174,15 +174,31 @@ def run_program(path: str, args: str = "") -> None:
 
 
 def save_screenshot(folder: Path, stem: str) -> Path | None:
-    """画面全体を PNG で保存する。保存できなければ None。"""
+    """画面全体を PNG で保存する。同名があれば連番を付け、既存ファイルを上書きしない。"""
     try:
         from src.infra.image_match.win32_capture import grab_virtual_screen
 
         image, _scale = grab_virtual_screen()
         folder.mkdir(parents=True, exist_ok=True)
-        path = folder / f"{stem}.png"
-        image.save(path, "PNG")
-        return path
+        number = 1
+        while True:
+            candidate_stem = stem if number == 1 else f"{stem}_{number}"
+            path = folder / f"{candidate_stem}.png"
+            try:
+                # 名前の確認と作成を排他的に行う。exists() 後の save() による競合上書きを防ぐ。
+                with path.open("xb") as handle:
+                    try:
+                        image.save(handle, format="PNG")
+                    except Exception:
+                        # 保存途中で失敗した不完全なファイルを証跡として残さない。
+                        try:
+                            path.unlink()
+                        except OSError:
+                            pass
+                        raise
+                return path
+            except FileExistsError:
+                number += 1
     except Exception as exc:  # noqa: BLE001 - 失敗しても本来のエラー表示を優先する
         write_exception("warning", "actions.screenshot_failed", exc)
         return None

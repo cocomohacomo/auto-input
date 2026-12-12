@@ -21,6 +21,44 @@ _SPECIFIERS: tuple[tuple[str, Callable[[datetime], str]], ...] = (
     ("H", lambda when: str(when.hour)),
 )
 
+# 和暦（元号）。開始日・正式名・略字・ローマ字。
+_ERAS: tuple[tuple[datetime, str, str, str], ...] = (
+    (datetime(2019, 5, 1), "令和", "令", "R"),
+    (datetime(1989, 1, 8), "平成", "平", "H"),
+    (datetime(1926, 12, 25), "昭和", "昭", "S"),
+    (datetime(1912, 7, 30), "大正", "大", "T"),
+    (datetime(1868, 10, 23), "明治", "明", "M"),
+)
+
+
+def _era(when: datetime) -> tuple[datetime, str, str, str]:
+    for era in _ERAS:
+        if when >= era[0]:
+            return era
+    raise ValueError("明治より前の日付は和暦にできません")
+
+
+def _era_year(when: datetime) -> int:
+    return when.year - _era(when)[0].year + 1
+
+
+# 和暦の指定子（Excel と同じ。ggg=令和 gg=令 g=R ee=08 e=8）。
+# 以前の書式の中の e / g の文字を変えないよう、書式に g を含むときだけ使う。
+_ERA_SPECIFIERS: tuple[tuple[str, Callable[[datetime], str]], ...] = (
+    ("ggg", lambda when: _era(when)[1]),
+    ("gg", lambda when: _era(when)[2]),
+    ("g", lambda when: _era(when)[3]),
+    ("ee", lambda when: f"{_era_year(when):02d}"),
+    ("e", lambda when: str(_era_year(when))),
+)
+
+
+def _specifiers_for(pattern: str) -> tuple[tuple[str, Callable[[datetime], str]], ...]:
+    if "g" in pattern:
+        return _ERA_SPECIFIERS + _SPECIFIERS
+    return _SPECIFIERS
+
+
 # 旧版でシート欄の書式なし [Now] が意味していた書式（日の 2 桁）。読込時の書き換えに使う。
 LEGACY_SHEET_NOW_FORMAT = "00"
 # 単独 [Now] 用。yyyy=年, MM=月, dd=日, HH=0-23時, mm=分。
@@ -52,9 +90,10 @@ def format_now(
     moment = when if when is not None else local_now()
     parts: list[str] = []
     index = 0
+    specifiers = _specifiers_for(pattern)
     while index < len(pattern):
         matched = False
-        for spec, renderer in _SPECIFIERS:
+        for spec, renderer in specifiers:
             if pattern.startswith(spec, index):
                 parts.append(renderer(moment))
                 index += len(spec)
@@ -70,9 +109,10 @@ def _has_specifier(pattern: str) -> bool:
     """書式に日時指定子が 1 つ以上含まれるか。"""
     index = 0
     found = False
+    specifiers = _specifiers_for(pattern)
     while index < len(pattern):
         matched = False
-        for spec, _renderer in _SPECIFIERS:
+        for spec, _renderer in specifiers:
             if pattern.startswith(spec, index):
                 found = True
                 index += len(spec)
