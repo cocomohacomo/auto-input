@@ -41,6 +41,19 @@ workstation resource usage, signing, SmartScreen, antivirus, or installer ACLs.
   runtime and build dependency vulnerability audits.
 - Windows gates: full pytest, clean PyInstaller EXE build, --self-check,
   and ProductVersion verification.
+- Follow-up branch CI Run #293: success (Linux and Windows), including the
+  console-encoding regression test and strict build-script exit-code guard.
+  https://github.com/cocomohacomo/auto-input/actions/runs/48981442447
+- Final main CI Run #294: success (Linux and Windows) after the Windows build
+  correction was merged.
+  https://github.com/cocomohacomo/auto-input/actions/runs/48981748021
+- Windows build output now uses a non-failing encoding fallback for console
+  streams. The PowerShell workflow explicitly checks the build script exit
+  code before proceeding, preventing a later successful self-check from
+  masking an earlier build-script failure.
+- An earlier Windows CI log exposed a CP1252 UnicodeEncodeError in build
+  progress output. The subsequent successful Run #293 confirms the corrected
+  build path completes without that exception.
 
 The first branch CI attempt exposed an incorrect assumption in the newly added
 dispatcher saturation test: owner-thread posts intentionally execute inline
