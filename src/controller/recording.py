@@ -39,16 +39,20 @@ class RecordingMixin(ControllerHost):
     def stop_recording(self) -> int | None:
         """記録を終え、記録した操作をフローとして入れる。入れたフローの位置（0 始まり）。"""
         recorder = self._recorder
-        self._recorder = None
-        self.state.is_recording = False
         if recorder is None:
+            self.state.is_recording = False
             self.notify_change()
             return None
         from datetime import datetime
 
         from src.domain.recording import recording_to_line
 
-        line = recording_to_line(recorder.stop())
+        # stop() がフック解除を確認できない場合は状態と参照を保持する。
+        # UI上だけ停止済みに見せてフックを残すことを防ぐ。
+        events = recorder.stop()
+        self._recorder = None
+        self.state.is_recording = False
+        line = recording_to_line(events)
         if not line:
             self.state.status_message = RECORD_EMPTY
             self.notify_change()
