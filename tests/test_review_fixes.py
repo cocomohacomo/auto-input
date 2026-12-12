@@ -91,8 +91,21 @@ class TestMainThreadDispatcher(unittest.TestCase):
         self.assertEqual(dispatcher.run_pending(), 2)
         self.assertEqual(ran, ["terminal", "normal"])
 
+    def test_important_overflow_lane_preserves_events_without_blocking(self) -> None:
+        dispatcher = MainThreadDispatcher(
+            lambda _ms, _fn: None,
+            max_important=1,
+            max_important_overflow=1,
+        )
+        ran: list[int] = []
+        self.assertTrue(dispatcher.post(lambda: ran.append(1), key="terminal", important=True))
+        self.assertTrue(dispatcher.post(lambda: ran.append(2), key="warning", important=True))
+        self.assertEqual(dispatcher.pending_count, 2)
+        self.assertEqual(dispatcher.run_pending(), 2)
+        self.assertEqual(ran, [1, 2])
+
     def test_important_task_rejects_without_blocking_when_queue_is_full(self) -> None:
-        dispatcher = MainThreadDispatcher(lambda _ms, _fn: None, max_important=1)
+        dispatcher = MainThreadDispatcher(lambda _ms, _fn: None, max_important=1, max_important_overflow=0)
         ran: list[int] = []
         self.assertTrue(dispatcher.post(lambda: ran.append(1), key="terminal", important=True))
 
