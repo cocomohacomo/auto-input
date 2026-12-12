@@ -117,20 +117,20 @@ from src.domain.nav_parse.validation import (
 
 def normalize_nav_line(line: str) -> str:
     """入力を [Ctrl+C] 形式のカンマ区切りへ正規化する。"""
-    tokens = parse_nav_line(line)
-    if not tokens:
+    commands = parse_nav_commands(line)
+    if not commands:
         return ""
-    return format_nav_line(tokens)
+    return format_commands(commands)
 
 
 def has_data_tokens(line: str) -> bool:
     """[Table:…] / [Data:…] を含むか。"""
-    return any(is_data_token(token) for token in parse_nav_line(line))
+    return any(command.kind is CommandKind.DATA for command in parse_nav_commands(line))
 
 
 def has_nav_tokens(line: str) -> bool:
     """実行可能な遷移コマンドか。"""
-    return bool(parse_nav_line(line))
+    return bool(parse_nav_commands(line))
 
 
 # 公開する名前（ほかのモジュール・テストが nav_parse から import しているもの）。
