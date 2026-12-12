@@ -80,7 +80,7 @@ def execute_token(
     plan = plan_token(token)
     debug_log(
         "router.execute",
-        token=loggable_token(token),
+        token=loggable_token(plan.token),
         route=plan.route.name,
         ui_thread=plan.run_on_ui_thread,
         target_hwnd=int(exec_ctx.target_hwnd or 0),
