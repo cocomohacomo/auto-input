@@ -849,12 +849,13 @@ class InputEngine(LoopMachineMixin):
 
         hwnd = self._target_hwnd(target)
         execute_token(
-            command or token,
+            token,
             RouterContext(
                 target_hwnd=hwnd,
                 restore_hwnd=hwnd,
                 current_sheet_name=context.current_sheet_name,
             ),
+            command=command,
             ui_invoke=self._invoke_ui,
         )
         return None
