@@ -26,8 +26,8 @@ from src.domain.image_template import (
     image_template_to_dict,
 )
 from src.domain.nav_parse import (
-    format_nav_line,
-    parse_nav_line,
+    format_commands,
+    parse_nav_commands,
     upgrade_legacy_notation,
     validate_nav_line,
 )
@@ -593,5 +593,5 @@ def _settings_payload(settings: SettingFile) -> dict:
 
 def _is_single_command(text: str) -> bool:
     """1 つのコマンドの正式表記か（最近使ったコマンドとして保存できるか）。"""
-    tokens = parse_nav_line(text)
-    return len(tokens) == 1 and format_nav_line(tokens) == text
+    commands = parse_nav_commands(text)
+    return len(commands) == 1 and format_commands(commands) == text
