@@ -76,8 +76,12 @@ class TestExecuteToken(unittest.TestCase):
             token,
             RouterContext(target_hwnd=42, restore_hwnd=42),
         )
-        win_exec.assert_called_once_with(
-            token,
+        win_exec.assert_called_once()
+        command = win_exec.call_args.args[0]
+        self.assertEqual(command.token, token)
+        self.assertEqual(command.kind, CommandKind.CHORD)
+        self.assertEqual(
+            win_exec.call_args.args[1],
             RouterContext(target_hwnd=42, restore_hwnd=42),
         )
 
