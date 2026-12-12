@@ -125,7 +125,7 @@ class TestMainThreadDispatcher(unittest.TestCase):
         self.assertEqual(ran, [1])
 
     def test_ui_waiting_for_producer_cannot_deadlock_on_important_queue(self) -> None:
-        dispatcher = MainThreadDispatcher(lambda _ms, _fn: None, max_important=1)
+        dispatcher = MainThreadDispatcher(lambda _ms, _fn: None, max_important=1, max_important_overflow=0)
         dispatcher.post(lambda: None, key="first", important=True)
         producer_done = threading.Event()
         accepted: list[bool] = []
