@@ -4,7 +4,7 @@
 
 - Repository: `cocomohacomo/auto-input`
 - Branch: `main`
-- Reviewed commit: `450189771051ead20365092c0cde9de5a9a6605b`
+- Reviewed commit: `37ac3d499682d5f1cd239c3d64423c498edd2105`
 - Product version: `2.9.0`
 - Review type: 機能拡張を除外した、製品品質・堅牢性・セキュリティ・データ保全・性能・並行性・保守性・テスト・ビルド運用のレビュー
 - 主要対象: `src/` 全体のうちデータ読込、設定/ログ、GUI dispatcher、Win32 lifecycle、画像decode/match、build/CI、および既存レビュー文書
@@ -275,7 +275,7 @@ main commit `4501897` はPR #40のマージコミット。PR CI Run `48810560916
 
 ### PL-12 [P2] 結合セル矩形indexの最悪検索コストが範囲数に比例する
 
-<badge color="warning">実装済み・CI性能計測待ち</badge>
+<badge color="success">実装・CI性能計測完了</badge>
 
 **判定: Confirmed（累積prefix maxによる不要走査を修正）**
 
@@ -288,10 +288,11 @@ main commit `4501897` はPR #40のマージコミット。PR CI Run `48810560916
 - 10,001件の adversarial regression testを追加。通常の隣接範囲、巨大範囲、境界、miss/hitの意味論を検証。
 - `scripts/benchmark_merge_origin_index.py` を追加し、旧prefix走査と新indexのmiss p50/p95、hit p50/p95を10k/100k件で比較するCIステップを追加。
 
-**残る検証**
-- Linux CIでbenchmark値を確認し、実測が改善しない場合はblock sizeを再調整する。
-- Windows CIでは同じ回帰テストを実行する。性能値はLinux benchmarkを基準にし、閾値を設けない単発測定として記録する。
-- xlsx/xlsの結合セル原点・境界・空セルの既存テストを維持する。
+**検証結果（PR #47 / CI Run `48907170032`）**
+- Linux/Windows両方の全jobが成功。10,001範囲ではmiss p50 0.465ms→0.046ms（約10.1倍）、miss p95 0.486ms→0.053ms。100,001範囲ではmiss p50 5.059ms→0.496ms（約10.2倍）、miss p95 5.253ms→0.560ms。
+- 新方式hit p50は10,001範囲で0.00046ms、100,001範囲で0.00237ms。hit p95はそれぞれ0.00065ms、0.00366ms。
+- Windowsでは同じ回帰テストを含む全テストが成功。既存xlsx/xls結合セルの意味論を維持。
+- benchmarkはGitHub-hosted Linux runner上の単発計測であり、性能閾値を設けず、環境横断の保証とはしない。
 
 ## 4. 並行性・リソースライフサイクル
 
@@ -356,9 +357,13 @@ main commit `4501897` はPR #40のマージコミット。PR CI Run `48810560916
 - CI中のpip upgrade、pytest、pyflakes、pip-audit等に固定されていない版がある。
 - アプリ依存は `requirements.lock` に固定されているが、CIツールチェーンまで同じ再現性ではない。
 
-**推奨**
-- GitHub Actionsは検証済みcommit SHAへpinし、Dependabot等で更新する。
-- CIツール依存も専用lockまたは明示versionへ固定する。
+**対応中（PR #48で実装、CI待ち）**
+- actions/checkout v5を `fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09`、actions/setup-python v6を `ece7cb06caefa5fff74198d8649806c4678c61a1` に固定。GitHub公式リポジトリのv5/v6 tag refが指すcommit SHAを使用。
+- CI専用依存を `requirements-ci.txt` に分離し、pytest/pytest-timeout/xlwt/pyflakes/mypy/pip-auditを明示固定。pipも26.3.1に固定。
+- Linux/Windows両方で同一のCIツールlockを使用。
+
+**残る確認**
+- Linux/Windows CIを通し、既存テスト・benchmark・Windows exe build/self-checkが維持されることを確認する。
 - 更新PRではLinux/Windowsの両方を実行し、更新理由・差分を記録する。
 
 ### PL-17 [P2] pip-auditの対象がビルド依存を網羅しない
@@ -507,4 +512,4 @@ main commit `4501897` はPR #40のマージコミット。PR CI Run `48810560916
 - SQLite、DB、sidecar、一時DBは引き続き不採用。
 - 「性能改善」は同一環境・同一データ・同一計測方法の変更前後比較がある場合にのみ主張する。
 
-**進捗（2026-12-12）:** PL-01はPR #42、PL-02/03/15およびPL-04/05/06/07/08/10/11/13/14はPR #46でmainへ反映済み。PL-09は保証範囲を限定して対応済み。PL-12はブロックmax indexへの変更と回帰/性能ベンチマークを追加し、Linux/Windows CI確認中。Stage 2の残件が確定した後、Stage 3（PL-16〜21）へ進む。
+**進捗（2026-12-12、main `37ac3d4`）:** PL-01はPR #42、PL-02/03/15およびPL-04/05/06/07/08/10/11/13/14はPR #46、PL-09/12はPR #47でmainへ反映済み。PL-12のLinux benchmarkでは10,001範囲のmiss p50が旧方式0.465msから新方式0.046msへ、100,001範囲では5.059msから0.496msへ改善。Stage 2は完了。Stage 3を開始し、最初にPL-16（Actions SHA pinとCIツール固定）を実施中。
