@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from src.domain.nav_parse.command import Command
+
 import re
 
 from src.domain.key_chord import is_chord_token, parse_chord_token
@@ -261,6 +266,11 @@ def _format_token(token: str) -> str:
     return f"[{label}]"
 
 
+def format_commands(commands: list["Command"]) -> str:
+    """型付きCommand列を正式表記へ書き出す。"""
+    return ",".join(_format_token(command.token) for command in commands)
+
+
 def format_nav_line(tokens: list[str]) -> str:
-    """トークンリストをカンマ区切り表示形式にする。"""
+    """互換adapter: 内部token listを正式表記へ書き出す。"""
     return ",".join(_format_token(token) for token in tokens)
