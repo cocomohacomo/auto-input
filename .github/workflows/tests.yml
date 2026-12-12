@@ -2,7 +2,7 @@ name: tests
 
 on:
   push:
-    branches: [main, build/pl-18-reproducible-manifest, refactor/pl-19-typed-command-pipeline]
+    branches: [main, build/pl-18-reproducible-manifest, refactor/pl-19-typed-command-pipeline, refactor/pl-19b-typed-executor]
   pull_request:
   workflow_dispatch:
 
