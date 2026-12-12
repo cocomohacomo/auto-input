@@ -31,7 +31,10 @@ class RecordingMixin(ControllerHost):
         if not recorder.start():
             try:
                 recorder.stop()
-            except Exception:
+            except Exception as exc:
+                from src.infra.app_log import write_exception
+
+                write_exception("error", "recorder.start_cleanup_failed", exc)
                 # Hook cleanup could not be confirmed. Retain ownership so the
                 # user can retry stop instead of losing the only thread handle.
                 self._recorder = recorder
