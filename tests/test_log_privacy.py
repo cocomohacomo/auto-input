@@ -49,6 +49,27 @@ class TestLogPrivacy(unittest.TestCase):
         self.assertEqual(fields["error_type"], "ValueError")
         self.assertEqual(fields["event_id"], "E123")
 
+    def test_free_form_messages_and_window_titles_are_redacted(self) -> None:
+        secret = "PRIVATE_WINDOW_TITLE_9281"
+        fields = safe_log_fields({
+            "message": f"window changed: {secret}",
+            "window_title": secret,
+            "title": secret,
+            "text": secret,
+        })
+        self.assertNotIn(secret, repr(fields))
+        self.assertTrue(all(value == "<redacted>" for value in fields.values()))
+
+    def test_engine_notice_cannot_leak_window_title_to_debug_log(self) -> None:
+        from src.services.input_engine import InputEngine
+        from src.infra import debug_log as debug_log_module
+
+        secret = "PRIVATE_WINDOW_TITLE_9281"
+        with patch.object(debug_log_module, "debug_log") as log:
+            InputEngine()._notice(secret)
+        rendered = repr(log.call_args)
+        self.assertNotIn(secret, rendered)
+
     def test_log_lines_are_masked(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "a.log"
