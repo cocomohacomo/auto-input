@@ -41,6 +41,8 @@ jobs:
         run: python scripts/benchmark_csv_memory.py --rows 500000
       - name: Benchmark 1,000,000-row CSV memory and read time
         run: python scripts/benchmark_csv_memory.py --rows 1000000
+      - name: Benchmark adversarial Excel merge-origin lookup
+        run: python scripts/benchmark_merge_origin_index.py --ranges 10000 100000 --repeats 100
       - name: Known vulnerabilities in pinned dependencies
         run: |
           pip install pip-audit
