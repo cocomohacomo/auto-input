@@ -1,6 +1,6 @@
 # PL-19 Typed Command Migration
 
-基準 main: `163c7fc0de02de079877fd16ce32796e5b4e93a7`
+基準 main: `e71d0d2dec43ae1c4d250fb8c2c009298b4c70ca`
 
 ## 目的と不変条件
 
