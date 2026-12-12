@@ -115,6 +115,8 @@ class TestTransforms(unittest.TestCase):
         self.assertEqual(apply_fx_to_text("2026/02/10 00:00:00", ("monthend",)), "2026/02/28")
         self.assertEqual(apply_fx_to_text("2026/03/10", ("monthstart", "-1d")), "2026/02/28")
         self.assertEqual(apply_fx_to_text("2024/02/29", ("+1y",)), "2025/02/28")
+        with self.assertRaisesRegex(ValueError, "範囲を超えました"):
+            apply_fx_to_text("9999/12/31", ("+1d",))
 
     def test_width(self) -> None:
         self.assertEqual(to_halfwidth("ＡＢＣ１２３　ガギグ・ー"), "ABC123 ｶﾞｷﾞｸﾞ･ｰ")
@@ -124,7 +126,11 @@ class TestTransforms(unittest.TestCase):
         self.assertEqual(apply_text_filters("〒１２３－４５６７", ("digits",)), "1234567")
         self.assertEqual(apply_text_filters("1234567.5", ("comma",)), "1,234,567.5")
         self.assertEqual(apply_text_filters("42", ("pad=6",)), "000042")
+        self.assertEqual(apply_text_filters("-42", ("pad=6",)), "-00042")
+        self.assertEqual(apply_text_filters("+42", ("pad=6",)), "+00042")
         self.assertEqual(apply_text_filters(" 山田　太郎 ", ("trim", "nospace")), "山田太郎")
+        self.assertEqual(apply_text_filters("1\n2", ("nospace",)), "12")
+        self.assertEqual(apply_text_filters("9" * 5000, ("comma",)).count(","), 1666)
         with self.assertRaises(ValueError):
             apply_text_filters("abc", ("comma",))
 
@@ -299,6 +305,46 @@ class TestOutputs(unittest.TestCase):
         self.assertEqual(tuple(rows[0]), RESULT_HEADER)
         self.assertEqual(rows[1][2:], ["data.xlsx", "1", "A001", "番号", "123"])
         self.assertEqual(rows[2][5:], ["状態", "済"])
+
+    def test_append_result_rejects_unrelated_existing_csv(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = result_file_path(folder, "受付")
+            path.write_text("別のCSV,見出し\\r\\nkeep,me\\r\\n", encoding="utf-8")
+            before = path.read_bytes()
+            with self.assertRaisesRegex(ValueError, "見出しが想定と異なります"):
+                append_result(folder, "受付", "data.csv", RowInfo(1, 1), "状態", "済")
+            self.assertEqual(path.read_bytes(), before)
+
+    def test_append_result_is_thread_safe_and_escapes_csv_fields(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        with tempfile.TemporaryDirectory() as folder:
+            def append(index: int) -> None:
+                append_result(
+                    folder,
+                    "受付",
+                    "data.csv",
+                    RowInfo(index + 1, 1, f"K,{index}"),
+                    "備考",
+                    f"line1\\nline2,{index}",
+                )
+
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                list(pool.map(append, range(40)))
+            path = result_file_path(folder, "受付")
+            with path.open(encoding="utf-8-sig", newline="") as handle:
+                rows = list(csv.reader(handle))
+            self.assertEqual(tuple(rows[0]), RESULT_HEADER)
+            self.assertEqual(len(rows), 41)
+            self.assertEqual(rows[1][4], "K,0")
+            self.assertEqual(rows[1][6], "line1\\nline2,0")
+
+    def test_windows_reserved_screenshot_stems_are_safe(self) -> None:
+        from src.services.run_outputs import safe_file_stem
+
+        for name in ("CON", "nul", "COM1", "LPT9"):
+            with self.subTest(name=name):
+                self.assertEqual(safe_file_stem(name), f"_{name}")
 
     def test_screenshot_never_overwrites_on_name_collision(self) -> None:
         class FakeImage:
