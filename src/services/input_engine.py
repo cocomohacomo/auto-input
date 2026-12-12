@@ -243,7 +243,7 @@ class InputEngine(LoopMachineMixin):
         # [Confirm]: post は UI スレッドへ非同期に渡す関数、ask は UI スレッドで答えを返す関数。
         self._flow_order = 0
         self._confirm_post: Callable[[Callable[[], None]], None] | None = None
-        self._confirm_ask: Callable[[str], bool] | None = None
+        self._confirm_ask: Callable[[str, threading.Event], bool] | None = None
         self._release_vks: list[int] = []
         # 入力先 = いま前面にあるウィンドウ。実行中に切り替わったら追従する。
         self._current_hwnd = 0
@@ -271,7 +271,7 @@ class InputEngine(LoopMachineMixin):
     def set_confirm_handler(
         self,
         post: Callable[[Callable[[], None]], None] | None,
-        ask: Callable[[str], bool] | None,
+        ask: Callable[[str, threading.Event], bool] | None,
     ) -> None:
         """[Confirm] の確認ダイアログを出す方法を登録する。"""
         self._confirm_post = post
@@ -295,7 +295,7 @@ class InputEngine(LoopMachineMixin):
                 done.set()
                 return
             try:
-                answer["ok"] = bool(ask(message))
+                answer["ok"] = bool(ask(message, cancelled)) and not cancelled.is_set() and not self._stop.is_set()
             except Exception as exc:  # noqa: BLE001 - 表示できなければ中止として扱う
                 _log_fault("engine.confirm_failed", exc, level="warning")
                 answer["ok"] = False
@@ -307,6 +307,9 @@ class InputEngine(LoopMachineMixin):
             if self._stop.is_set():
                 cancelled.set()
                 raise ImageMatchInterrupted()
+        if self._stop.is_set():
+            cancelled.set()
+            raise ImageMatchInterrupted()
         if not answer.get("ok"):
             return False
         # ダイアログで Auto-Input が前面になったので、入力先を前面へ戻してから続ける。
