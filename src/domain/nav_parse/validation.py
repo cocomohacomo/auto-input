@@ -373,7 +373,8 @@ def validate_nav_line(line: str) -> NavValidationResult:
     if error is not None:
         return error
     # 正規化した表記は列名・画像のラベル（読み込んだデータ）で変わるので、覚えておかない。
-    return NavValidationResult(ok=True, normalized=format_nav_line(parse_nav_line(text)))
+    commands = parse_nav_commands(text)
+    return NavValidationResult(ok=True, normalized=format_commands(commands))
 
 
 def nav_line_error(line: str) -> NavValidationResult | None:
