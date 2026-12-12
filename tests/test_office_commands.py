@@ -356,7 +356,7 @@ class TestOutputs(unittest.TestCase):
     def test_windows_reserved_screenshot_stems_are_safe(self) -> None:
         from src.services.run_outputs import safe_file_stem
 
-        for name in ("CON", "nul", "COM1", "LPT9"):
+        for name in ("CON", "nul", "COM1", "LPT9", "CON.txt"):
             with self.subTest(name=name):
                 self.assertEqual(safe_file_stem(name), f"_{name}")
 
