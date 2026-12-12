@@ -32,6 +32,7 @@ LLMHF_INJECTED = 0x01
 GA_ROOT = 2
 
 PM_NOREMOVE = 0
+MAX_RECORDED_EVENTS = 100_000
 
 # ctypes.WinDLL は呼ぶたびに別の関数オブジェクトになるので、このモジュールでも型を宣言する。
 # 宣言しないと 64bit 版で lParam（ポインタ）が 32bit 整数に入らず CallNextHookEx が例外になる。
@@ -70,6 +71,7 @@ class InputRecorder:
     def __init__(self, *, ignore_vks: set[int] | None = None) -> None:
         self._ignore_vks = set(ignore_vks or ())
         self._events: list[RecordedEvent] = []
+        self._overflowed = False
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._thread_id = 0
@@ -83,6 +85,12 @@ class InputRecorder:
     def events(self) -> list[RecordedEvent]:
         with self._lock:
             return list(self._events)
+
+    @property
+    def overflowed(self) -> bool:
+        """記録件数上限に達し、一部イベントを記録できなかったか。"""
+        with self._lock:
+            return self._overflowed
 
     def start(self) -> bool:
         """記録を始める。フックを張れたら True。"""
@@ -113,6 +121,9 @@ class InputRecorder:
 
     def _add(self, event: RecordedEvent) -> None:
         with self._lock:
+            if len(self._events) >= MAX_RECORDED_EVENTS:
+                self._overflowed = True
+                return
             self._events.append(event)
 
     def _on_key(self, n_code: int, w_param: int, l_param: int) -> int:
