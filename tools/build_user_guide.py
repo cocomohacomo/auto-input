@@ -66,7 +66,7 @@ def build_html() -> str:
         f'<pre>{html.escape(body)}</pre></section>'
         for anchor, title, body in sections
     )
-    return f\'''<!doctype html>
+    return f'''<!doctype html>
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="Auto-Input の導入、画面・設定、コマンドの使い方をまとめたオフライン対応ガイド">
@@ -90,7 +90,7 @@ footer{{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:
 <header><h1>Auto-Input 利用ガイド</h1><p class="lead">画面・設定・データの扱い・全コマンドをまとめたオフライン対応の配布用マニュアルです。</p></header>
 <main><nav aria-label="目次"><h2>目次</h2><ul>{navigation}</ul></nav>{articles}</main>
 <footer>Auto-Input 利用ガイド。最新の配布物に同梱された内容を参照してください。</footer>
-</body></html>\'''
+</body></html>'''
 
 
 def main() -> None:
