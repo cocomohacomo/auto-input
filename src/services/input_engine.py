@@ -283,7 +283,7 @@ class InputEngine(LoopMachineMixin):
         if ask is None:
             raise ValueError("確認ダイアログを表示できません")
         if self._confirm_post is None:
-            return bool(ask(message))
+            return bool(ask(message, threading.Event())) and not self._stop.is_set()
         answer: dict[str, bool] = {}
         done = threading.Event()
         cancelled = threading.Event()
