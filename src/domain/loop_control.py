@@ -8,9 +8,6 @@ from typing import Literal
 from src.domain.nav_parse import (
     current_row_token_action,
     is_current_row_token,
-    is_loop_count_token,
-    is_loop_end_token,
-    is_loop_rows_token,
     parse_nav_commands,
 )
 from src.domain.nav_parse.command import Command, CommandKind, to_commands
@@ -181,25 +178,27 @@ def loop_rows_forbidden_row_token_error(token: str) -> str | None:
     return None
 
 
-def loop_rows_body_row_op_error(tokens: list[str]) -> str | None:
-    """LoopRows 本体内（入れ子含む）の禁止行操作があれば理由文。"""
+def loop_rows_body_row_op_error_commands(commands: list[Command]) -> str | None:
+    """型付きCommand列でLoopRows本体内（入れ子含む）の禁止行操作を検出する。"""
     stack: list[str] = []
-    for token in tokens:
-        if is_loop_rows_token(token):
-            stack.append("rows")
+    for command in commands:
+        if command.kind is CommandKind.LOOP_START:
+            stack.append("rows" if command.loop_rows else "count")
             continue
-        if is_loop_count_token(token):
-            stack.append("count")
-            continue
-        if is_loop_end_token(token):
+        if command.kind is CommandKind.LOOP_END:
             if stack:
                 stack.pop()
             continue
         if "rows" in stack:
-            detail = loop_rows_forbidden_row_token_error(token)
+            detail = loop_rows_forbidden_row_token_error(command.token)
             if detail:
                 return detail
     return None
+
+
+def loop_rows_body_row_op_error(tokens: list[str]) -> str | None:
+    """公開文字列API互換adapter。"""
+    return loop_rows_body_row_op_error_commands(to_commands(tokens))
 
 
 def cross_flow_loop_rows_body_row_op_error(
@@ -294,8 +293,11 @@ def start_inside_loop_error(
 
 
 def tokens_contain_loop_rows(tokens: list[str]) -> bool:
-    """同一フロー内に [LoopRows] があるか。"""
-    return any(is_loop_rows_token(token) for token in tokens)
+    """互換token列をCommandへ解析して、同一フロー内のLoopRowsを判定する。"""
+    return any(
+        command.kind is CommandKind.LOOP_START and command.loop_rows
+        for command in to_commands(tokens)
+    )
 
 
 def strip_marker_flow_controls(
