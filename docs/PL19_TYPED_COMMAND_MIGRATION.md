@@ -59,15 +59,31 @@
 
 ## 進捗
 
-- PL-19A実装完了。typed parser/formatter API、validation入口の移行、scenario reviewの二重変換除去、互換adapterの回帰テストを追加。
-- 修正後のPL-19A CI Run `48924896376` はLinux/Windowsとも成功。
-- PL-19Aはmainへmerge commit `b4b9644082c53b7e8d9f592118d1e2063b0b44ad` で反映済み。
-- main反映後CI Run `48926905833` は検証中。
-- PL-19Bの制御系移行を `refactor/pl-19b-control-command` で開始。`_execute_token_block()` はtoken列と1:1対応するCommand列を1回だけ生成し、delay/loop/current-rowの境界判定をCommandKindで行う。loop frameのindexは従来のtoken indexを維持する。
-- `_run_action()` はCommandを受け取り、stop/skipをCommandKindで分岐する。action/current-row/data/image/keyの実行副作用、clipboard、IME、failsafe、pause/resume、foreground追従、UI thread委譲は従来処理を維持。
-- `tests/test_token_gap.py` にCommand変換が1回であること、およびhandlerへCommandを渡す境界テストを追加。既存のrepeat/nested repeat/delay/skip/current-rowテストも実行対象。
-- PL-19B制御系移行はcommit `72212c0b134a44db3d0775e41d785e2a3c461011` で実装。CI Run `48931881556` はLinux/Windowsとも成功し、mainへfast-forward merge済み。
-- main反映後CI Run `48932288623` は実行中。Linuxは静的チェック・mypy・全テスト成功後に性能ベンチマークを実行中。Windowsは依存導入後のテスト実行中。
-- PL-19B後半の初回段階として、`_run_action()` のACTION / CURRENT_ROW / DATA分岐をCommandKindで判定し、ACTION handlerにはCommandを渡すよう変更。handler内のaction名・引数はCommandの構造化フィールドから取得し、tokenはログ・dry-run等の互換用途に保持。
-- `tests/test_token_gap.py` にACTION dispatchがCommandをそのままhandlerへ渡す境界テストを追加。
-- ブランチ `refactor/pl-19b-value-action-command` で作業中。commit `f2fce5116107c4056860c8de19e71b95e0e685fa`。CI Run `48932414207` は実行中。ACTION / CURRENT_ROW / DATAの既存回帰テストを含め、CI成功後に次のIMAGE / KEY / CHORD経路へ進む。
+### main反映済み
+
+- PL-19A Parser / Formatter / Validation境界をmainへ反映済み。
+- PL-19B制御系（DELAY / LOOP / CURRENT_ROW / STOP / SKIP）をCommandKindで判定。
+- ACTION / CURRENT_ROW / DATAのCommand移行をmainへ反映済み。ACTION handlerはCommandを受け取り、action名・引数は構造化フィールドを使う。
+- main commit d3c765d584af086d392a8930ec6d0855adbf0a14 の反映後CI Run 48940123526 はLinux / Windowsとも全ジョブ成功。
+
+### PL-19B 高優先度一括対応（実装済み・CI待ち）
+
+ブランチ refactor/pl-19b-high-priority-batch で次を実装した。CI成功前のため、main反映済み・完了とは扱わない。
+
+- IMAGE / WAIT_IMAGE: Command生成時にテンプレートIDと不一致時動作を構造化し、ExecutorはCommandKindで画像経路を選ぶ。画像クリック・待機の既存関数は文字列互換境界として維持。
+- KEY: キー本体とrepeatをCommand生成時に解析し、Executorでtoken文字列の再解析を行わない。
+- CHORD: hold/actionキー列とclipboard更新判定をCommand生成時に解析。Ctrl+C / Ctrl+Xのclipboard監視判定もCommandフィールドを使用。
+- _press_token へCommandを渡し、画像実行・dry-runの画像ID取得でCommand情報を利用。Win32/routerの既存文字列APIは互換境界として維持。
+- tests/test_typed_command.py にKEY / CHORD / IMAGE / WAIT_IMAGEの構造化フィールド検証を追加。
+- tests/test_token_gap.py にIMAGE CommandがExecutor境界を通ることを検証するテストを追加。既存のrepeat / nested repeat / delay / skip / current-row / ACTION境界テストも維持。
+- tests/test_scenario_command_corpus.py を追加。scenarios/**/scenario.json 全フローで、旧文字列token列とtyped Command token列、および正規化文字列の完全一致を検証する。
+- _TokenGap、loop frameのtoken index、clipboard sequence取得、IME、failsafe、pause/resume、foreground追従、UI thread委譲、停止理由の既存処理は変更しない。
+
+### 残課題
+
+1. 本ブランチのLinux / Windows CIを完走させ、失敗があればログに基づき修正する。
+2. CI成功後にmainへfast-forwardし、main反映後CIも確認する。
+3. PL-19C: input_router / Win32 backendを含む文字列API利用箇所を棚卸しし、公開互換adapterと内部再解釈を分類する。必要な内部境界だけCommand化し、Win32/UI thread副作用を維持する。
+4. 実機で画像一致・クリック座標・キー送信・IME・clipboard・pause/resume・failsafe・foreground追従を確認する。CI合格だけで実機検証済みとはしない。
+
+SQLite / DB / sidecar / 一時DBは導入しない。保存済みscenario形式と公開文字列APIは維持する。
