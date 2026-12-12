@@ -186,19 +186,19 @@ def save_screenshot(folder: Path, stem: str) -> Path | None:
             path = folder / f"{candidate_stem}.png"
             try:
                 # 名前の確認と作成を排他的に行う。exists() 後の save() による競合上書きを防ぐ。
+                # Windows では開いたままのファイルを削除できないため、例外処理は close 後に行う。
                 with path.open("xb") as handle:
-                    try:
-                        image.save(handle, format="PNG")
-                    except Exception:
-                        # 保存途中で失敗した不完全なファイルを証跡として残さない。
-                        try:
-                            path.unlink()
-                        except OSError:
-                            pass
-                        raise
+                    image.save(handle, format="PNG")
                 return path
             except FileExistsError:
                 number += 1
+            except Exception:
+                # with を抜けてファイルが閉じた後、不完全なファイルを証跡として残さない。
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+                raise
     except Exception as exc:  # noqa: BLE001 - 失敗しても本来のエラー表示を優先する
         write_exception("warning", "actions.screenshot_failed", exc)
         return None
