@@ -455,6 +455,20 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
                     parent=self.root,
                 )
                 return
+        if self.controller.state.is_recording:
+            try:
+                self.controller.stop_recording()
+            except Exception as exc:  # noqa: BLE001 - hook が残る状態で終了しない
+                from src.infra.app_log import write_exception
+
+                write_exception("error", "app.recording_stop_on_close_failed", exc)
+                messagebox.showwarning(
+                    "記録を停止できません",
+                    "入力記録フックの終了を確認できませんでした。"
+                    "記録を停止してから、もう一度終了してください。",
+                    parent=self.root,
+                )
+                return
         err = self.controller.try_save(force=True)
         if err:
             messagebox.showwarning(
