@@ -12,6 +12,25 @@ from src.infra.log_privacy import safe_log_fields
 
 
 class TestReleaseHardening(unittest.TestCase):
+    def test_build_console_output_uses_non_failing_encoding_errors(self) -> None:
+        from src import build_exe
+
+        class Stream:
+            options: dict[str, str] = {}
+
+            def reconfigure(self, **kwargs: str) -> None:
+                self.options = kwargs
+
+        stdout = Stream()
+        stderr = Stream()
+        with (
+            patch.object(build_exe.sys, "stdout", stdout),
+            patch.object(build_exe.sys, "stderr", stderr),
+        ):
+            build_exe._configure_console_output()
+        self.assertEqual(stdout.options, {"errors": "backslashreplace"})
+        self.assertEqual(stderr.options, {"errors": "backslashreplace"})
+
     def test_shutdown_fails_closed_when_recorder_hook_cleanup_fails(self) -> None:
         controller = AppController()
         recorder = MagicMock()
