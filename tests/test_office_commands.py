@@ -451,7 +451,7 @@ class TestOutputs(unittest.TestCase):
         seen: list[str] = []
         with (
             patch("src.services.input_engine.win_actions.find_window", side_effect=lambda title: seen.append(title) or next(checks)),
-            patch("src.services.input_engine.win_actions.wait_until", side_effect=lambda condition, **kwargs: condition()),
+            patch("src.services.input_engine.win_actions.wait_until", side_effect=lambda condition, **kwargs: condition() or condition()),
             patch.object(engine, "_follow_foreground"),
         ):
             run_block(engine, '[WaitWindowGone:"保存中",5000]', context_with([["x"]]))
