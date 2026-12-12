@@ -158,14 +158,14 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
         *,
         key: object | None = None,
         important: bool = False,
-    ) -> bool:
+    ) -> None:
         """ワーカーから画面スレッドへ処理を渡す。破棄後は渡さない。
 
         どのスレッドから呼ばれても Tk には触れず、キューに入れるだけにする。
         受理結果を返し、重要通知が有限予約枠を使い切った場合は診断ログへ残す。
         """
         if self._closed:
-            return False
+            return
         is_important = important or bool(getattr(fn, "_dispatcher_important", False))
         accepted = self._dispatcher.post(
             fn,  # type: ignore[arg-type]
@@ -178,7 +178,6 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
                 pending=self._dispatcher.pending_count,
                 rejected=self._dispatcher.rejected_important_count,
             )
-        return accepted
 
     def _run_pane_column_sync(self) -> None:
         self._resize_sync_after_id = None
