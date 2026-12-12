@@ -33,6 +33,7 @@ from src.domain.nav_parse.tokens import (
     is_wait_image_token,
     split_send_mode,
     text_token_content,
+    value_send_each,
     value_send_mode,
 )
 from src.domain.nav_parse.parse_keys import key_token_base, key_token_repeat
