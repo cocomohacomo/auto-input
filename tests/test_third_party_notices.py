@@ -39,11 +39,11 @@ def test_pinned_versions_ignores_pep508_environment_markers(tmp_path, monkeypatc
     runtime = tmp_path / "requirements.lock"
     build = tmp_path / "requirements-build.txt"
     runtime.write_text(
-        'pyvda==0.5.0; sys_platform == "win32"\\n'
-        "numpy==2.4.2\\n",
+        'pyvda==0.5.0; sys_platform == "win32"\n'
+        "numpy==2.4.2\n",
         encoding="utf-8",
     )
-    build.write_text("pyinstaller==6.22.3\\n", encoding="utf-8")
+    build.write_text("pyinstaller==6.22.3\n", encoding="utf-8")
     monkeypatch.setattr(tool, "LOCK", runtime)
     monkeypatch.setattr(tool, "BUILD_REQUIREMENTS", build)
 
