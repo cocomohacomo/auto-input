@@ -64,6 +64,7 @@ class Command:
     token: str
     # 値コマンドの送信モード（paste / type / key。省略時の既定を当てはめた値）
     send_mode: str | None = None
+    send_each: str | None = None
     # ACTION: 操作名（run / window / click …）と引数
     action: str = ""
     args: tuple[str, ...] = field(default_factory=tuple)
@@ -89,12 +90,13 @@ def to_command(token: str) -> Command:
     """内部トークン → Command。判定の順番は実行エンジンの分岐と同じ。"""
     inner, _prefix_mode = split_send_mode(token)
     mode = value_send_mode(token)
+    each = value_send_each(token)
     if is_text_token(inner):
-        return Command(CommandKind.TEXT, token, send_mode=mode, text=text_token_content(inner))
+        return Command(CommandKind.TEXT, token, send_mode=mode, send_each=each, text=text_token_content(inner))
     if is_now_token(inner):
-        return Command(CommandKind.NOW, token, send_mode=mode)
+        return Command(CommandKind.NOW, token, send_mode=mode, send_each=each)
     if is_current_sheet_token(inner):
-        return Command(CommandKind.CURRENT_SHEET, token, send_mode=mode)
+        return Command(CommandKind.CURRENT_SHEET, token, send_mode=mode, send_each=each)
     if is_data_token(token):
         return Command(CommandKind.DATA, token, send_mode=mode)
     if is_action_token(token):
