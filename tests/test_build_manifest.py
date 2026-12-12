@@ -40,6 +40,13 @@ class TestBuildManifest(unittest.TestCase):
         self.assertFalse(result["reproducibility"]["bit_for_bit_binary_reproducibility_claimed"])
         self.assertNotIn(temporary, serialized)
 
+    def test_missing_required_lockfile_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "requirements.lock").write_text("example==1.0\\n", encoding="utf-8")
+            with self.assertRaisesRegex(FileNotFoundError, "requirements-build.txt"):
+                manifest.create_manifest(root)
+
     def test_missing_git_metadata_is_allowed(self) -> None:
         with patch.object(manifest, "_commit", return_value=None):
             result = manifest.create_manifest(Path("."))
