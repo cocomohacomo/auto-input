@@ -56,6 +56,16 @@ jobs:
         run: |
           python -m pip install --upgrade pip==26.3.1
           pip install -r requirements-build.txt -r requirements-ci.txt
+      - name: Audit build dependency tree (including transitive dependencies)
+        # Windows上で実際のexeビルド依存を対象にし、requirements-build.txtの推移依存も監査する。
+        # pip-requirements-parserはWindowsの既定cp1252でrequirementsを読むため、UTF-8 modeを明示する。
+        env:
+          PYTHONUTF8: "1"
+        run: pip-audit -r requirements-build.txt --progress-spinner off
+      - name: Audit CI tooling dependency tree
+        env:
+          PYTHONUTF8: "1"
+        run: pip-audit -r requirements-ci.txt --progress-spinner off
       - name: Tests
         # 止まったテストを特定できるように、テスト名を 1 件ずつ出し、60 秒止まったら全スレッドの
         # 呼び出し位置を出力し（faulthandler）、120 秒で打ち切る（pytest-timeout）。

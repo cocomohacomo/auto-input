@@ -4,7 +4,7 @@
 
 - Repository: `cocomohacomo/auto-input`
 - Branch: `main`
-- Reviewed commit: `37ac3d499682d5f1cd239c3d64423c498edd2105`
+- Reviewed commit: `1445b9c07e187f38865561b9ed324c59c33580ec`
 - Product version: `2.9.0`
 - Review type: 機能拡張を除外した、製品品質・堅牢性・セキュリティ・データ保全・性能・並行性・保守性・テスト・ビルド運用のレビュー
 - 主要対象: `src/` 全体のうちデータ読込、設定/ログ、GUI dispatcher、Win32 lifecycle、画像decode/match、build/CI、および既存レビュー文書
@@ -357,13 +357,14 @@ main commit `4501897` はPR #40のマージコミット。PR CI Run `48810560916
 - CI中のpip upgrade、pytest、pyflakes、pip-audit等に固定されていない版がある。
 - アプリ依存は `requirements.lock` に固定されているが、CIツールチェーンまで同じ再現性ではない。
 
-**対応中（PR #48で実装、CI待ち）**
+**完了（PR #48 / CI Run `48909347244`）**
 - actions/checkout v5を `fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09`、actions/setup-python v6を `ece7cb06caefa5fff74198d8649806c4678c61a1` に固定。GitHub公式リポジトリのv5/v6 tag refが指すcommit SHAを使用。
 - CI専用依存を `requirements-ci.txt` に分離し、pytest/pytest-timeout/xlwt/pyflakes/mypy/pip-auditを明示固定。pipも26.3.1に固定。
 - Linux/Windows両方で同一のCIツールlockを使用。
 
 **残る確認**
 - Linux/Windows CIを通し、既存テスト・benchmark・Windows exe build/self-checkが維持されることを確認する。
+- Linux/Windows双方で全job成功。Linux 1,000,000行CSVベンチマーク、merge-origin benchmark、脆弱性監査も成功。Windows EXE build・self-check・ProductVersion照合成功。
 - 更新PRではLinux/Windowsの両方を実行し、更新理由・差分を記録する。
 
 ### PL-17 [P2] pip-auditの対象がビルド依存を網羅しない
@@ -377,10 +378,18 @@ main commit `4501897` はPR #40のマージコミット。PR CI Run `48810560916
 - exeビルドには `requirements-build.txt` 経由でPyInstaller 6.22.3等を追加する。
 - したがって、ビルド専用依存とその推移依存は現在のaudit対象に含まれない。
 
-**推奨**
-- runtime / build / testの依存グループごとにaudit対象を明示する。
-- PyInstallerと推移依存も脆弱性監査する。
-- build依存をruntime exeへ含めないことと、build依存を安全監査することを別のゲートにする。
+**対応中（PR #49で実装、CI待ち）**
+- Windows CIにbuild依存ツリー監査を追加し、
+  `pip-audit -r requirements-build.txt` でruntime + PyInstaller + 推移依存を監査する。
+- CIツール自体も `pip-audit -r requirements-ci.txt` で推移依存まで監査する。
+- - 再CIではbuild依存ツリー監査は成功。CIツール監査でpytest 9.0.2に `PYSEC-2026-1845` が検出され、修正版9.0.3が提示されたため `requirements-ci.txt` を9.0.3へ更新（commit `ae0f8c4`）。この検出を無視せず、修正版で再監査する。
+初回Windows実行ではpip-requirements-parserがOS既定のcp1252でUTF-8のrequirementsを読み、非ASCIIコメントでUnicodeDecodeErrorとなった。監査コマンドのstepに `PYTHONUTF8=1` を設定し、requirementsのUTF-8読み込みをOS間で統一した（修正commit `ed40495`）。
+- `--no-deps` は付けず、依存閉包全体を対象とする。Windows側で実際に使うビルド依存グラフを監査するため、Linux専用jobに誤ったWindows-only package resolutionを持ち込まない。
+- 既存Linux runtime監査は軽量な直接依存監査として維持し、監査範囲の役割を分離する。
+
+**残る確認**
+- Windows CIでauditが依存閉包を解決し、既知脆弱性を検出した場合に失敗することを確認する。
+- 現行の依存固定とWindows EXE build/self-checkが維持されることを確認する。
 
 ### PL-18 [P2] 依存固定はあるがビルド環境の完全再現性は未達
 
@@ -512,4 +521,4 @@ main commit `4501897` はPR #40のマージコミット。PR CI Run `48810560916
 - SQLite、DB、sidecar、一時DBは引き続き不採用。
 - 「性能改善」は同一環境・同一データ・同一計測方法の変更前後比較がある場合にのみ主張する。
 
-**進捗（2026-12-12、main `37ac3d4`）:** PL-01はPR #42、PL-02/03/15およびPL-04/05/06/07/08/10/11/13/14はPR #46、PL-09/12はPR #47でmainへ反映済み。PL-12のLinux benchmarkでは10,001範囲のmiss p50が旧方式0.465msから新方式0.046msへ、100,001範囲では5.059msから0.496msへ改善。Stage 2は完了。Stage 3を開始し、最初にPL-16（Actions SHA pinとCIツール固定）を実施中。
+**進捗（2026-12-12、main `1445b9c`）:** Stage 2は完了。PL-16はPR #48でmainへ反映済み（Actions SHA pin、CIツール固定、Linux/Windows全CI成功）。PL-17はPR #49でbuild/CI依存の推移依存脆弱性監査を追加中。Windows cp1252/UTF-8の読込失敗を `PYTHONUTF8=1` で修正し、再CIで監査結果を確認する。
