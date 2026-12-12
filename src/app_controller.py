@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+
 from typing import Callable
 
 from src.controller.app_state import AppState
@@ -85,7 +87,7 @@ class AppController(
         if self._on_change:
             self._on_change()
 
-    def set_confirm_dialog(self, ask: Callable[[str], bool] | None) -> None:
+    def set_confirm_dialog(self, ask: Callable[[str, threading.Event], bool] | None) -> None:
         """[Confirm] で出す確認ダイアログ（UI スレッドで呼ばれ、OK なら True）を登録する。"""
 
         def post(callback: Callable[[], None]) -> None:
