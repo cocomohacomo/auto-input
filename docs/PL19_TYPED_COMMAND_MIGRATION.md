@@ -62,28 +62,29 @@
 ### main反映済み
 
 - PL-19A Parser / Formatter / Validation境界をmainへ反映済み。
-- PL-19B制御系（DELAY / LOOP / CURRENT_ROW / STOP / SKIP）をCommandKindで判定。
-- ACTION / CURRENT_ROW / DATAのCommand移行をmainへ反映済み。ACTION handlerはCommandを受け取り、action名・引数は構造化フィールドを使う。
-- main commit d3c765d584af086d392a8930ec6d0855adbf0a14 の反映後CI Run 48940123526 はLinux / Windowsとも全ジョブ成功。
+- PL-19B Executor制御系、ACTION / DATA、IMAGE / WAIT_IMAGE、KEY / CHORDのCommand化をmainへ反映済み。
+- 保存済みscenario corpusのtoken列・正規化文字列一致テストを追加。
+- 高優先度対応ブランチのCI Run 48945480908はLinux / Windowsとも成功。
+- main commit e3e6de0a982d880ea1884dc91f581d014cb1b129 の反映後CI Run 48950551117もLinux / Windowsとも成功。
 
-### PL-19B 高優先度一括対応（実装済み・CI待ち）
+### PL-19C 中優先度対応（実装中・CI待ち）
 
-ブランチ refactor/pl-19b-high-priority-batch で次を実装した。CI成功前のため、main反映済み・完了とは扱わない。
+ブランチ refactor/pl-19c-router-win-command で以下を実装した。CI成功前のため完了扱いにはしない。
 
-- IMAGE / WAIT_IMAGE: Command生成時にテンプレートIDと不一致時動作を構造化し、ExecutorはCommandKindで画像経路を選ぶ。画像クリック・待機の既存関数は文字列互換境界として維持。
-- KEY: キー本体とrepeatをCommand生成時に解析し、Executorでtoken文字列の再解析を行わない。
-- CHORD: hold/actionキー列とclipboard更新判定をCommand生成時に解析。Ctrl+C / Ctrl+Xのclipboard監視判定もCommandフィールドを使用。
-- _press_token へCommandを渡し、画像実行・dry-runの画像ID取得でCommand情報を利用。Win32/routerの既存文字列APIは互換境界として維持。
-- tests/test_typed_command.py にKEY / CHORD / IMAGE / WAIT_IMAGEの構造化フィールド検証を追加。
-- tests/test_token_gap.py にIMAGE CommandがExecutor境界を通ることを検証するテストを追加。既存のrepeat / nested repeat / delay / skip / current-row / ACTION境界テストも維持。
-- tests/test_scenario_command_corpus.py を追加。scenarios/**/scenario.json 全フローで、旧文字列token列とtyped Command token列、および正規化文字列の完全一致を検証する。
-- _TokenGap、loop frameのtoken index、clipboard sequence取得、IME、failsafe、pause/resume、foreground追従、UI thread委譲、停止理由の既存処理は変更しない。
+- Commandにsend_eachを追加し、TEXT / NOW / CURRENT_SHEETの送信区切りを解析時に保持。
+- input_engine._press_tokenからinput_routerへCommandを渡す。既存文字列呼び出しもadapterとして維持。
+- input_router.plan_tokenはCommandを正規入力としてKEY / CHORD / TEXT / NOW / CURRENT_SHEETを分類。文字列APIはto_commandへの互換adapter。
+- Router dispatchはCommandの構造化フィールドを使用。CHORDは保持済みhold/actionからKeyChordを作成し、TEXTは解析済みtext/send_mode/send_eachを使用。
+- WinCommandの実行計画はCommandのchord_hold/chord_actionsから構築。文字列token_planとplan_from_chord_tokenは互換adapterとして維持。
+- UIスレッド委譲、Win32仮想デスクトップ・ウィンドウ配置・キーボード実行、failsafe、foreground HWNDの受け渡しを既存実装のまま維持。
+- input_routerとwin_commandのtyped boundaryテストを追加。従来の文字列APIテストも維持。
 
 ### 残課題
 
-1. 本ブランチのLinux / Windows CIを完走させ、失敗があればログに基づき修正する。
-2. CI成功後にmainへfast-forwardし、main反映後CIも確認する。
-3. PL-19C: input_router / Win32 backendを含む文字列API利用箇所を棚卸しし、公開互換adapterと内部再解釈を分類する。必要な内部境界だけCommand化し、Win32/UI thread副作用を維持する。
-4. 実機で画像一致・クリック座標・キー送信・IME・clipboard・pause/resume・failsafe・foreground追従を確認する。CI合格だけで実機検証済みとはしない。
+1. PL-19CブランチのLinux / Windows CIを完走し、失敗ログを確認して修正する。
+2. router / Win32 backend / parser / validator / formatter / executorの文字列API利用を全件分類し、公開互換adapter以外の再解釈が残っていないか確認する。
+3. 必要な内部境界をCommand化し、既存文字列APIの互換性・実行順・送信キー列・UI thread委譲・停止理由を維持する。
+4. CI成功後mainへfast-forwardし、main反映後CIを確認する。
+5. 実機でWin32キー送信、仮想デスクトップ移動、ウィンドウ配置、IME、clipboard、pause/resume、failsafe、foreground追従を確認する。実機検証はCI合格と区別する。
 
 SQLite / DB / sidecar / 一時DBは導入しない。保存済みscenario形式と公開文字列APIは維持する。
