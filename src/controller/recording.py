@@ -64,7 +64,7 @@ class RecordingMixin(ControllerHost):
         # stop() がフック解除を確認できない場合は状態と参照を保持する。
         # UI上だけ停止済みに見せてフックを残すことを防ぐ。
         events = recorder.stop()
-        overflowed = bool(getattr(recorder, "overflowed", False))
+        overflowed = getattr(recorder, "overflowed", False) is True
         self._recorder = None
         self.state.is_recording = False
         line = recording_to_line(events)
