@@ -97,7 +97,7 @@ def to_command(token: str) -> Command:
     if is_text_token(inner):
         return Command(CommandKind.TEXT, token, send_mode=mode, send_each=each, text=text_token_content(inner))
     if is_now_token(inner):
-        return Command(CommandKind.NOW, token, send_mode=mode, send_each=each)
+        return Command(CommandKind.NOW, token, send_mode=mode, send_each=each, text=inner)
     if is_current_sheet_token(inner):
         return Command(CommandKind.CURRENT_SHEET, token, send_mode=mode, send_each=each)
     if is_data_token(token):
