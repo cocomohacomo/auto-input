@@ -172,6 +172,27 @@ class TestTypedExecutorBoundary(unittest.TestCase):
         self.assertEqual(getattr(command, "kind", None), CommandKind.KEY)
         self.assertEqual(getattr(command, "token", None), "tab")
 
+    def test_image_dispatch_keeps_typed_command_at_executor_boundary(self) -> None:
+        engine = InputEngine()
+        command = to_commands(parse_nav_line("[Image:1,rest]"))[0]
+        steps = [InputStep(order=1, tokens=[command.token])]
+        with (
+            patch.object(engine, "_press_token") as press,
+            patch.object(engine, "_evaluate_flow_control", return_value=("continue", None, None)),
+        ):
+            result = engine._run_action(
+                command,
+                0,
+                target=WindowTarget(hwnd=0, title=""),
+                context=ExecutionContext(image_templates={}),
+                steps=steps,
+                pc=0,
+                control=None,
+            )
+        self.assertEqual(result, ("continue", None, None))
+        press.assert_called_once()
+        self.assertIs(press.call_args.kwargs["command"], command)
+
     def test_action_dispatch_uses_typed_command(self) -> None:
         engine = InputEngine()
         command = to_commands(parse_nav_line("[Click:10,20]"))[0]
