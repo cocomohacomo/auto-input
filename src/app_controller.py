@@ -123,6 +123,17 @@ class AppController(
     def shutdown(self, *, skip_save: bool = False) -> None:
         """終了時処理（入力停止・ホットキー停止・必要なら保存）。"""
         self._closing = True
+        recorder = self._recorder
+        if recorder is not None:
+            try:
+                recorder.stop()
+            except Exception as exc:  # noqa: BLE001 - shutdownでもhook cleanupを試みる
+                from src.infra.app_log import write_exception
+
+                write_exception("error", "recorder.shutdown_failed", exc)
+            else:
+                self._recorder = None
+                self.state.is_recording = False
         self._hotkey_listener.stop()
         self._stop_stale_hotkey_listeners()
         self._engine.stop()
