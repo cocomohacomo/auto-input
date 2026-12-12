@@ -34,7 +34,9 @@ def test_packaging_ships_only_one_user_guide_html():
     assert "readme.txt" not in build_exe.SIDECARS
     assert "user_guide_commands.txt" not in build_exe.SIDECARS
     source = (ROOT / "build_exe.py").read_text(encoding="utf-8")
-    assert "tools/build_user_guide.py" in source
+    # Check the platform-independent Path composition used by the build step,
+    # rather than requiring a POSIX-style path literal in Windows code.
+    assert 'ROOT / "tools" / "build_user_guide.py"' in source
     assert "README.html" in source
     assert not (ROOT / "dist" / "readme.txt").exists()
     assert not (ROOT / "dist" / "user_guide_commands.txt").exists()
