@@ -445,6 +445,17 @@ class TestOutputs(unittest.TestCase):
                 self.assertIn("K1,状態,済", handle.read())
             self.assertEqual(saved, [(Path(folder) / "screenshots", "r1")])
 
+    def test_writeback_uses_clipboard_when_value_is_omitted(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            context = context_with([["K2"]])
+            context.output_dir = folder
+            context.scenario_name = "s"
+            with patch("src.services.input_engine.win_clipboard.get_text", return_value="clipboard value"):
+                run_block(quiet_engine([]), "[WriteBack:結果]", context)
+            with (Path(folder) / "結果_s.csv").open(encoding="utf-8-sig", newline="") as handle:
+                rows = list(csv.reader(handle))
+            self.assertEqual(rows[1][5:], ["結果", "clipboard value"])
+
     def test_action_notation(self) -> None:
         for line in (
             "[Confirm]",
