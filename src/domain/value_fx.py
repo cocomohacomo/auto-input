@@ -141,14 +141,17 @@ def apply_date_ops(moment: datetime, fx: tuple[str, ...]) -> datetime:
         sign, amount, unit = match.groups()
         count = int(amount) * (-1 if sign == "-" else 1)
         unit = unit.casefold()
-        if unit == "d":
-            moment = moment + timedelta(days=count)
-        elif unit == "w":
-            moment = moment + timedelta(weeks=count)
-        elif unit == "m":
-            moment = _add_months(moment, count)
-        else:
-            moment = _add_months(moment, count * 12)
+        try:
+            if unit == "d":
+                moment = moment + timedelta(days=count)
+            elif unit == "w":
+                moment = moment + timedelta(weeks=count)
+            elif unit == "m":
+                moment = _add_months(moment, count)
+            else:
+                moment = _add_months(moment, count * 12)
+        except OverflowError as exc:
+            raise ValueError("日付の前後が範囲を超えました") from exc
     return moment
 
 
@@ -187,7 +190,10 @@ def apply_text_filters(value: str, fx: tuple[str, ...]) -> str:
         elif item == "comma":
             value = _with_commas(value)
         elif item.startswith("pad="):
-            value = value.rjust(int(item[len("pad=") :]), "0")
+            width = int(item[len("pad=") :])
+            sign = value[:1] if value[:1] in ("+", "-") else ""
+            digits = value[1:] if sign else value
+            value = sign + digits.rjust(max(0, width - len(sign)), "0")
     return value
 
 
@@ -214,7 +220,10 @@ def _with_commas(value: str) -> str:
     if not match:
         raise ValueError(f"値「{_short(value)}」を数値として読めないため、comma を当てられません")
     sign, whole, frac = match.groups()
-    return f"{sign}{int(whole):,}{frac or ''}"
+    # int() は桁数上限に達するため、長い番号も文字列のまま3桁区切りにする。
+    whole = whole.lstrip("0") or "0"
+    grouped = re.sub(r"\B(?=(\d{3})+(?!\d))", ",", whole)
+    return f"{sign}{grouped}{frac or ''}"
 
 
 def _short(value: str) -> str:
