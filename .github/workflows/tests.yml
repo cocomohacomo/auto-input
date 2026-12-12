@@ -12,7 +12,7 @@ permissions:
 jobs:
   linux:
     # 判定に使うジョブ。Win32 は tests/_win_stub.py の代用品で動かし、画面は Xvfb で描く。
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
