@@ -158,18 +158,27 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
         *,
         key: object | None = None,
         important: bool = False,
-    ) -> None:
+    ) -> bool:
         """ワーカーから画面スレッドへ処理を渡す。破棄後は渡さない。
 
         どのスレッドから呼ばれても Tk には触れず、キューに入れるだけにする。
+        受理結果を返し、重要通知が有限予約枠を使い切った場合は診断ログへ残す。
         """
         if self._closed:
-            return
-        self._dispatcher.post(
+            return False
+        is_important = important or bool(getattr(fn, "_dispatcher_important", False))
+        accepted = self._dispatcher.post(
             fn,  # type: ignore[arg-type]
             key=key if key is not None else getattr(fn, "_dispatcher_key", None),
-            important=important or bool(getattr(fn, "_dispatcher_important", False)),
+            important=is_important,
         )
+        if not accepted and is_important and not self._dispatcher.closed:
+            debug_log(
+                "gui.dispatcher.important_rejected",
+                pending=self._dispatcher.pending_count,
+                rejected=self._dispatcher.rejected_important_count,
+            )
+        return accepted
 
     def _run_pane_column_sync(self) -> None:
         self._resize_sync_after_id = None
