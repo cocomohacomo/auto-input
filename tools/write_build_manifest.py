@@ -52,11 +52,12 @@ def create_manifest(root: Path = ROOT) -> dict[str, Any]:
         ),
         key=lambda item: (item["name"].casefold(), item["version"]),
     )
-    locks = {
-        name: _sha256(root / name)
-        for name in LOCK_FILES
-        if (root / name).is_file()
-    }
+    missing_locks = [name for name in LOCK_FILES if not (root / name).is_file()]
+    if missing_locks:
+        raise FileNotFoundError(
+            "required build lockfile(s) missing: " + ", ".join(missing_locks)
+        )
+    locks = {name: _sha256(root / name) for name in LOCK_FILES}
     try:
         pip_version = metadata.version("pip")
     except metadata.PackageNotFoundError:
