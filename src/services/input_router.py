@@ -9,6 +9,8 @@ from typing import Any
 
 from src.infra.debug_log import debug_log
 from src.infra.log_privacy import loggable_token
+from src.domain.key_chord import KeyChord
+from src.domain.nav_parse.command import Command, CommandKind, to_command
 
 
 class TokenRoute(Enum):
@@ -27,6 +29,7 @@ class TokenExecutionPlan:
     token: str
     route: TokenRoute
     run_on_ui_thread: bool = False
+    command: Command | None = None
 
 
 @dataclass
@@ -38,28 +41,27 @@ class RouterContext:
     current_sheet_name: str = ""
 
 
-def plan_token(token: str) -> TokenExecutionPlan:
-    """トークンから実行計画を返す（分類の唯一の入口）。"""
-    from src.domain.nav_parse import (
-        is_chord_token,
-        is_generated_text_token,
-    )
+def plan_token(token: str | Command) -> TokenExecutionPlan:
+    """Commandを正規入力とし、文字列は公開互換adapterとして受け取る。"""
+    command = token if isinstance(token, Command) else to_command(token)
+    original = command.token
     from src.infra.win_command import WinCommandKind, requires_ui_thread, token_plan
 
-    win_plan = token_plan(token)
+    win_plan = token_plan(command)
     if win_plan is not None:
         if win_plan.kind == WinCommandKind.WIN_TAP:
-            return TokenExecutionPlan(token=token, route=TokenRoute.KEY)
+            return TokenExecutionPlan(original, TokenRoute.KEY, command=command)
         return TokenExecutionPlan(
-            token=token,
-            route=TokenRoute.WIN,
+            original,
+            TokenRoute.WIN,
             run_on_ui_thread=requires_ui_thread(win_plan),
+            command=command,
         )
-    if is_generated_text_token(token):
-        return TokenExecutionPlan(token=token, route=TokenRoute.TEXT)
-    if is_chord_token(token):
-        return TokenExecutionPlan(token=token, route=TokenRoute.CHORD)
-    return TokenExecutionPlan(token=token, route=TokenRoute.KEY)
+    if command.kind in (CommandKind.TEXT, CommandKind.NOW, CommandKind.CURRENT_SHEET):
+        return TokenExecutionPlan(original, TokenRoute.TEXT, command=command)
+    if command.kind is CommandKind.CHORD:
+        return TokenExecutionPlan(original, TokenRoute.CHORD, command=command)
+    return TokenExecutionPlan(original, TokenRoute.KEY, command=command)
 
 
 def requires_ui_thread_for_token(token: str) -> bool:
@@ -95,44 +97,34 @@ def execute_token(
 
 
 def _dispatch(plan: TokenExecutionPlan, ctx: RouterContext) -> None:
-    """計画に従いバックエンドへ委譲する。"""
-    token = plan.token
+    """Commandに基づいて副作用のない分類結果を各backendへ委譲する。"""
+    command = plan.command or to_command(plan.token)
+    token = command.token
     if plan.route == TokenRoute.WIN:
-        _execute_win_token(token, ctx)
+        _execute_win_token(command, ctx)
         return
     if plan.route == TokenRoute.TEXT:
-        from src.domain.nav_parse import (
-            SEND_MODE_TYPE,
-            format_now_token_value,
-            is_current_sheet_token,
-            is_now_token,
-            split_send_mode,
-            text_token_content,
-            value_send_each,
-        )
+        from src.domain.nav_parse import SEND_MODE_TYPE, format_now_token_value
         from src.messages import CURRENT_SHEET_NOT_SELECTED
 
-        inner, mode = split_send_mode(token)
-        each = value_send_each(token)
-        if is_now_token(inner):
-            value = format_now_token_value(inner)
-        elif is_current_sheet_token(inner):
+        if command.kind is CommandKind.NOW:
+            value = format_now_token_value(token)
+        elif command.kind is CommandKind.CURRENT_SHEET:
             value = ctx.current_sheet_name.strip()
             if not value:
                 raise ValueError(CURRENT_SHEET_NOT_SELECTED)
         else:
-            value = text_token_content(inner)
-        send_text(value, mode or SEND_MODE_TYPE, each=each)
+            value = command.text
+        send_text(value, command.send_mode or SEND_MODE_TYPE, each=command.send_each)
         return
     if plan.route == TokenRoute.CHORD:
-        from src.domain.nav_parse import chord_of
         from src.infra.win_keyboard import press_chord
 
-        press_chord(chord_of(token))
+        press_chord(KeyChord.of(command.chord_hold, command.chord_actions))
         return
     from src.infra import win_keyboard
 
-    win_keyboard.press_token(token)
+    win_keyboard.press_token(command.key or token)
 
 
 def send_text(
@@ -176,11 +168,12 @@ def send_text(
         keyboard.type_text(value, between=each)
 
 
-def _execute_win_token(token: str, ctx: RouterContext) -> None:
-    """Win コマンドをコンテキスト付きで実行する。"""
+def _execute_win_token(token: str | Command, ctx: RouterContext) -> None:
+    """Commandを正規入力とし、文字列呼び出しも互換維持する。"""
     from src.infra.win_command import WinCommandContext, execute_plan, token_plan
 
-    plan = token_plan(token)
+    command = token if isinstance(token, Command) else to_command(token)
+    plan = token_plan(command)
     if plan is None:
         from src.infra.win_keyboard import KeyboardError
 
