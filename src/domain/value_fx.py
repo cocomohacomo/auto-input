@@ -186,7 +186,7 @@ def apply_text_filters(value: str, fx: tuple[str, ...]) -> str:
         elif item == "trim":
             value = value.strip(" \t\r\n　")
         elif item == "nospace":
-            value = re.sub(r"[ \t　]", "", value)
+            value = re.sub(r"\\s+", "", value)
         elif item == "comma":
             value = _with_commas(value)
         elif item.startswith("pad="):
