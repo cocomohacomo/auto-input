@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import csv
+import threading
 import tempfile
 import unittest
 from datetime import datetime
@@ -220,7 +221,7 @@ class TestConfirm(unittest.TestCase):
                 engine = quiet_engine(sent)
                 asked: list[str] = []
 
-                def ask(message: str, answer: bool = answer) -> bool:
+                def ask(message: str, cancelled: threading.Event, answer: bool = answer) -> bool:
                     asked.append(message)
                     return answer
 
@@ -238,6 +239,45 @@ class TestConfirm(unittest.TestCase):
     def test_without_handler_is_error(self) -> None:
         with self.assertRaises(ValueError):
             run_block(quiet_engine([]), "[Confirm]", context_with([["x"]]))
+
+    def test_stop_closes_active_confirmation_and_cannot_continue(self) -> None:
+        engine = quiet_engine([])
+        queued: list[object] = []
+        started = threading.Event()
+        release = threading.Event()
+        errors: list[BaseException] = []
+
+        def ask(_message: str, cancelled: threading.Event) -> bool:
+            started.set()
+            while not cancelled.wait(0.01):
+                if release.is_set():
+                    return True
+            return False
+
+        engine.set_confirm_handler(queued.append, ask)
+
+        def run_confirm() -> None:
+            try:
+                engine._ask_confirm("確認")
+            except BaseException as exc:
+                errors.append(exc)
+
+        worker = threading.Thread(target=run_confirm)
+        worker.start()
+        for _ in range(100):
+            if queued:
+                break
+            threading.Event().wait(0.01)
+        self.assertEqual(len(queued), 1)
+        ui = threading.Thread(target=queued[0])  # type: ignore[arg-type]
+        ui.start()
+        self.assertTrue(started.wait(1))
+        engine.stop()
+        worker.join(timeout=1)
+        ui.join(timeout=1)
+        self.assertFalse(worker.is_alive())
+        self.assertFalse(ui.is_alive())
+        self.assertEqual(len(errors), 1)
 
 
 class TestOutputs(unittest.TestCase):
@@ -283,7 +323,7 @@ class TestOutputs(unittest.TestCase):
         engine = quiet_engine([])
         queued: list[object] = []
         asked: list[str] = []
-        engine.set_confirm_handler(queued.append, lambda message: asked.append(message) or True)
+        engine.set_confirm_handler(queued.append, lambda message, cancelled: asked.append(message) or True)
         errors: list[BaseException] = []
 
         def wait_for_confirm() -> None:
