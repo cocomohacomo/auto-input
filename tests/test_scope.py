@@ -3,6 +3,8 @@
 import unittest
 
 from src.domain.models import ExcelData
+from src.domain.nav_parse import parse_nav_commands
+from src.domain.nav_parse.command import CommandKind
 from src.domain.scope import (
     build_flow_steps,
     calc_execution_flow_count,
@@ -33,6 +35,16 @@ class TestScope(unittest.TestCase):
         self.assertFalse(flow_requires_column_data(["[Data:sheet1,A2]"]))
         self.assertTrue(flow_requires_cell_data(["[Data:sheet1,A2]"]))
         self.assertFalse(flow_requires_cell_data(["[Data:1]"]))
+
+    def test_scope_classifies_data_and_current_row_with_typed_commands(self) -> None:
+        parsed = parse_nav_commands("[Data:sheet1,A2],[CurrentRowDown:1],[LoopRows]")
+        self.assertEqual(
+            [command.kind for command in parsed],
+            [CommandKind.DATA, CommandKind.CURRENT_ROW, CommandKind.LOOP_START],
+        )
+        self.assertTrue(parsed[2].loop_rows)
+        self.assertTrue(flow_requires_cell_data(["[Data:sheet1,A2]"]))
+        self.assertTrue(flow_requires_data(["[CurrentRowDown:1]"]))
 
     def test_quoted_data_literal_is_not_column_ref(self) -> None:
         line = '["see [Data:1]"]'

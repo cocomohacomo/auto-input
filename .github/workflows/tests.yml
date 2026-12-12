@@ -3,7 +3,7 @@ name: tests
 
 on:
   push:
-    branches: [main, build/pl-18-reproducible-manifest, refactor/pl-19-typed-command-pipeline, refactor/pl-19b-typed-executor, refactor/pl-19b-control-command, refactor/pl-19b-value-action-command, refactor/pl-19b-high-priority-batch, refactor/pl-19c-router-win-command]
+    branches: [main, build/pl-18-reproducible-manifest, refactor/pl-19-typed-command-pipeline, refactor/pl-19b-typed-executor, refactor/pl-19b-control-command, refactor/pl-19b-value-action-command, refactor/pl-19b-high-priority-batch, refactor/pl-19c-router-win-command, refactor/pl-19d-scope-command-boundaries]
   pull_request:
   workflow_dispatch:
 

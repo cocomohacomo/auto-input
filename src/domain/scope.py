@@ -12,18 +12,14 @@ from src.domain.nav_parse import (
     data_cell_parts,
     data_token_index,
     data_token_sheet,
-    is_current_row_token,
     is_current_sheet_token,
     is_data_cell_token,
     is_data_column_token,
-    is_loop_end_token,
-    is_loop_rows_token,
-    is_loop_start_token,
     loop_token_label,
-    parse_nav_line,
-    split_send_mode,
+    parse_nav_commands,
     nav_line_error,
 )
+from src.domain.nav_parse.command import Command, CommandKind
 
 
 def resolve_data_value(
@@ -86,8 +82,8 @@ def resolve_cell_value(
 def flow_requires_column_data(commands: list[str]) -> bool:
     """いずれかのコマンドに列 ID 形式の [Table:N] が含まれるか。"""
     for line in commands:
-        for token in parse_nav_line(line):
-            if is_data_column_token(token):
+        for command in parse_nav_commands(line):
+            if command.kind is CommandKind.DATA and is_data_column_token(command.token):
                 return True
     return False
 
@@ -95,8 +91,8 @@ def flow_requires_column_data(commands: list[str]) -> bool:
 def flow_requires_cell_data(commands: list[str]) -> bool:
     """いずれかのコマンドにセル参照 [Data:sheet,A1] が含まれるか。"""
     for line in commands:
-        for token in parse_nav_line(line):
-            if is_data_cell_token(token):
+        for command in parse_nav_commands(line):
+            if command.kind is CommandKind.DATA and is_data_cell_token(command.token):
                 return True
     return False
 
@@ -107,8 +103,10 @@ def flow_requires_current_row(commands: list[str]) -> bool:
     [LoopRows] は行ポインタを進めるので、自動行送りを止め、データ必須にする。
     """
     for line in commands:
-        for token in parse_nav_line(line):
-            if is_current_row_token(token) or is_loop_rows_token(token):
+        for command in parse_nav_commands(line):
+            if command.kind is CommandKind.CURRENT_ROW or (
+                command.kind is CommandKind.LOOP_START and command.loop_rows
+            ):
                 return True
     return False
 
@@ -126,9 +124,9 @@ def referenced_data_ids(commands: list[str]) -> set[int]:
     """コマンド列から参照される data_id を収集する。"""
     ids: set[int] = set()
     for line in commands:
-        for token in parse_nav_line(line):
-            if is_data_column_token(token):
-                ids.add(data_token_index(token))
+        for command in parse_nav_commands(line):
+            if command.kind is CommandKind.DATA and is_data_column_token(command.token):
+                ids.add(data_token_index(command.token))
     return ids
 
 
@@ -136,9 +134,9 @@ def referenced_data_sheets(commands: list[str]) -> set[str]:
     """セル参照トークンのシート名を収集する。"""
     names: set[str] = set()
     for line in commands:
-        for token in parse_nav_line(line):
-            if is_data_cell_token(token):
-                sheet, _address, _mode = data_cell_parts(token)
+        for command in parse_nav_commands(line):
+            if command.kind is CommandKind.DATA and is_data_cell_token(command.token):
+                sheet, _address, _mode = data_cell_parts(command.token)
                 names.add(sheet)
     return names
 
@@ -146,11 +144,11 @@ def referenced_data_sheets(commands: list[str]) -> set[str]:
 def flow_requires_current_sheet(commands: list[str]) -> bool:
     """[CurrentSheet] または入れ子参照を含むか。"""
     for line in commands:
-        for token in parse_nav_line(line):
-            if is_current_sheet_token(split_send_mode(token)[0]):
+        for command in parse_nav_commands(line):
+            if command.kind is CommandKind.CURRENT_SHEET:
                 return True
-            if is_data_cell_token(token):
-                if is_current_sheet_token(data_token_sheet(token)):
+            if command.kind is CommandKind.DATA and is_data_cell_token(command.token):
+                if is_current_sheet_token(data_token_sheet(command.token)):
                     return True
     return False
 
@@ -192,56 +190,53 @@ def _loop_structure_error(
     limit: int,
 ) -> tuple[int, str] | None:
     """実行対象全体での Loop / EndLoop 対応と、フローまたぎ制約を検査する。"""
-    # (flow_order, token_index, token, sole_marker)
-    entries: list[tuple[int, int, str, bool]] = []
+    # Command列は各フローにつき一度だけ解析する。添字は従来どおりtoken位置。
+    entries: list[tuple[int, int, Command, bool]] = []
     for index in range(limit):
         line = commands[index]
         if is_blank_command(line):
             continue
-        tokens = parse_nav_line(line)
-        sole = len(tokens) == 1
-        for token_index, token in enumerate(tokens):
-            entries.append((index + 1, token_index, token, sole))
+        parsed = parse_nav_commands(line)
+        sole = len(parsed) == 1
+        for token_index, command in enumerate(parsed):
+            entries.append((index + 1, token_index, command, sole))
 
-    stack: list[tuple[int, int, str, bool]] = []
-    for flow_order, token_index, token, sole in entries:
-        if is_loop_start_token(token):
-            stack.append((flow_order, token_index, token, sole))
+    stack: list[tuple[int, int, Command, bool]] = []
+    for flow_order, token_index, command, sole in entries:
+        if command.kind is CommandKind.LOOP_START:
+            stack.append((flow_order, token_index, command, sole))
             continue
-        if not is_loop_end_token(token):
+        if command.kind is not CommandKind.LOOP_END:
             continue
         if not stack:
             return (
                 flow_order,
                 "[EndLoop] に対応する [Loop] / [LoopRows] がありません",
             )
-        start_flow, _start_ti, start_token, start_sole = stack.pop()
-        if start_flow != flow_order:
-            # フローまたぎは開始・終了とも単独フローのマーカーに限る。
-            if not start_sole or not sole:
-                kind = (
-                    "[LoopRows]"
-                    if is_loop_rows_token(start_token)
-                    else loop_token_label(start_token)
-                )
-                return (
-                    start_flow,
-                    f"{kind} をフローまたぎで使うときは、"
-                    "開始と [EndLoop] をそれぞれ単独のフローにしてください",
-                )
+        start_flow, _start_ti, start_command, start_sole = stack.pop()
+        if start_flow != flow_order and (not start_sole or not sole):
+            kind = (
+                "[LoopRows]"
+                if start_command.loop_rows
+                else loop_token_label(start_command.token)
+            )
+            return (
+                start_flow,
+                f"{kind} をフローまたぎで使うときは、"
+                "開始と [EndLoop] をそれぞれ単独のフローにしてください",
+            )
     if stack:
-        start_flow, _ti, start_token, _sole = stack[-1]
+        start_flow, _ti, start_command, _sole = stack[-1]
         kind = (
             "[LoopRows]"
-            if is_loop_rows_token(start_token)
-            else loop_token_label(start_token)
+            if start_command.loop_rows
+            else loop_token_label(start_command.token)
         )
         return (
             start_flow,
             f"{kind} に対応する [EndLoop] がありません",
         )
     return None
-
 
 def find_invalid_command(
     commands: list[str],
@@ -302,7 +297,13 @@ def _find_invalid_command(
         unlimited_loop_without_action_error,
     )
 
-    tokens_by_flow = [[] if is_blank_command(commands[i]) else parse_nav_line(commands[i]) for i in range(limit)]
+    # loop_controlの既存公開文字列APIへ渡す箇所だけtoken文字列へ射影する。
+    # 種類の判定・ループ構造検査は上流のCommand列で完了している。
+    tokens_by_flow = [
+        [] if is_blank_command(commands[i])
+        else [command.token for command in parse_nav_commands(commands[i])]
+        for i in range(limit)
+    ]
     for check in (count_loop_wraps_rows_error, unlimited_loop_without_action_error):
         found = check(tokens_by_flow)
         if found is not None:
@@ -372,7 +373,7 @@ def build_flow_steps(
         steps.append(
             InputStep(
                 order=order,
-                tokens=parse_nav_line(line),
+                tokens=[command.token for command in parse_nav_commands(line)],
                 flow_control=control,
             )
         )
