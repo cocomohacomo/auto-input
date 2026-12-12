@@ -849,7 +849,7 @@ class InputEngine(LoopMachineMixin):
 
         hwnd = self._target_hwnd(target)
         execute_token(
-            token,
+            command or token,
             RouterContext(
                 target_hwnd=hwnd,
                 restore_hwnd=hwnd,
