@@ -47,7 +47,7 @@ jobs:
       - name: Known vulnerabilities in pinned runtime dependencies
         run: pip-audit -r requirements.lock --no-deps --disable-pip --progress-spinner off
       - name: Known vulnerabilities in build dependency graph
-        run: pip-audit -r requirements-build.txt --disable-pip --progress-spinner off
+        run: pip-audit -r requirements-build.txt --progress-spinner off
 
   windows:
     # 実際の Win32 API で動かす（判定に使う）。Actions の Windows はサーバー版で、仮想デスクトップは
