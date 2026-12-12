@@ -23,7 +23,7 @@ from src.domain.empty_data_policy import (
     normalize_on_empty_data,
 )
 from src.domain.models import ExecutionContext, InputStep, WindowTarget
-from src.domain.nav_parse import format_nav_line, image_token_miss_mode, image_token_parts, is_action_token
+from src.domain.nav_parse import format_nav_line, image_token_miss_mode, image_token_parts
 from src.domain.nav_parse.constants import IMAGE_MISS_REST, WAIT_IMAGE_PREFIX
 from src.domain.nav_parse.command import Command, CommandKind, to_commands
 from src.domain.nav_parse.actions import (
@@ -47,12 +47,10 @@ from src.domain.loop_control import (
     tokens_contain_loop_rows,
 )
 from src.domain.nav_parse import (
-    action_parts,
     current_row_token_action,
     current_row_token_amount,
     is_current_row_token,
     is_clipboard_update_hotkey,
-    is_data_token,
     is_image_token,
     is_loop_rows_token,
     is_wait_image_token,
