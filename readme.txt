@@ -48,14 +48,16 @@ Excel または CSV / TSV の表を見ながら、Windows 上の別のアプリ�
   Windows の仮想デスクトップが 2 枚以上必要です。
 
 
-【同梱ファイル】
+【配布物に含まれるファイル】
 
   Auto-Input.exe           本体
-  readme.txt               この文書（画面・設定・全体）
-  user_guide_commands.txt  コマンドの書き方
-  SPEC.md                  開発者向け仕様
+  README.html              利用ガイド（画面・設定・データ・全コマンドを統合）
   THIRD_PARTY_NOTICES.txt  同梱している第三者ソフトウェアのライセンス表示
                            （ヘルプ →「第三者ライセンス」でも開けます）
+
+  リポジトリ内の readme.txt と user_guide_commands.txt は HTML 生成用の原稿です。
+  SPEC.md などの開発者向け資料も配布物には含めません。
+  利用者は README.html だけで、オフラインでも操作方法を確認できます。
 
   設定とログの置き場所（データフォルダ）
     config.json（設定）・Auto-Input.log（実行ログ）・errors（エラー時の画面）は
