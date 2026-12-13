@@ -99,14 +99,16 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
   Windows の仮想デスクトップが 2 枚以上必要です。
 
 
-【同梱ファイル】
+【配布物に含まれるファイル】
 
   Auto-Input.exe           本体
-  readme.txt               この文書（画面・設定・全体）
-  user_guide_commands.txt  コマンドの書き方
-  SPEC.md                  開発者向け仕様
+  README.html              利用ガイド（画面・設定・データ・全コマンドを統合）
   THIRD_PARTY_NOTICES.txt  同梱している第三者ソフトウェアのライセンス表示
                            （ヘルプ →「第三者ライセンス」でも開けます）
+
+  リポジトリ内の readme.txt と user_guide_commands.txt は HTML 生成用の原稿です。
+  SPEC.md などの開発者向け資料も配布物には含めません。
+  利用者は README.html だけで、オフラインでも操作方法を確認できます。
 
   設定とログの置き場所（データフォルダ）
     config.json（設定）・Auto-Input.log（実行ログ）・errors（エラー時の画面）は
@@ -1279,7 +1281,7 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
 
   前提:
       列 1 = 氏名、列 2 = 電話番号、列 3 = 生年月日
-      画像 1 = 登録ボタン、画像 2 = 登録完了表示、画像 3 = 受付番号付近
+      画像 1 = 登録ボタン、画像 2 = 登録完了表示、画像 3 = 受付番号をコピーするボタン
       ウィンドウタイトルに「受付」が含まれる。
 
   フロー 1「受付画面へ移動」
@@ -1303,8 +1305,8 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
   ポイント:
       [Confirm] のキャンセルでは実行が終了します。登録前に人が確認できるため、
       重要項目の入力や確定操作を伴う手順に向いています。
-      受付番号の位置が毎回変わる画面では、画像 3 を番号の固定領域に合わせて
-      登録してください。
+      受付コピー操作がボタンではなく文字選択の場合は、対象文字列を選択してから
+      Ctrl+C を送る手順に置き換えてください。
 
 
 ■ 例 B：画面遷移後、任意の確認ポップアップがある場合だけ処理する
