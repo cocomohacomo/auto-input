@@ -1,5 +1,6 @@
 <!doctype html>
-<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="Auto-Input の導入、画面・設定、コマンドの使い方をまとめたオフライン対応ガイド">
 <title>Auto-Input 利用ガイド</title>
 <style>
@@ -36,27 +37,59 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
 <li><a href="#cmd-1">左ペインの「コマンド」列の書き方を、コピーして使える例で説明します。</a></li>
 <li><a href="#cmd-2">1. 1 つのフローに、操作をカンマでつないで書く。</a></li>
 <li><a href="#cmd-3">そのままコピーして、ID や文字を自分の環境に合わせて直してください。</a></li>
-<li><a href="#cmd-4">■ よく使うキー</a></li>
-<li><a href="#cmd-5">[200]     0.2 秒        [500]     0.5 秒        [1000]    1 秒</a></li>
-<li><a href="#cmd-6">■ 表の列 [Table:N]</a></li>
-<li><a href="#cmd-7">[&quot;こんにちは&quot;]      その文字を入力する</a></li>
-<li><a href="#cmd-8">表・セル・文字・日付・シート名・[Join] は、最後に送り方を付けられます。</a></li>
-<li><a href="#cmd-9">表・セル・文字・[Now]・[Join] の後ろに、送る前の整え方を書けます。</a></li>
-<li><a href="#cmd-10">先にツールバーの「画像登録」で、画面の一部をテンプレートとして登録します。</a></li>
-<li><a href="#cmd-11">[Window:&quot;メモ帳&quot;]           タイトルに「メモ帳」を含むウィンドウを前面へ</a></li>
-<li><a href="#cmd-12">位置は、入力先ウィンドウの左上から数えたピクセルです（記録した操作も同じ）。</a></li>
-<li><a href="#cmd-13">[Save:番号]     いまのクリップボードの文字を「番号」という名前で覚える</a></li>
-<li><a href="#cmd-14">■ コマンドで書く</a></li>
-<li><a href="#cmd-15">■ 人の確認を挟む [Confirm]</a></li>
-<li><a href="#cmd-16">1. データを使うときは、右ペインで Excel または CSV / TSV を選ぶ。</a></li>
-<li><a href="#cmd-17">候補</a></li>
-<li><a href="#cmd-18">キーが入らない・抜ける</a></li>
-<li><a href="#cmd-19">キー        [Tab] [Tab*5] [Enter] [Esc] [Space] [Backspace] [Delete]</a></li>
-<li><a href="#cmd-20">画面、設定、config.json、ログは readme.txt を見てください。</a></li></ul></nav><section id="guide-1"><h2>Excel または CSV / TSV の表を見ながら、Windows 上の別のアプリへ</h2><pre>キーボード操作で入力するツールです。
+<li><a href="#cmd-4">ここでは、複数のフローをつないで実務の手順にする例を示します。</a></li>
+<li><a href="#cmd-5">■ よく使うキー</a></li>
+<li><a href="#cmd-6">[200]     0.2 秒        [500]     0.5 秒        [1000]    1 秒</a></li>
+<li><a href="#cmd-7">■ 表の列 [Table:N]</a></li>
+<li><a href="#cmd-8">[&quot;こんにちは&quot;]      その文字を入力する</a></li>
+<li><a href="#cmd-9">表・セル・文字・日付・シート名・[Join] は、最後に送り方を付けられます。</a></li>
+<li><a href="#cmd-10">表・セル・文字・[Now]・[Join] の後ろに、送る前の整え方を書けます。</a></li>
+<li><a href="#cmd-11">先にツールバーの「画像登録」で、画面の一部をテンプレートとして登録します。</a></li>
+<li><a href="#cmd-12">[Window:&quot;メモ帳&quot;]           タイトルに「メモ帳」を含むウィンドウを前面へ</a></li>
+<li><a href="#cmd-13">位置は、入力先ウィンドウの左上から数えたピクセルです（記録した操作も同じ）。</a></li>
+<li><a href="#cmd-14">[Save:番号]     いまのクリップボードの文字を「番号」という名前で覚える</a></li>
+<li><a href="#cmd-15">■ コマンドで書く</a></li>
+<li><a href="#cmd-16">■ 人の確認を挟む [Confirm]</a></li>
+<li><a href="#cmd-17">1. データを使うときは、右ペインで Excel または CSV / TSV を選ぶ。</a></li>
+<li><a href="#cmd-18">候補</a></li>
+<li><a href="#cmd-19">キーが入らない・抜ける</a></li>
+<li><a href="#cmd-20">キー        [Tab] [Tab*5] [Enter] [Esc] [Space] [Backspace] [Delete]</a></li>
+<li><a href="#cmd-21">画面、設定、config.json、ログは readme.txt を見てください。</a></li></ul></nav><section id="guide-1"><h2>Excel または CSV / TSV の表を見ながら、Windows 上の別のアプリへ</h2><pre>キーボード操作で入力するツールです。
 
 左ペインでフロー（操作の並び）を書き、右ペインでデータファイルを選びます。
 対象アプリを前面にして開始ホットキーを押すと、フロー 1 から順に
 キーが送られます。
+
+
+
+【このガイドの見方】
+
+  はじめて使う
+      「基本的な使い方」→「画面と操作」→「実行・安全・入力の設定」
+      起動、データ選択、フロー編集、開始ホットキーまでの基本手順です。
+
+  データを準備する
+      「入力データの準備と参照」→「コマンドの基本」
+      Excel / CSV / TSV の読み込み範囲と、列・セルの参照方法を確認します。
+
+  自動操作を組み立てる
+      「コマンドの基本」→「条件分岐とフロー制御」→「画像テンプレートの登録」
+      キー入力、待機、画面判定、条件分岐を組み合わせます。
+      実務向けの複合フロー例は user_guide_commands.txt の
+      「目的別の複合フロー例」を参照してください。
+
+  安全に試して運用する
+      「実行方法と実行結果」→「実行を止める・試す・続ける」→
+      「安全上の注意とデータ保護」
+      「うまくいかないとき」も合わせて確認してください。
+
+  設定・保存場所を調べる
+      「実行・安全・入力の設定」→「設定ファイル・ログ・出力先」
+      設定値、シナリオの保存場所、ログと出力先を確認します。
+
+  画面やコマンドの細かな仕様を探す
+      各章の見出しを目印にしてください。配布用 HTML ではページ上部の
+      目次から該当章へ移動できます。
 
 
 【動作環境】
@@ -1054,22 +1087,23 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
   目次
      1. 最初に覚える 3 つの規則
      2. やりたいことから探す（例）
-     3. キー
-     4. 待つ
-     5. データ（表・セル）を送る
-     6. 文字・日付・シート名を送る
-     7. 送り方（paste / type / key）
-     8. 値を整える（書式・和暦・前後・全角半角など）
-     9. 画像
-    10. ウィンドウ・アプリ・日本語入力
-    11. マウス
-    12. 値を覚えて使い回す（Save / Load）
-    13. 止める・飛ぶ・繰り返す
-    14. 確認・証跡・結果を残す
-    15. 実行の流れと入力先
-    16. 入力を助ける機能
-    17. うまくいかないとき
-    18. 早見表
+     3. 目的別の複合フロー例
+     4. キー
+     5. 待つ
+     6. データ（表・セル）を送る
+     7. 文字・日付・シート名を送る
+     8. 送り方（paste / type / key）
+     9. 値を整える（書式・和暦・前後・全角半角など）
+    10. 画像
+    11. ウィンドウ・アプリ・日本語入力
+    12. マウス
+    13. 値を覚えて使い回す（Save / Load）
+    14. 止める・飛ぶ・繰り返す
+    15. 確認・証跡・結果を残す
+    16. 実行の流れと入力先
+    17. 入力を助ける機能
+    18. うまくいかないとき
+    19. 早見表
 
 </pre></section>
 <section id="cmd-2"><h2>1. 1 つのフローに、操作をカンマでつないで書く。</h2><pre>         [Tab],[Table:1],[Enter]
@@ -1223,8 +1257,182 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
   値によって止めたり飛んだりするときは、フロー表の下の「フロー制御」欄を
   使います（13 章）。
 
+
 </pre></section>
-<section id="cmd-4"><h2>■ よく使うキー</h2><pre>
+<section id="cmd-4"><h2>ここでは、複数のフローをつないで実務の手順にする例を示します。</h2><pre>  フロー番号は左ペインの行番号です。各例の画像 ID・列 ID・ウィンドウ名は
+  自分の環境に合わせて置き換えてください。
+
+  例を使う前に:
+    ・画像を使う例は、先に「画像登録」で対象画面を登録します。
+    ・[Table:N] の N は、右ペインに表示されるテーブル ID です。
+    ・最初は「送らずに試す」でフロー順と分岐を確認し、実データを使う前に
+      少量のテストデータで入力先を確認してください。
+    ・[WriteBack] は結果 CSV への追記です。元の Excel / CSV は更新しません。
+    ・[LoopRows:empty=N] は、入力データの N 列が空の行だけを対象にします。
+      処理済み列を使う場合は、元データ側で状態を管理してください。
+
+■ 例 A：受付画面へ移動し、入力・確認・登録結果を記録する
+
+  目的:
+      受付アプリを前面にし、データを入力して人が確認したあと登録する。
+      登録完了画面の証跡と、受付番号を結果 CSV に残す。
+
+  前提:
+      列 1 = 氏名、列 2 = 電話番号、列 3 = 生年月日
+      画像 1 = 登録ボタン、画像 2 = 登録完了表示、画像 3 = 受付番号付近
+      ウィンドウタイトルに「受付」が含まれる。
+
+  フロー 1「受付画面へ移動」
+      [Window:&quot;受付&quot;],[WaitImage:1]
+
+  フロー 2「入力内容をセット」
+      [IME:off],[Table:1,trim],[Tab],[Table:2,digits],[Tab],[Table:3,date=yyyyMMdd]
+
+  フロー 3「人が内容を確認」
+      [Confirm:&quot;氏名・電話番号・生年月日を確認して OK を押してください&quot;]
+
+  フロー 4「登録して完了を待つ」
+      [Image:1],[WaitImage:2,0.9,10000]
+
+  フロー 5「証跡を保存」
+      [Screenshot:&quot;受付完了_{行}&quot;]
+
+  フロー 6「受付番号を結果に記録」
+      [Image:3],[Ctrl+C],[WriteBack:受付番号],[WriteBack:状態,&quot;登録済&quot;]
+
+  ポイント:
+      [Confirm] のキャンセルでは実行が終了します。登録前に人が確認できるため、
+      重要項目の入力や確定操作を伴う手順に向いています。
+      受付番号の位置が毎回変わる画面では、画像 3 を番号の固定領域に合わせて
+      登録してください。
+
+
+■ 例 B：画面遷移後、任意の確認ポップアップがある場合だけ処理する
+
+  目的:
+      保存後に確認ポップアップが出る場合は OK を押し、出ない場合も後続処理へ進む。
+
+  前提:
+      画像 1 = 保存ボタン、画像 2 = 確認ポップアップの OK ボタン、
+      画像 3 = 保存完了表示。
+
+  フロー 1「保存を実行」
+      [Image:1],[WaitImage:2,0.9,2000,rest],[Image:2],[WaitImage:3,0.9,10000]
+
+  フロー 2「次の処理」
+      [Tab],[Table:1]
+
+  ポイント:
+      [WaitImage:2,0.9,2000,rest] は画像 2 が見つかった場合だけ同じフローの
+      後続を実行します。見つからない場合はフロー 2 へ進みます。
+      必須の画面遷移を待つ場合は [WaitImage:3] のように通常の待機を使います。
+
+
+■ 例 C：アプリを起動して、保存ダイアログまで一連で操作する
+
+  目的:
+      アプリを起動し、画面が準備できてからデータを入力し、保存ダイアログを操作する。
+
+  前提:
+      notepad.exe を例にしています。実際のアプリ名、保存先、画面項目に置き換えます。
+
+  フロー 1「アプリ起動」
+      [Run:&quot;notepad.exe&quot;],[WaitWindow:&quot;メモ帳&quot;,5000]
+
+  フロー 2「本文入力」
+      [IME:off],[&quot;作業報告&quot;],[Enter],[Table:1]
+
+  フロー 3「保存画面を開く」
+      [Ctrl+Shift+S],[WaitWindow:&quot;名前を付けて保存&quot;,5000]
+
+  フロー 4「保存先を入力」
+      [Ctrl+A],[&quot;C:\\Work\\report.txt&quot;],[Enter],[WaitWindowGone:&quot;名前を付けて保存&quot;,10000]
+
+  ポイント:
+      [Run] は起動完了を待ちません。直後に [WaitWindow] を置いてから操作します。
+      保存ダイアログのタイトルはアプリによって異なるため、実際の表示に合わせます。
+
+
+■ 例 D：画面 A で取得した値を、画面 B の複数欄へ転記する
+
+  目的:
+      画面 A に表示された受付番号をコピーし、別画面の複数欄に同じ値を入力する。
+
+  フロー 1「画面 A で番号をコピー」
+      [Window:&quot;受付一覧&quot;],[WaitImage:1],[Image:1],[Ctrl+C],[Save:受付番号]
+
+  フロー 2「画面 B へ移動」
+      [Window:&quot;詳細登録&quot;],[WaitImage:2]
+
+  フロー 3「複数欄へ転記」
+      [Load:受付番号],[Tab],[Load:受付番号]
+
+  ポイント:
+      [Save] / [Load] の値は 1 回の実行中だけ保持されます。
+      [Save] より前に [Load] を実行するとエラーになります。
+
+
+■ 例 E：認証コードを文字ごとの欄へ入力する
+
+  目的:
+      表のコードを、1 桁ずつ分かれた入力欄へ送る。
+
+  前提:
+      列 1 に認証コードが入っている。入力先の仕様に合わせて送り方を選びます。
+
+  フロー 1「コード欄へ移動」
+      [Window:&quot;認証&quot;],[WaitImage:1],[IME:off]
+
+  フロー 2「欄が自動で移動する場合」
+      [Table:1,key]
+
+  または、欄が自動で移動しない場合:
+      [Table:1,key,each=Tab]
+
+  ポイント:
+      key は英数字などキーとして送れる文字に限られます。漢字などキーで送れない
+      文字が含まれる場合は実行前にエラーになります。認証コードを扱う際は、
+      入力先の規約と運用ルールを確認してください。
+
+
+■ 例 F：未処理行だけを順番に処理し、結果を残す
+
+  目的:
+      データの処理済み列が空の行だけを対象にし、各行の処理結果を CSV に記録する。
+
+  前提:
+      列 1 = 氏名、列 2 = 申請番号、列 5 = 処理済み状態
+      列 5 が空の行を未処理として扱う。元データの列 5 は別途更新して管理する。
+
+  フロー 1「未処理行ループ開始」
+      [LoopRows:empty=5]
+
+  フロー 2「入力先を準備」
+      [Window:&quot;申請登録&quot;],[WaitImage:1]
+
+  フロー 3「データを入力」
+      [Table:1],[Tab],[Table:2]
+
+  フロー 4「人の確認」
+      [Confirm:&quot;入力内容を確認してください&quot;]
+
+  フロー 5「登録・結果記録」
+      [Image:2],[WaitImage:3],[WriteBack:状態,&quot;登録済&quot;],[Screenshot:&quot;申請完了_{行}&quot;]
+
+  フロー 6「次の行へ」
+      [EndLoop]
+
+  フロー 7「全件処理後」
+      [&quot;未処理行の処理が終了しました&quot;],[Enter]
+
+  ポイント:
+      [LoopRows:empty=5] と [EndLoop] は、それぞれ単独のフローにします。
+      [LoopRows] が行を進めるため、ループ内で [CurrentRowDown] を重ねて使わないでください。
+      「連続実行」はシナリオ全体を行ごとに繰り返す機能です。この例のように
+      1 回の実行で未処理行を走査し、最後にまとめ処理を行う場合は [LoopRows] を使います。
+
+</pre></section>
+<section id="cmd-5"><h2>■ よく使うキー</h2><pre>
     [Tab]  [Shift+Tab]  [Enter]  [Esc]  [Space]  [Backspace]  [Delete]
     [Up]  [Down]  [Left]  [Right]  [Home]  [End]  [PageUp]  [PageDown]
     [F1] … [F12]  [Insert]  [PrtSc]
@@ -1299,7 +1507,7 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
   英字の *N は [a*5] と書きます（[ ] なしの a*5 は無効）。
 
 </pre></section>
-<section id="cmd-5"><h2>[200]     0.2 秒        [500]     0.5 秒        [1000]    1 秒</h2><pre>
+<section id="cmd-6"><h2>[200]     0.2 秒        [500]     0.5 秒        [1000]    1 秒</h2><pre>
   数字だけを [ ] に入れるとミリ秒の待ちです。
   キーを送ったあと、画面の準備ができるまでは自動では待ちません。
   画面が切り替わる操作のあとに入れてください。
@@ -1318,7 +1526,7 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
   切り替わる箇所だけに待ちを足す方が速く、安定します。
 
 </pre></section>
-<section id="cmd-6"><h2>■ 表の列 [Table:N]</h2><pre>
+<section id="cmd-7"><h2>■ 表の列 [Table:N]</h2><pre>
   N は右ペイン「テーブル」の ID です。左端の列が 1、その右が 2 です。
   値は、右ペインで選んでいる行（カレント行）のものです。
 
@@ -1390,7 +1598,7 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
   無い列・無いシートを指したときは、実行が止まります。
 
 </pre></section>
-<section id="cmd-7"><h2>[&quot;こんにちは&quot;]      その文字を入力する</h2><pre>      [&quot;こんにちは&quot;,paste]
+<section id="cmd-8"><h2>[&quot;こんにちは&quot;]      その文字を入力する</h2><pre>      [&quot;こんにちは&quot;,paste]
                           クリップボード経由で貼る（長い文に向く。7 章）
       [Now]               今の日時を 2026/12/12 15:04 の形で入力
       [Now:00]            今日の日を 2 桁で（12 日なら 12）
@@ -1413,7 +1621,7 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
   シートとは限りません。
 
 </pre></section>
-<section id="cmd-8"><h2>表・セル・文字・日付・シート名・[Join] は、最後に送り方を付けられます。</h2><pre>
+<section id="cmd-9"><h2>表・セル・文字・日付・シート名・[Join] は、最後に送り方を付けられます。</h2><pre>
       [Table:1,paste]         [&quot;123456&quot;,key]          [Now:yyyyMMdd,paste]
       [Data:sheet1,A2,type]   [CurrentSheet,key]      [Table:1,date,key]
 
@@ -1446,7 +1654,7 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
       ○ [Data:[Now:00],A2,key]    × [Data:[Now:00,key],A2]
 
 </pre></section>
-<section id="cmd-9"><h2>表・セル・文字・[Now]・[Join] の後ろに、送る前の整え方を書けます。</h2><pre>  送り方（paste / type / key）と一緒に、好きな順で並べられます。
+<section id="cmd-10"><h2>表・セル・文字・[Now]・[Join] の後ろに、送る前の整え方を書けます。</h2><pre>  送り方（paste / type / key）と一緒に、好きな順で並べられます。
 
 ■ 日付の書式（表・セル）
 
@@ -1510,7 +1718,7 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
   空データとして扱います（設定「空データのとき」）。
 
 </pre></section>
-<section id="cmd-10"><h2>先にツールバーの「画像登録」で、画面の一部をテンプレートとして登録します。</h2><pre>  登録時と実行時で画面の拡大率が違っても、およそ 50%〜200% の範囲で探します。
+<section id="cmd-11"><h2>先にツールバーの「画像登録」で、画面の一部をテンプレートとして登録します。</h2><pre>  登録時と実行時で画面の拡大率が違っても、およそ 50%〜200% の範囲で探します。
 
 ■ 書き方
 
@@ -1552,7 +1760,7 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
   オンにします。Auto-Input の画面が入力先に重なっていると見つかりません。
 
 </pre></section>
-<section id="cmd-11"><h2>[Window:&quot;メモ帳&quot;]           タイトルに「メモ帳」を含むウィンドウを前面へ</h2><pre>                                  し、入力先にする（見つからなければエラー）
+<section id="cmd-12"><h2>[Window:&quot;メモ帳&quot;]           タイトルに「メモ帳」を含むウィンドウを前面へ</h2><pre>                                  し、入力先にする（見つからなければエラー）
       [WaitWindow:&quot;保存&quot;]         前面のウィンドウのタイトルに「保存」が入るまで
                                   待つ（最大 10 秒）
       [WaitWindow:&quot;保存&quot;,5000]    最大 5 秒待つ（0〜600000 ミリ秒）
@@ -1570,7 +1778,7 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
   オフにする」を使えます。
 
 </pre></section>
-<section id="cmd-12"><h2>位置は、入力先ウィンドウの左上から数えたピクセルです（記録した操作も同じ）。</h2><pre>
+<section id="cmd-13"><h2>位置は、入力先ウィンドウの左上から数えたピクセルです（記録した操作も同じ）。</h2><pre>
       [Click:100,50]           (100, 50) を左クリック
       [Click:100,50,right]     右クリック
       [Click:100,50,double]    ダブルクリック
@@ -1585,7 +1793,7 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
   画面の左上に置かないでください。
 
 </pre></section>
-<section id="cmd-13"><h2>[Save:番号]     いまのクリップボードの文字を「番号」という名前で覚える</h2><pre>      [Load:番号]     覚えた文字を貼り付ける
+<section id="cmd-14"><h2>[Save:番号]     いまのクリップボードの文字を「番号」という名前で覚える</h2><pre>      [Load:番号]     覚えた文字を貼り付ける
 
   名前は 32 文字までで、空白・カンマ・括弧・引用符は使えません。
   覚えた値は 1 回の実行の間だけ残ります。
@@ -1595,7 +1803,7 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
       [Ctrl+C],[Save:番号],[Window:&quot;受付&quot;],[Load:番号],[Tab],[Load:番号]
 
 </pre></section>
-<section id="cmd-14"><h2>■ コマンドで書く</h2><pre>
+<section id="cmd-15"><h2>■ コマンドで書く</h2><pre>
       [Stop]            ここで実行を終える（カレント行は進めない）
       [Skip:3]          フロー 3 へ飛ぶ
       [Loop:3]          ここから [EndLoop] までを 3 回（0〜999。0 は 1 回も
@@ -1656,7 +1864,7 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
   [Loop] / [LoopRows] / [EndLoop] だけのフローには付けられません。
 
 </pre></section>
-<section id="cmd-15"><h2>■ 人の確認を挟む [Confirm]</h2><pre>
+<section id="cmd-16"><h2>■ 人の確認を挟む [Confirm]</h2><pre>
       [Confirm]                         止めて確認ダイアログを出す
       [Confirm:&quot;金額を確認してください&quot;] 確認の文を付ける（200 文字まで）
 
@@ -1698,7 +1906,7 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
   結果ファイルを Excel で開いたままだと書き込めず、エラーで止まります。
 
 </pre></section>
-<section id="cmd-16"><h2>1. データを使うときは、右ペインで Excel または CSV / TSV を選ぶ。</h2><pre>  2. 左ペインにコマンドを書く。
+<section id="cmd-17"><h2>1. データを使うときは、右ペインで Excel または CSV / TSV を選ぶ。</h2><pre>  2. 左ペインにコマンドを書く。
   3. 入力先のアプリを前面にする。
   4. 開始ホットキー（初期値 Ctrl+Shift+I）を押す。
 
@@ -1713,7 +1921,7 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
     緊急時はマウスを画面左上へ。
 
 </pre></section>
-<section id="cmd-17"><h2>候補</h2><pre>      [ や ^ を打つと自動で出ます。Ctrl+Space でも出せます。
+<section id="cmd-18"><h2>候補</h2><pre>      [ や ^ を打つと自動で出ます。Ctrl+Space でも出せます。
       ↑ ↓ で選び、Enter か Tab で確定、Esc で閉じます。
       カーソルのあるコマンドだけを置き換えるので、行の途中でも直せます。
       データを読んでいると [Table:1,氏名] も出ます。
@@ -1734,7 +1942,7 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
       コマンドになってフローに入ります。できたコマンドを見本にできます。
 
 </pre></section>
-<section id="cmd-18"><h2>キーが入らない・抜ける</h2><pre>      切り替わる箇所に [300]〜[1000] か [WaitImage] / [WaitWindow] を入れる。
+<section id="cmd-19"><h2>キーが入らない・抜ける</h2><pre>      切り替わる箇所に [300]〜[1000] か [WaitImage] / [WaitWindow] を入れる。
       1 文字ずつ抜けるなら設定の「キー打鍵間隔」を大きくする。
 
   [Table:N] で止まる
@@ -1769,7 +1977,7 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
       半透明のオーバーレイ。直後の Tab や Enter で閉じることがある。
 
 </pre></section>
-<section id="cmd-19"><h2>キー        [Tab] [Tab*5] [Enter] [Esc] [Space] [Backspace] [Delete]</h2><pre>              [Up] [Down] [Left] [Right] [Home] [End] [PageUp] [PageDown]
+<section id="cmd-20"><h2>キー        [Tab] [Tab*5] [Enter] [Esc] [Space] [Backspace] [Delete]</h2><pre>              [Up] [Down] [Left] [Right] [Home] [End] [PageUp] [PageDown]
               [F1]〜[F12] [A]〜[Z] [Key:0]〜[Key:9] [Insert] [PrtSc]
   組み合わせ  [Ctrl+C] [Ctrl+V] [Ctrl+A] [Ctrl+S] [Shift+Tab]
               [Alt+Tab] [Alt+Tab*3]
@@ -1802,7 +2010,8 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
               ^=Ctrl +=Shift !=Alt #=Win
 
 </pre></section>
-<section id="cmd-20"><h2>画面、設定、config.json、ログは readme.txt を見てください。</h2><pre>
+<section id="cmd-21"><h2>画面、設定、config.json、ログは readme.txt を見てください。</h2><pre>
   Auto-Input v3.0
 </pre></section></main>
-<footer>Auto-Input 利用ガイド。最新の配布物に同梱された内容を参照してください。</footer></body></html>
+<footer>Auto-Input 利用ガイド。最新の配布物に同梱された内容を参照してください。</footer>
+</body></html>
