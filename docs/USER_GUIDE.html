@@ -2,1048 +2,1149 @@
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="Auto-Input の導入、画面・設定、コマンドの使い方をまとめたオフライン対応ガイド">
-<title>Auto-Input 利用ガイド</title>
+<title>Auto-Input v3.0 利用ガイド</title>
 <style>
-:root{color-scheme:light dark;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.65}
+:root{color-scheme:light dark;font-family:system-ui,-apple-system,"Segoe UI","Yu Gothic UI",Meiryo,sans-serif;line-height:1.65}
 *{box-sizing:border-box}body{margin:0;background:Canvas;color:CanvasText}
-header,main{max-width:1100px;margin:auto;padding:1rem clamp(1rem,3vw,2rem)}
+header,main,footer{max-width:1100px;margin:auto;padding:1rem clamp(1rem,3vw,2rem)}
 header{border-bottom:1px solid color-mix(in srgb,CanvasText 20%,transparent)}
 h1{font-size:1.8rem;margin:.2rem 0}.lead{color:GrayText;margin:.2rem 0 1rem}
-nav{border:1px solid color-mix(in srgb,CanvasText 20%,transparent);border-radius:.7rem;padding:1rem;margin:1rem 0}
-nav h2{font-size:1.15rem;margin:0 0 .5rem}nav ul{columns:2;column-gap:2rem;margin:.4rem 0;padding-left:1.3rem}
-nav li{break-inside:avoid;margin:.2rem 0}a{color:LinkText}
-section{scroll-margin-top:1rem;border-top:1px solid color-mix(in srgb,CanvasText 20%,transparent);padding:1rem 0}
-section h2{font-size:1.25rem;margin:0 0 .5rem}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:0;background:color-mix(in srgb,CanvasText 5%,Canvas);padding:1rem;border-radius:.5rem}
-footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.9rem}
-@media(max-width:640px){nav ul{columns:1}h1{font-size:1.45rem}pre{padding:.7rem}}
-@media print{nav{break-after:page}section{break-inside:avoid}body{color:#111;background:#fff}pre{background:#f5f5f5}}
+a{color:LinkText}
+#toc{border:1px solid color-mix(in srgb,CanvasText 20%,transparent);border-radius:.7rem;padding:1rem 1.2rem;margin:1rem 0}
+#toc>h2{font-size:1.2rem;margin:0 0 .6rem}
+.toc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:.4rem 2rem;align-items:start}
+.toc-part h3{font-size:1.02rem;margin:.6rem 0 .2rem}
+.toc-chapters{list-style:none;margin:0;padding:0}.toc-chapters>li{margin:.15rem 0}
+.chapter-index{font-size:.9rem;margin:0 0 .8rem;padding:.5rem .8rem;border:1px solid color-mix(in srgb,CanvasText 15%,transparent);border-radius:.5rem}
+.chapter-index ul{list-style:none;margin:0;padding:0}.chapter-index li{display:inline}
+.chapter-index li+li::before{content:" ／ ";color:GrayText}
+.part{margin-top:2.5rem}
+.part>h2{font-size:1.5rem;margin:0;padding:.4rem .8rem;border-left:.35rem solid LinkText;background:color-mix(in srgb,CanvasText 6%,Canvas);border-radius:.3rem}
+.part-lead{color:GrayText;margin:.4rem 0 0 .2rem}
+.chapter{scroll-margin-top:1rem;border-top:1px solid color-mix(in srgb,CanvasText 20%,transparent);margin-top:1.4rem;padding-top:.6rem}
+.chapter h3{font-size:1.3rem;margin:0 0 .6rem}
+.chapter h4{font-size:1.05rem;margin:1.1rem 0 .4rem;padding-bottom:.15rem;border-bottom:1px dashed color-mix(in srgb,CanvasText 25%,transparent);scroll-margin-top:1rem}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-family:"BIZ UDGothic","MS Gothic",ui-monospace,Consolas,monospace;font-size:.92rem;line-height:1.6;margin:.3rem 0;background:color-mix(in srgb,CanvasText 5%,Canvas);padding:.8rem 1rem;border-radius:.5rem}
+.to-top{text-align:right;font-size:.85rem;margin:.4rem 0 0}
+footer{color:GrayText;font-size:.9rem;border-top:1px solid color-mix(in srgb,CanvasText 20%,transparent)}
+@media(max-width:640px){h1{font-size:1.45rem}pre{padding:.6rem;font-size:.85rem}}
+@media print{#toc{break-after:page}.to-top,.chapter-index{display:none}.chapter h3,.chapter h4{break-after:avoid}body{color:#111;background:#fff}pre{background:#f5f5f5}}
 </style></head><body>
-<header><h1>Auto-Input 利用ガイド</h1><p class="lead">画面・設定・データの扱い・全コマンドをまとめたオフライン対応の配布用マニュアルです。</p></header>
-<main><nav aria-label="目次"><h2>目次</h2><ul><li><a href="#guide-1">Excel または CSV / TSV の表を見ながら、Windows 上の別のアプリへ</a></li>
-<li><a href="#guide-2">1. Auto-Input.exe を起動する。</a></li>
-<li><a href="#guide-3">■ 左ペイン（フロー）</a></li>
-<li><a href="#guide-4">「設定」で開きます（メニュー「ツール → 設定…」も同じ）。実行中は開けません。</a></li>
-<li><a href="#guide-5">1 行目が項目名、2 行目以降がデータです。すべて空の行は読み飛ばします。</a></li>
-<li><a href="#guide-6">詳しい書き方と例は user_guide_commands.txt です。</a></li>
-<li><a href="#guide-7">フロー表の下の「フローN のフロー制御」欄で、選んでいるフローの条件を設定します。</a></li>
-<li><a href="#guide-8">「画像登録」でテンプレートを管理します。最大 200 件です。</a></li>
-<li><a href="#guide-9">グローバルホットキーで始まります。</a></li>
-<li><a href="#guide-10">データフォルダ（exe と同じフォルダ。書き込めないときは</a></li>
-<li><a href="#guide-11">コマンド未設定</a></li>
-<li><a href="#guide-12">停止キー        Ctrl+Alt+F12（実行・連続実行・記録を止める）</a></li>
-<li><a href="#guide-13">新しい版から順に書いています。日付はリポジトリに取り込んだ日です。</a></li>
-<li><a href="#guide-14">貼り付けのあいだ、クリップボードの内容は変わります。</a></li>
-<li><a href="#cmd-1">左ペインの「コマンド」列の書き方を、コピーして使える例で説明します。</a></li>
-<li><a href="#cmd-2">1. 1 つのフローに、操作をカンマでつないで書く。</a></li>
-<li><a href="#cmd-3">そのままコピーして、ID や文字を自分の環境に合わせて直してください。</a></li>
-<li><a href="#cmd-4">ここでは、複数のフローをつないで実務の手順にする例を示します。</a></li>
-<li><a href="#cmd-5">■ よく使うキー</a></li>
-<li><a href="#cmd-6">[200]     0.2 秒        [500]     0.5 秒        [1000]    1 秒</a></li>
-<li><a href="#cmd-7">■ 表の列 [Table:N]</a></li>
-<li><a href="#cmd-8">[&quot;こんにちは&quot;]      その文字を入力する</a></li>
-<li><a href="#cmd-9">表・セル・文字・日付・シート名・[Join] は、最後に送り方を付けられます。</a></li>
-<li><a href="#cmd-10">表・セル・文字・[Now]・[Join] の後ろに、送る前の整え方を書けます。</a></li>
-<li><a href="#cmd-11">先にツールバーの「画像登録」で、画面の一部をテンプレートとして登録します。</a></li>
-<li><a href="#cmd-12">[Window:&quot;メモ帳&quot;]           タイトルに「メモ帳」を含むウィンドウを前面へ</a></li>
-<li><a href="#cmd-13">位置は、入力先ウィンドウの左上から数えたピクセルです（記録した操作も同じ）。</a></li>
-<li><a href="#cmd-14">[Save:番号]     いまのクリップボードの文字を「番号」という名前で覚える</a></li>
-<li><a href="#cmd-15">■ コマンドで書く</a></li>
-<li><a href="#cmd-16">■ 人の確認を挟む [Confirm]</a></li>
-<li><a href="#cmd-17">1. データを使うときは、右ペインで Excel または CSV / TSV を選ぶ。</a></li>
-<li><a href="#cmd-18">候補</a></li>
-<li><a href="#cmd-19">キーが入らない・抜ける</a></li>
-<li><a href="#cmd-20">キー        [Tab] [Tab*5] [Enter] [Esc] [Space] [Backspace] [Delete]</a></li>
-<li><a href="#cmd-21">画面、設定、config.json、ログは readme.txt を見てください。</a></li></ul></nav><section id="guide-1"><h2>Excel または CSV / TSV の表を見ながら、Windows 上の別のアプリへ</h2><pre>キーボード操作で入力するツールです。
+<header><h1>Auto-Input v3.0 利用ガイド</h1><p class="lead">画面・設定・データの扱い・全コマンドをまとめたオフライン対応の配布用マニュアルです。</p></header>
+<main><nav id="toc" aria-label="目次"><h2>目次</h2><div class="toc-grid"><div class="toc-part"><h3><a href="#part-1">はじめに</a></h3><ol class="toc-chapters"><li><a href="#ch-1">1. Auto-Input について</a></li><li><a href="#ch-2">2. 基本的な使い方</a></li><li><a href="#ch-3">3. 最初に覚える 3 つの規則</a></li></ol></div><div class="toc-part"><h3><a href="#part-2">画面と設定</a></h3><ol class="toc-chapters"><li><a href="#ch-4">4. 画面と操作</a></li><li><a href="#ch-5">5. 設定ウィンドウ</a></li><li><a href="#ch-6">6. 入力データの準備</a></li><li><a href="#ch-7">7. 画像テンプレートの登録</a></li></ol></div><div class="toc-part"><h3><a href="#part-3">コマンド</a></h3><ol class="toc-chapters"><li><a href="#ch-8">8. コマンドの全体像</a></li><li><a href="#ch-9">9. やりたいことから探す（例）</a></li><li><a href="#ch-10">10. 目的別の複合フロー例</a></li><li><a href="#ch-11">11. キー</a></li><li><a href="#ch-12">12. 待つ</a></li><li><a href="#ch-13">13. データ（表・セル）を送る</a></li><li><a href="#ch-14">14. 文字・日付・シート名を送る</a></li><li><a href="#ch-15">15. 送り方（paste / type / key）</a></li><li><a href="#ch-16">16. 値を整える（書式・和暦・前後・全角半角など）</a></li><li><a href="#ch-17">17. 画像</a></li><li><a href="#ch-18">18. ウィンドウ・アプリ・日本語入力</a></li><li><a href="#ch-19">19. マウス</a></li><li><a href="#ch-20">20. 値を覚えて使い回す（Save / Load）</a></li><li><a href="#ch-21">21. 止める・飛ぶ・繰り返す</a></li><li><a href="#ch-22">22. フロー制御（条件分岐）</a></li><li><a href="#ch-23">23. 確認・証跡・結果を残す</a></li><li><a href="#ch-24">24. 入力を助ける機能</a></li></ol></div><div class="toc-part"><h3><a href="#part-4">実行と運用</a></h3><ol class="toc-chapters"><li><a href="#ch-25">25. 実行と結果</a></li><li><a href="#ch-26">26. 実行を止める・試す・続ける</a></li><li><a href="#ch-27">27. 実行の流れと入力先</a></li><li><a href="#ch-28">28. 安全上の注意とデータ保護</a></li></ol></div><div class="toc-part"><h3><a href="#part-5">困ったとき</a></h3><ol class="toc-chapters"><li><a href="#ch-29">29. うまくいかないとき（画面・データ・設定）</a></li><li><a href="#ch-30">30. うまくいかないとき（コマンド・入力）</a></li></ol></div><div class="toc-part"><h3><a href="#part-6">付録</a></h3><ol class="toc-chapters"><li><a href="#ch-31">31. コマンド早見表</a></li><li><a href="#ch-32">32. 設定ファイル・ログ・出力先</a></li><li><a href="#ch-33">33. 更新履歴</a></li></ol></div></div></nav><section class="part" id="part-1"><h2>はじめに</h2><p class="part-lead">何ができるか、最初の 1 回を動かすまで。</p><article class="chapter" id="ch-1"><h3>1. Auto-Input について</h3><nav class="chapter-index" aria-label="この章の内容"><ul><li><a href="#ch-1-1">このガイドの見方</a></li><li><a href="#ch-1-2">動作環境</a></li><li><a href="#ch-1-3">配布物に含まれるファイル</a></li><li><a href="#ch-1-4">設定とログの置き場所（データフォルダ）</a></li></ul></nav><pre>Excel または CSV / TSV の表を見ながら、Windows 上の別のアプリへ
+キーボード操作で入力するツールです。
 
 左ペインでフロー（操作の並び）を書き、右ペインでデータファイルを選びます。
 対象アプリを前面にして開始ホットキーを押すと、フロー 1 から順に
-キーが送られます。
+キーが送られます。</pre><h4 id="ch-1-1">このガイドの見方</h4><pre>はじめて使う
+    <a href="#ch-2">「基本的な使い方」</a>→<a href="#ch-3">「最初に覚える 3 つの規則」</a>→<a href="#ch-4">「画面と操作」</a>
 
+データを準備する
+    <a href="#ch-6">「入力データの準備」</a>→<a href="#ch-13">「データ（表・セル）を送る」</a>
 
+自動操作を組み立てる
+    <a href="#ch-9">「やりたいことから探す（例）」</a>→<a href="#ch-10">「目的別の複合フロー例」</a>→
+    <a href="#ch-22">「フロー制御（条件分岐）」</a>→<a href="#ch-7">「画像テンプレートの登録」</a>
 
-【このガイドの見方】
+安全に試して運用する
+    <a href="#ch-25">「実行と結果」</a>→<a href="#ch-26">「実行を止める・試す・続ける」</a>→<a href="#ch-28">「安全上の注意とデータ保護」</a>
 
-  はじめて使う
-      「基本的な使い方」→「画面と操作」→「実行・安全・入力の設定」
-      起動、データ選択、フロー編集、開始ホットキーまでの基本手順です。
+うまくいかないとき
+    <a href="#ch-29">「うまくいかないとき（画面・データ・設定）」</a>
+    <a href="#ch-30">「うまくいかないとき（コマンド・入力）」</a>
 
-  データを準備する
-      「入力データの準備と参照」→「コマンドの基本」
-      Excel / CSV / TSV の読み込み範囲と、列・セルの参照方法を確認します。
+設定や保存場所を調べる
+    <a href="#ch-5">「設定ウィンドウ」</a>→<a href="#ch-32">「設定ファイル・ログ・出力先」</a>
 
-  自動操作を組み立てる
-      「コマンドの基本」→「条件分岐とフロー制御」→「画像テンプレートの登録」
-      キー入力、待機、画面判定、条件分岐を組み合わせます。
-      実務向けの複合フロー例は user_guide_commands.txt の
-      「目的別の複合フロー例」を参照してください。
+コマンドを一覧で見る
+    <a href="#ch-8">「コマンドの全体像」</a>→<a href="#ch-31">「コマンド早見表」</a></pre><h4 id="ch-1-2">動作環境</h4><pre>Windows 10 以降。Auto-Input.exe だけで動作します。
+仮想デスクトップの移動（[Ctrl+Win+Left] / [Ctrl+Win+Right]）を使うときは、
+Windows の仮想デスクトップが 2 枚以上必要です。</pre><h4 id="ch-1-3">配布物に含まれるファイル</h4><pre>Auto-Input.exe           本体
+README.html              利用ガイド（画面・設定・データ・全コマンドを統合）
+THIRD_PARTY_NOTICES.txt  同梱している第三者ソフトウェアのライセンス表示
+                         （ヘルプ →「第三者ライセンス」でも開けます）
 
-  安全に試して運用する
-      「実行方法と実行結果」→「実行を止める・試す・続ける」→
-      「安全上の注意とデータ保護」
-      「うまくいかないとき」も合わせて確認してください。
+README.html だけで、オフラインでも操作方法を確認できます。</pre><h4 id="ch-1-4">設定とログの置き場所（データフォルダ）</h4><pre>config.json（設定）・Auto-Input.log（実行ログ）・errors（エラー時の画面）は
+exe と同じフォルダに置きます。
+exe を Program Files など書き込めない場所に置いたときは、代わりに
+%APPDATA%\Auto-Input に置きます（エクスプローラーのアドレス欄に
+%APPDATA%\Auto-Input と入力すると開けます）。
+使うフォルダに config.json が無く、もう一方のフォルダにあれば、起動時に
+写します（元のファイルは残します）。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-2"><h3>2. 基本的な使い方</h3><pre>1. Auto-Input.exe を起動する。
 
-  設定・保存場所を調べる
-      「実行・安全・入力の設定」→「設定ファイル・ログ・出力先」
-      設定値、シナリオの保存場所、ログと出力先を確認します。
+2. 右ペインの「ファイル選択」で Excel（.xlsx / .xls）または
+   CSV / TSV（.csv / .tsv）を選ぶ。
+   1 行目は項目名、2 行目以降がデータです。
+   左端の列が [Table:1]、その右が [Table:2] です。
+   前回のフォルダと、前回読んだファイルは次回起動時に開きます。
+   「クリア」すると、次回はファイルを自動では開きません。
+   （ダイアログに .tsv が無いときは「すべてのファイル」から選べます。）
 
-  画面やコマンドの細かな仕様を探す
-      各章の見出しを目印にしてください。配布用 HTML ではページ上部の
-      目次から該当章へ移動できます。
+3. 左ペインの「コマンド」に操作を書く。
+   書き方は<a href="#ch-3">「最初に覚える 3 つの規則」</a>と<a href="#ch-9">「やりたいことから探す（例）」</a>を参照してください。
+   コマンドが空のフローに達すると、そこから先は実行しません。
 
+4. 「設定」で開始ホットキーや間隔を確認する。
+   初期の開始ホットキーは Ctrl+Shift+I です。
 
-【動作環境】
+5. 入力先のアプリを前面にして、ホットキーを押す。
+   Auto-Input 自身が前面のときは始まりません。
+   正常に終わると、次のデータ行へ進みます。最終行のあとは行を進めません。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-3"><h3>3. 最初に覚える 3 つの規則</h3><pre>1. 1 つのフローに、操作をカンマでつないで書く。
+       [Tab],[Table:1],[Enter]
 
-  Windows 10 以降。Auto-Input.exe だけで動作します。
-  仮想デスクトップの移動（[Ctrl+Win+Left] / [Ctrl+Win+Right]）を使うときは、
-  Windows の仮想デスクトップが 2 枚以上必要です。
+2. キーやコマンドは [ ] で囲む。文字は "…" で囲む。
+       [Tab]   [Ctrl+V]   ["株式会社サンプル"]
 
+3. フロー 1 から順に実行し、コマンドが空のフローで終わる。
 
-【配布物に含まれるファイル】
+セルを確定すると、保存用の正しい形に整います（tt → [Tab],[Tab]）。
+書き間違いは入力欄の下に「エラー」と理由が出て、確定できません。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article></section><section class="part" id="part-2"><h2>画面と設定</h2><p class="part-lead">画面の各部、設定ウィンドウ、データファイルと画像の準備。</p><article class="chapter" id="ch-4"><h3>4. 画面と操作</h3><nav class="chapter-index" aria-label="この章の内容"><ul><li><a href="#ch-4-1">左ペイン（フロー）</a></li><li><a href="#ch-4-2">右ペイン（データ）</a></li></ul></nav><h4 id="ch-4-1">左ペイン（フロー）</h4><pre>ツールバー（画面の一番上。作業の順に 3 つのまとまり）:
+  作る   ● 記録  挿入  削除  ↑  ↓  画像登録
+  実行   □連続  □ステップ  □試す  一時停止  停止
+  環境   設定  □最前面
 
-  Auto-Input.exe           本体
-  README.html              利用ガイド（画面・設定・データ・全コマンドを統合）
-  THIRD_PARTY_NOTICES.txt  同梱している第三者ソフトウェアのライセンス表示
-                           （ヘルプ →「第三者ライセンス」でも開けます）
+  ● 記録          操作を記録してフローにする。記録中は「■ 記録終了」
+  挿入 / 削除     選択行の下に空のフローを足す / 選択行を消す（Ctrl+N / Delete）
+  ↑ / ↓          選択行を隣の行と入れ替える。Alt+Up / Alt+Down でも可
+  画像登録        画像テンプレートの管理。開いていれば前面に出す
+  連続・ステップ・試す   次に開始するときの段取り（<a href="#ch-26">「実行を止める・試す・続ける」</a>の章）
+  一時停止 / 停止 実行中だけ使える（一時停止キー・停止キーと同じ）
+  設定            設定ウィンドウ
+  最前面          このウィンドウを常に手前に置く
+                  実行中も表示を見られますが、入力先と重ならない位置に置いてください
+                  （重なった部分の画像は見つけられず、クリック位置が重なると止まります）
 
-  リポジトリ内の readme.txt と user_guide_commands.txt は HTML 生成用の原稿です。
-  SPEC.md などの開発者向け資料も配布物には含めません。
-  利用者は README.html だけで、オフラインでも操作方法を確認できます。
+実行中は、上の操作とグリッドの編集ができません。
 
-  設定とログの置き場所（データフォルダ）
-    config.json（設定）・Auto-Input.log（実行ログ）・errors（エラー時の画面）は
-    exe と同じフォルダに置きます。
-    exe を Program Files など書き込めない場所に置いたときは、代わりに
-    %APPDATA%\Auto-Input に置きます（エクスプローラーのアドレス欄に
-    %APPDATA%\Auto-Input と入力すると開けます）。
-    使うフォルダに config.json が無く、もう一方のフォルダにあれば、起動時に
-    写します（元のファイルは残します）。
+グリッドの列:
+  フロー      1 からの番号（編集不可）
+  ラベル      メモ
+  コマンド    送る操作
+  評価値      そのフローで記録した判定用の文字列（編集不可）
+  フロー制御  表の下のフロー制御欄で設定（F2 / ダブルクリックでその欄へ）
 
-</pre></section>
-<section id="guide-2"><h2>1. Auto-Input.exe を起動する。</h2><pre>
-  2. 右ペインの「ファイル選択」で Excel（.xlsx / .xls）または
-     CSV / TSV（.csv / .tsv）を選ぶ。
-     1 行目は項目名、2 行目以降がデータです。
-     左端の列が [Table:1]、その右が [Table:2] です。
-     前回のフォルダと、前回読んだファイルは次回起動時に開きます。
-     「クリア」すると、次回はファイルを自動では開きません。
-     （ダイアログに .tsv が無いときは「すべてのファイル」から選べます。）
+見出しの境界をドラッグすると列幅が変わり、次回も維持されます。
+ウィンドウ幅や左右の境界を変えても、左ペインの列幅は自動では変わりません。
+列が領域より広いときは横スクロールが出ます。
+矢印とホイールは約 80 ピクセル、グリッド上の Shift+ホイールも横移動です。
+つまみのドラッグは隠れた範囲まで移動します。
+選択中の青い枠は、縦横のスクロールに追従します。
+実行中の行はハイライトされ、端に来たら縦にスクロールします。
 
-  3. 左ペインの「コマンド」に操作を書く。
-     書き方は user_guide_commands.txt を参照してください。
-     コマンドが空のフローに達すると、そこから先は実行しません。
+左ペインの下に、待機中・実行中・通知が出ます。
 
-  4. 「設定」で開始ホットキーや間隔を確認する。
-     初期の開始ホットキーは Ctrl+Shift+I です。
+グリッドのキー:
+  方向キー / Enter     セルの移動（編集は始まらない）
+  F2 / ダブルクリック  ラベルとコマンドの編集
+  コマンド列で文字入力 その文字で編集を開始
+  Esc                  編集を取り消す</pre><h4 id="ch-4-2">右ペイン（データ）</h4><pre>ファイル選択 / クリア
+    前回のファイルが見つからない・アクセス権が無いなどで読み込めないときは、
+    ファイル名の横に「（読み込めません）」と出ます。［ファイル選択］で選び直します。
+    ファイル選択は、中を開ける一番近いフォルダから始まります。
+テーブル / シートの切替
+シート名（xlsx / xls はブック内のシート、CSV はファイル名）
+行 n / m と ≪ &lt; &gt; ≫（テーブルの行移動）
 
-  5. 入力先のアプリを前面にして、ホットキーを押す。
-     Auto-Input 自身が前面のときは始まりません。
-     正常に終わると、次のデータ行へ進みます。最終行のあとは行を進めません。
+テーブル（ID / 項目名 / 値）:
+  ID が [Table:N] の N です。
+  見出し以外の行を右クリックすると、次が出ます。
+    現在フロー行に追加
+    現在フロー行の前に挿入
+    現在フロー行の後に挿入
+  「追加」は、選んでいるフローが空なら [Table:N] を置き、
+  既にコマンドがあればカンマでつなぎます。
+  「前に挿入」「後に挿入」は新しいフロー行を作ります。
 
-</pre></section>
-<section id="guide-3"><h2>■ 左ペイン（フロー）</h2><pre>
-  ツールバー（画面の一番上。作業の順に 3 つのまとまり）:
-    作る   ● 記録  挿入  削除  ↑  ↓  画像登録
-    実行   □連続  □ステップ  □試す  一時停止  停止
-    環境   設定  □最前面
+シート:
+  A B C … と 1 2 3 … を表示します。セルの中身は編集できません。
+  セルを選ぶと [Data:シート名,A1] が表示されます。
+  表の中（見出しと行番号以外）を右クリックすると、テーブルと同じ
+  追加と挿入が出ます。入れるトークンは [Data:シート名,A1] です。
+  ツールバーの「挿入」（空の行を足す）とは別です。
+  [Image:…,right] は画像の右クリックであり、このメニューではありません。
 
-    ● 記録          操作を記録してフローにする。記録中は「■ 記録終了」
-    挿入 / 削除     選択行の下に空のフローを足す / 選択行を消す（Ctrl+N / Delete）
-    ↑ / ↓          選択行を隣の行と入れ替える。Alt+Up / Alt+Down でも可
-    画像登録        画像テンプレートの管理。開いていれば前面に出す
-    連続・ステップ・試す   次に開始するときの段取り（「実行を止める・試す・続ける」の章）
-    一時停止 / 停止 実行中だけ使える（一時停止キー・停止キーと同じ）
-    設定            設定ウィンドウ
-    最前面          このウィンドウを常に手前に置く
-                    実行中も表示を見られますが、入力先と重ならない位置に置いてください
-                    （重なった部分の画像は見つけられず、クリック位置が重なると止まります）
+実行中、および行やセルを選んでいないときは、右クリックメニューは出ません。
+右ペインの下に、開いているファイル名が出ます。未選択は「（未選択）」です。
 
-  実行中は、上の操作とグリッドの編集ができません。
+起動時のウィンドウ幅は画面幅の約 75% です。
+左右の境界はドラッグできます。初期は左およそ 58%、右およそ 42% です。
+境界の位置は次回起動時には戻り、右ペインの列幅は表示幅に合わせて配分されます。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-5"><h3>5. 設定ウィンドウ</h3><nav class="chapter-index" aria-label="この章の内容"><ul><li><a href="#ch-5-1">実行開始</a></li><li><a href="#ch-5-2">停止・一時停止</a></li><li><a href="#ch-5-3">タイミング</a></li><li><a href="#ch-5-4">データとフロー</a></li><li><a href="#ch-5-5">安全と画像</a></li><li><a href="#ch-5-6">入力の補助</a></li><li><a href="#ch-5-7">シナリオ</a></li><li><a href="#ch-5-8">出力</a></li><li><a href="#ch-5-9">ログ</a></li></ul></nav><pre>「設定」で開きます（メニュー「ツール → 設定…」も同じ）。実行中は開けません。
+画面中央に出ます（モーダル）。項目は 4 つのタブに分かれています。
 
-  グリッドの列:
-    フロー      1 からの番号（編集不可）
-    ラベル      メモ
-    コマンド    送る操作
-    評価値      そのフローで記録した判定用の文字列（編集不可）
-    フロー制御  表の下のフロー制御欄で設定（F2 / ダブルクリックでその欄へ）
+    実行            実行開始・停止・一時停止・タイミング
+    データ          データとフロー
+    安全            安全と画像・入力の補助
+    シナリオ・ログ  シナリオ・出力・ログ
 
-  見出しの境界をドラッグすると列幅が変わり、次回も維持されます。
-  ウィンドウ幅や左右の境界を変えても、左ペインの列幅は自動では変わりません。
-  列が領域より広いときは横スクロールが出ます。
-  矢印とホイールは約 80 ピクセル、グリッド上の Shift+ホイールも横移動です。
-  つまみのドラッグは隠れた範囲まで移動します。
-  選択中の青い枠は、縦横のスクロールに追従します。
-  実行中の行はハイライトされ、端に来たら縦にスクロールします。
+OK で保存します。キャンセルは、開いた時点の値に戻します。
+インポート済みの内容と、エクスポートで確定したシナリオ名は戻りません。
+エクスポートは、画面上の未適用の変更を先に反映してから書き出します。
+Enter は確定に使えますが、コンボボックス上では確定しません。</pre><h4 id="ch-5-1">実行開始</h4><pre>開始ホットキー
+    Ctrl / Shift / Alt と、キー 1 つの組み合わせ（例: Ctrl+Shift+I）。
+    キー名はコマンドと同じものが使えます（F1〜F12、英数、Tab、PageUp、PgUp など）。
+    書き間違いがあるときは、理由を表示して確定しません。
+    初期値 Ctrl+Shift+I。Ctrl+Shift+F1 や Ctrl+Alt+A なども指定できます。
+    登録できないときは画面に理由が出ます。
+    ほかのアプリと同じ組み合わせだと登録できません。</pre><h4 id="ch-5-2">停止・一時停止</h4><pre>停止キー
+    初期値 Ctrl+Alt+F12。実行・連続実行・記録を止めます。
+一時停止キー
+    初期値 Ctrl+Alt+F11。もう一度押すと再開します。
+どちらも空にすると使いません。書き方は開始ホットキーと同じです。</pre><h4 id="ch-5-3">タイミング</h4><pre>コマンド間隔 (ms)
+    初期値 100。0 以上の整数。フローの中の、コマンドとコマンドの間の待ち時間です。
+    コマンド内の [500] のような指定は、この値より優先されます。
+    （v2.6 までの「フロー間隔」はこの値のことです）
 
-  左ペインの下に、待機中・実行中・通知が出ます。
+フロー間隔 (ms)
+    初期値 0。0 以上の整数。フローが終わってから次のフローを始めるまでの待ち時間です。
+    ジャンプ（[Skip] やフロー制御）のあとにも入ります。
+    行頭・行末の [500] とは別に足されます。
 
-  グリッドのキー:
-    方向キー / Enter     セルの移動（編集は始まらない）
-    F2 / ダブルクリック  ラベルとコマンドの編集
-    コマンド列で文字入力 その文字で編集を開始
-    Esc                  編集を取り消す
+キー打鍵間隔 (ms)
+    初期値 50。0 以上の整数。1 キーごとの SendInput 間隔です。
+    遅い PC や取りこぼしがあるときは増やしてください。
+    コマンド間隔・フロー間隔とは別です。</pre><h4 id="ch-5-4">データとフロー</h4><pre>空データのとき
+    空ならスキップ（初期値） / 空なら警告してスキップ /
+    空ならエラーで停止。
+    [Table] / [Data] の値が空のときの扱いです。
+    スキップ時は送信せず、そのトークンではフロー制御も動きません。
+    警告は実行を続け、完了後に確認ダイアログを出します。
 
-■ 右ペイン（データ）
+スキップ上限
+    初期値 10 回。1 以上、または「上限なし」。
+    [Skip:N] と、条件分岐の「フローへ」で、同じか前のフローへ戻った
+    回数です（無限ループを止めるため）。先へ進むジャンプは数えません。
 
-  ファイル選択 / クリア
-      前回のファイルが見つからない・アクセス権が無いなどで読み込めないときは、
-      ファイル名の横に「（読み込めません）」と出ます。［ファイル選択］で選び直します。
-      ファイル選択は、中を開ける一番近いフォルダから始まります。
-  テーブル / シートの切替
-  シート名（xlsx / xls はブック内のシート、CSV はファイル名）
-  行 n / m と ≪ &lt; &gt; ≫（テーブルの行移動）
+各フローの終わりでクリップボードを空にする
+    初期値オフ。オンのとき、各フローの終わりでクリップボードを空にします。
+    オフのときは次のフローへ内容を渡します。</pre><h4 id="ch-5-5">安全と画像</h4><pre>実行中にキーボード・マウスを操作したら停止する
+    初期値オフ。オンのとき、実行中に人がキーを押したり、マウスのボタンを
+    押したりすると止めます（人の操作で入力先が変わり、誤送信するのを防ぐ）。
+    シナリオによるウィンドウの切り替えでは止まりません。
+    （v2.6 までの「入力先が前面でなくなったら停止する」の設定は、
+      この設定として読み込みます）
 
-  テーブル（ID / 項目名 / 値）:
-    ID が [Table:N] の N です。
-    見出し以外の行を右クリックすると、次が出ます。
-      現在フロー行に追加
-      現在フロー行の前に挿入
-      現在フロー行の後に挿入
-    「追加」は、選んでいるフローが空なら [Table:N] を置き、
-    既にコマンドがあればカンマでつなぎます。
-    「前に挿入」「後に挿入」は新しいフロー行を作ります。
+終了を通知する
+    初期値オフ。オンのとき、シナリオの完了・中断・エラーのあとで
+    メッセージウィンドウを表示します。
+    タイトルは「実行完了」「実行中断」「実行エラー」です。
+    オフのときは、完了ダイアログは出ません（エラーと FAILSAFE は
+    従来どおり「エラー」ダイアログ）。
 
-  シート:
-    A B C … と 1 2 3 … を表示します。セルの中身は編集できません。
-    セルを選ぶと [Data:シート名,A1] が表示されます。
-    表の中（見出しと行番号以外）を右クリックすると、テーブルと同じ
-    追加と挿入が出ます。入れるトークンは [Data:シート名,A1] です。
-    ツールバーの「挿入」（空の行を足す）とは別です。
-    [Image:…,right] は画像の右クリックであり、このメニューではありません。
+画像マッチをデスクトップ全体で行う
+    初期値オフ。オフのときは、ホットキーを押した瞬間の
+    アクティブウィンドウの中だけを探します。
+    オンのときは、複数モニタを含む画面全体を探します。</pre><h4 id="ch-5-6">入力の補助</h4><pre>開始時に入力先の日本語入力をオフにする
+    初期値オフ。IME がオンのまま英数字を送って変換されるのを防ぎます。
+    途中で切り替えるときはコマンドの [IME:off] / [IME:on] を使います。
 
-  実行中、および行やセルを選んでいないときは、右クリックメニューは出ません。
-  右ペインの下に、開いているファイル名が出ます。未選択は「（未選択）」です。
+終了後にクリップボードを実行前の内容へ戻す
+    初期値オフ。貼り付けに使ったクリップボードを、実行前の内容に戻します
+    （文字だけ。画像などは戻りません）。
 
-  起動時のウィンドウ幅は画面幅の約 75% です。
-  左右の境界はドラッグできます。初期は左およそ 58%、右およそ 42% です。
-  境界の位置は次回起動時には戻り、右ペインの列幅は表示幅に合わせて配分されます。
+エラー時に画面を保存する
+    初期値オン。エラーで止まったときの画面を、データフォルダの errors に
+    PNG で保存します。</pre><h4 id="ch-5-7">シナリオ</h4><pre>シナリオ名
+    初期値 Scenario。エクスポートの初期ファイル名にも使います。
+    ファイル名に使えない文字は入れられません。
 
-</pre></section>
-<section id="guide-4"><h2>「設定」で開きます（メニュー「ツール → 設定…」も同じ）。実行中は開けません。</h2><pre>  画面中央に出ます（モーダル）。項目は 4 つのタブに分かれています。
+インポート… / エクスポート…
+    シナリオを JSON で読み書きします。
+    インポートは形式を確認したあと config.json を置き換え、
+    設定ウィンドウの表示も読み込んだ内容にします。
+    エクスポートは、シナリオ名を初期ファイル名にして保存します。</pre><h4 id="ch-5-8">出力</h4><pre>出力フォルダ
+    [Screenshot] の画面（screenshots フォルダ）と、[WriteBack] の結果ファイル
+    （結果_シナリオ名.csv）を置くフォルダです。「参照…」で選べます。
+    空のとき（初期値）は、データフォルダの output に置きます。</pre><h4 id="ch-5-9">ログ</h4><pre>ログレベル
+    出力しない / エラー / 警告 / 情報 / デバッグ。初期値は情報。
+    データフォルダの Auto-Input.log に追記します。上限は 5MB で、
+    超えた分は古い行から捨てます。
+    情報では起動・設定の保存・シナリオの開始と完了・エラーを残します。
+    デバッグではキー送信の詳細も残します。
+    送った値（セルの値・文字列）は記録しません。ファイルの場所はフォルダを
+    伏せてファイル名だけ残します。問い合わせのときにログをそのまま送れます。
+    想定外のエラーで止まったときは、「出力しない」でも記録し、ログの場所を
+    表示します。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-6"><h3>6. 入力データの準備</h3><pre>1 行目が項目名、2 行目以降がデータです。すべて空の行は読み飛ばします。
 
-      実行            実行開始・停止・一時停止・タイミング
-      データ          データとフロー
-      安全            安全と画像・入力の補助
-      シナリオ・ログ  シナリオ・出力・ログ
+Excel（.xlsx）
+  テーブル用の見出しと行は、ファイルを保存したときのアクティブシートです。
+  ほかのシートは「シート」表示と [Data:シート名,番地] で使います。
+  [CurrentSheet] は右ペインのシート名であり、Excel のアクティブシートではありません。
+  セルは画面上の表示に近い値を使います。
 
-  OK で保存します。キャンセルは、開いた時点の値に戻します。
-  インポート済みの内容と、エクスポートで確定したシナリオ名は戻りません。
-  エクスポートは、画面上の未適用の変更を先に反映してから書き出します。
-  Enter は確定に使えますが、コンボボックス上では確定しません。
+Excel 97-2003（.xls）
+  テーブル用は先頭シートです。
+  ほかのシートは「シート」表示と [Data:シート名,番地] で使います。
 
-  ■ 実行開始
+CSV / TSV（.csv / .tsv）
+  UTF-8（BOM 付き可）と Shift_JIS（CP932）を読めます。
+  区切りはカンマ・タブ・セミコロン・パイプを自動判定します。
+  シート名はファイル名です（sample.csv なら sample）。
+  [Data:sample,A1] は見出し、[Data:sample,A2] は最初のデータ行です。
 
-    開始ホットキー
-        Ctrl / Shift / Alt と、キー 1 つの組み合わせ（例: Ctrl+Shift+I）。
-        キー名はコマンドと同じものが使えます（F1〜F12、英数、Tab、PageUp、PgUp など）。
-        書き間違いがあるときは、理由を表示して確定しません。
-        初期値 Ctrl+Shift+I。Ctrl+Shift+F1 や Ctrl+Alt+A なども指定できます。
-        登録できないときは画面に理由が出ます。
-        ほかのアプリと同じ組み合わせだと登録できません。
+右ペインの「シート」表示は、先頭 2000 行・100 列までです（超えるときは
+その旨を表示します）。[Data:シート名,番地] は表示の範囲外のセルも読めます。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-7"><h3>7. 画像テンプレートの登録</h3><pre>「画像登録」でテンプレートを管理します。最大 200 件です。
+検索は正規化相互相関（numpy）です。エンジン名は画面に出しません。
 
-  ■ 停止・一時停止
+新規は、ID の自動採番、画面の範囲選択、ラベルと説明、登録の順です。
+選択範囲は、画面の拡大率に合わせて切り出します。
+編集ではラベル、説明、画像の差し替えができます。
+閉じると保存します。
 
-    停止キー
-        初期値 Ctrl+Alt+F12。実行・連続実行・記録を止めます。
-    一時停止キー
-        初期値 Ctrl+Alt+F11。もう一度押すと再開します。
-    どちらも空にすると使いません。書き方は開始ホットキーと同じです。
+実行時は、登録時と比べておよそ 50% から 200% の大きさの差まで探します。
+見つかった位置を画面の座標に戻してクリックします。
+前の検索が終わるまで、次の検索は始めません。
 
-  ■ タイミング
+[Image:1,skip] / [WaitImage:1,skip] は、見つからないときに
+エラーで止めず、そのトークンを飛ばして続行します。
+ステータスに「画像が見つかりません（スキップ）」と出ます。
 
-    コマンド間隔 (ms)
-        初期値 100。0 以上の整数。フローの中の、コマンドとコマンドの間の待ち時間です。
-        コマンド内の [500] のような指定は、この値より優先されます。
-        （v2.6 までの「フロー間隔」はこの値のことです）
+skip の代わりに rest と書くと、見つからないときにそのフローの残りを
+飛ばして次のフローへ進みます。見つかったときだけ後ろのコマンドを実行する
+ときに使います（フロー内の [Loop] の中では、その周の残りだけを飛ばします）。
+例: ポップアップが出たら画面全体を保存し、出なければ何もしない
+    [WaitImage:1,0.9,3000,rest],[Win+PrtSc]
+ステータスに「画像が見つかりません（このフローの残りを飛ばします）」と出ます。
+見つからなかったときは、そのフローのフロー制御は判定しません。
 
-    フロー間隔 (ms)
-        初期値 0。0 以上の整数。フローが終わってから次のフローを始めるまでの待ち時間です。
-        ジャンプ（[Skip] やフロー制御）のあとにも入ります。
-        行頭・行末の [500] とは別に足されます。
+検索範囲は設定の「画像マッチをデスクトップ全体で行う」です。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article></section><section class="part" id="part-3"><h2>コマンド</h2><p class="part-lead">フローに書くコマンドの書き方。例から探して、各章で詳しく確認します。</p><article class="chapter" id="ch-8"><h3>8. コマンドの全体像</h3><pre>詳しい書き方と例は、このあとの各章（<a href="#ch-9">「やりたいことから探す（例）」</a>など）にあります。
+ここでは全体の規則だけをまとめます。
 
-    キー打鍵間隔 (ms)
-        初期値 50。0 以上の整数。1 キーごとの SendInput 間隔です。
-        遅い PC や取りこぼしがあるときは増やしてください。
-        コマンド間隔・フロー間隔とは別です。
+複数の操作はカンマでつなぎます。
+    [Tab],[Table:1],[Enter]
 
-  ■ データとフロー
+書き方は 2 種類です。1 行の中では混ぜられません。
+    ブラケット    [Tab],[Ctrl+V]
+    キャレット    t^v
+セルを確定すると [Tab],[Ctrl+V] の形で保存されます。
 
-    空データのとき
-        空ならスキップ（初期値） / 空なら警告してスキップ /
-        空ならエラーで停止。
-        [Table] / [Data] の値が空のときの扱いです。
-        スキップ時は送信せず、そのトークンではフロー制御も動きません。
-        警告は実行を続け、完了後に確認ダイアログを出します。
+空白のコマンドに達すると、そのフロー以降は実行しません。
 
-    スキップ上限
-        初期値 10 回。1 以上、または「上限なし」。
-        [Skip:N] と、条件分岐の「フローへ」で、同じか前のフローへ戻った
-        回数です（無限ループを止めるため）。先へ進むジャンプは数えません。
+待機はコマンドの中に書きます。
+    [500]    0.5 秒
+それ以外のコマンドの間は、設定のコマンド間隔です。
+フローとフローの間は、設定のフロー間隔です（初期値 0）。
 
+キーの直後の *N（1 以上 999 以下）は繰り返しです。
+    [Tab*5]         Tab を 5 回。間隔はコマンド間隔
+    [Alt+Tab*3]     Alt を押したまま Tab だけを 3 回
+[Tab*0] と [Tab*1000] は無効です。*1 は [Tab] と同じになります。
+[Alt+Tab],[Alt+Tab] は Alt を毎回押し直します。
+
+修飾キーとキーは + で 1 つにまとめます。*N は最後のキーだけです。
+    [Win+Left]  [Ctrl+Win+Right*2]  [Shift+Win+S]
+
+Win キーの種類:
+    [Win]                  スタートメニュー
+    [Win+Up] など矢印      ホットキー時点の前面ウィンドウを配置
+    [Ctrl+Win+Left/Right]  仮想デスクトップ。届かない回数はエラーで止まる
+    [Win+Tab] [Shift+Win+S] [Win+E] など
+                           キーボードとして送る。成功したあとに
+                           同じ操作をシェルから再実行はしない
+
+主なトークン:
+    ["文字列"]                 文字を送る
+    [Table:N]                  カレント行の列 N を貼り付け
+    [Table:N,type]             1 文字ずつ直接入力
+    [Table:N,key]              キーで 1 文字ずつ打つ（1 文字 1 欄のコード入力など）
+    [Table:N,key,each=Tab]     1 文字ずつ打ち、文字の間で Tab を押す（欄が自動で移らない入力）
+    ["文字",key] [Now,paste]   文字・日付・シート名にも paste / type / key を付けられる
+    [Table:N,date]             yyyy/MM/dd。datetime / time / serial / text も可
+    [Data:シート名,A2]         指定シートのセル
+    [Now:00]                   今日の日（2 桁）。[Now:yyyyMMdd] なども可
+    [Data:[Now:00],A2]         今日の日付シートのセル
+    [CurrentSheet]             右ペインで選んでいるシート名
+    [Data:[CurrentSheet],B2]   そのシートのセル
+    [Image:ID]                 画像の位置をクリック
+    [WaitImage:ID]             画像が出るまで待つ
+    [Image:ID,skip] / [Image:ID,rest]
+                               見つからなければ続行 / そのフローの残りを飛ばす
+    [WaitImageGone:ID]         画像が消えるまで待つ
+    [Window:"タイトル"]        そのウィンドウを前面にして入力先にする
+    [WaitWindow:"タイトル"]    そのウィンドウが前に来るまで待つ
+    [Run:"notepad.exe"]        アプリやファイルを開く
+    [IME:off] [IME:on]         入力先の日本語入力を切り替える
+    [Click:x,y] [Move:x,y] [Drag:x1,y1,x2,y2] [Scroll:n]
+                               マウス（入力先ウィンドウの左上から）
+    [Save:名前] [Load:名前]    クリップボードの文字を覚える / 貼る
+    [WaitWindowGone:"タイトル"]
+                               そのウィンドウが閉じるまで待つ
+    [Join:"{1} {2}"]           いまの行の列をつなげて送る
+    [Table:N,date=yyyyMMdd]    書式を決めて送る。和暦（date=gggee年M月d日）も可
+    [Now:yyyy/MM/dd,+1d]       日付の前後（-1d・+1m・monthend など）
+    [Table:N,half] など        half / full / digits / trim / nospace / comma / pad=N
+    [Confirm:"確認の文"]       止めて人に確認する（キャンセルで終了）
+    [Screenshot:"{行}_{日付}"] 画面を出力フォルダに保存する（証跡）
+    [WriteBack:項目,"値"]      結果ファイル（CSV）に書き残す
+    [LoopRows:empty=N] … [EndLoop]
+                               列 N が空の行だけ 1 行ずつ繰り返す
+    [Stop] [Skip:N]
+    [Loop:N] … [EndLoop]       N 回繰り返す。N は 0 以上 999 以下。0 は内側を実行しない
+    [Loop] … [EndLoop]         上限なし。停止キーや条件分岐で抜けるまで回る
+    [LoopRows] … [EndLoop]     カレント行から最終行まで 1 行ずつ繰り返す
+
+データが空のときの扱いは設定の「空データのとき」で選びます。
+初期値は「空ならスキップ」（送信せず、そのトークンではフロー制御もしない）。
+「空なら警告してスキップ」は実行を続け、完了後に確認ダイアログを出します。
+「空ならエラーで停止」はその場で実行を止めます。
+無い列や無いシートは実行を止めます。
+[Table:N] を含むシナリオは、データ行の読込が必要です。
+セル番地だけのシナリオは、ファイルとシートが読めていれば実行できます。
+
+確定時の表示:
+    列が解決できるときは [Table:1,氏名]
+    画像が登録済みのときは [Image:1,OKボタン]
+カンマのあとの項目名は表示用です。実行に使うのは ID です。
+
+コマンド編集中:
+    [ や ^ など      候補を自動表示
+    Ctrl+Space / ↓   候補を出す
+    ↑ ↓              候補を選ぶ
+    Enter / Tab      候補を確定（候補が出ていないときの Enter は編集の確定）
+    Esc              候補を閉じる（候補が出ていないときは編集の取り消し）
+    … ボタン         コマンドパレット（検索・キー。カーソル位置に続けて挿入できる）
+候補はカーソルがあるコマンドに対して出ます。行の途中でも、そのコマンドだけを置き換えます。
+[Tab] と打っているあいだは、[tabl になるまで [Table] の候補は出ません。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-9"><h3>9. やりたいことから探す（例）</h3><nav class="chapter-index" aria-label="この章の内容"><ul><li><a href="#ch-9-1">入力欄に順に入れる</a></li><li><a href="#ch-9-2">画面の切り替わりを待つ</a></li><li><a href="#ch-9-3">日付を入れる</a></li><li><a href="#ch-9-4">形を整えて送る</a></li><li><a href="#ch-9-5">認証コード・パスコード</a></li><li><a href="#ch-9-6">出るかもしれない画面に備える</a></li><li><a href="#ch-9-7">ウィンドウとアプリ</a></li><li><a href="#ch-9-8">画面 A の値を画面 B へ写す</a></li><li><a href="#ch-9-9">人の確認・証跡・結果</a></li><li><a href="#ch-9-10">繰り返す</a></li><li><a href="#ch-9-11">条件で止める・飛ぶ</a></li></ul></nav><pre>そのままコピーして、ID や文字を自分の環境に合わせて直してください。</pre><h4 id="ch-9-1">入力欄に順に入れる</h4><pre>Tab で次の欄へ移り、表の 1 列目と 2 列目を入れて Enter
+    [Table:1],[Tab],[Table:2],[Enter]
+
+2 つ先の欄に名前を入れる
+    [Tab*2],[Table:1]
+
+固定の文字と表の値を続けて入れる
+    ["株式会社サンプル"],[Tab],[Table:1]
+
+電話番号を貼り付けではなく 1 文字ずつ打つ（貼り付け禁止の欄）
+    [Table:2,type]</pre><h4 id="ch-9-2">画面の切り替わりを待つ</h4><pre>Enter のあと 0.5 秒待ってから次の欄へ
+    [Enter],[500],[Tab]
+
+「保存」ボタン（画像 1）が出るまで待ってからクリック
+    [WaitImage:1],[Image:1]
+
+読込中の表示（画像 2）が消えてから入力する
+    [Enter],[WaitImageGone:2],[Table:1]
+
+「保存」を含むダイアログが前に出るまで最大 5 秒待つ
+    [Ctrl+S],[WaitWindow:"保存",5000],[Enter]
+
+「保存中」のウィンドウが閉じるまで待つ
+    [Enter],[WaitWindowGone:"保存中",30000],[Tab]</pre><h4 id="ch-9-3">日付を入れる</h4><pre>今日の日付を 2026/12/12 の形で入れる
+    [Now:yyyy/MM/dd]
+
+今日の日付を 20261212 の形で入れる
+    [Now:yyyyMMdd]
+
+表の日付列（列 3）を yyyy/MM/dd で入れる
+    [Table:3,date]
+
+日ごとのシート（01〜31）から今日のシートの A2 を入れる
+    [Data:[Now:00],A2]</pre><h4 id="ch-9-4">形を整えて送る</h4><pre>詳しくは<a href="#ch-16">「値を整える（書式・和暦・前後・全角半角など）」</a>の章。
+
+日付を 20261212 の形で
+    [Table:3,date=yyyyMMdd]
+
+和暦で（令和08年12月12日）
+    [Table:3,date=gggee年M月d日]
+
+明日・先月末の日付
+    [Now:yyyy/MM/dd,+1d]
+    [Now:yyyy/MM/dd,-1m,monthend]
+
+郵便番号をハイフンなしで / カナを全角で / 社員番号を 7 桁で
+    [Table:5,digits]
+    [Table:2,full]
+    [Table:1,pad=7]
+
+姓と名を空白でつないで 1 つの欄へ
+    [Join:"{1} {2}"]</pre><h4 id="ch-9-5">認証コード・パスコード</h4><pre>1 桁ずつの欄に、表の 6 桁を 1 回ずつ打つ（欄が自動で次へ移る）
+    [Table:1,key]
+
+欄が自動で移らないので、1 文字ごとに Tab を押す
+    [Table:1,key,each=Tab]</pre><h4 id="ch-9-6">出るかもしれない画面に備える</h4><pre>確認ダイアログ（画像 3）が出たときだけ「OK」を押し、出なければ何もしない
+    [WaitImage:3,0.9,2000,rest],[Image:3]
+
+広告（画像 4）が出ていたら閉じる。出ていなければそのまま続ける
+    [Image:4,skip]</pre><h4 id="ch-9-7">ウィンドウとアプリ</h4><pre>メモ帳を起動し、ウィンドウが出たら文字を入れる
+    [Run:"notepad.exe"],[WaitWindow:"メモ帳",5000],["こんにちは"]
+
+「受付」を含むウィンドウへ切り替えて入力する
+    [Window:"受付"],[500],[Table:1]
+
+入力の前に日本語入力をオフにする
+    [IME:off],[Table:1,key]
+
+ウィンドウを左半分に置く
+    [Win+Left]</pre><h4 id="ch-9-8">画面 A の値を画面 B へ写す</h4><pre>画面 A でコピーした番号を、画面 B の 2 か所へ貼る
+    [Ctrl+C],[Save:番号],[Window:"受付"],[Load:番号],[Tab],[Load:番号]</pre><h4 id="ch-9-9">人の確認・証跡・結果</h4><pre>詳しくは<a href="#ch-23">「確認・証跡・結果を残す」</a>の章。
+
+登録の前に人が確認する（キャンセルで終了）
+    [Confirm:"内容を確認して OK を押してください"],[Image:3]
+
+登録完了の画面を行ごとに保存する
+    [WaitImage:5],[Screenshot:"完了_{行}"]
+
+採番された番号をコピーして結果ファイルに控える
+    [Image:4],[Ctrl+C],[WriteBack:受付番号]</pre><h4 id="ch-9-10">繰り返す</h4><pre>Tab と値の入力を 3 回くり返す
+    [Loop:3],[Tab],[Table:1],[EndLoop]
+
+表の今の行から最後の行まで、1 行ずつ同じ入力をする（フローを分ける例）
+    フロー 1: [LoopRows]
+    フロー 2: [Table:1],[Tab],[Table:2],[Enter],[500]
+    フロー 3: [EndLoop]
+    フロー 4: ["全件完了"],[Enter]
+
+1 つのフローの中で書く
+    [LoopRows],[Table:1],[Enter],[500],[EndLoop]
+
+列 5（処理済みの印）が空の行だけ処理する（途中で止まったあとの再開に）
+    [LoopRows:empty=5],[Table:1],[Enter],[500],[EndLoop]</pre><h4 id="ch-9-11">条件で止める・飛ぶ</h4><pre>ここで実行を終える
+    [Stop]
+
+フロー 5 へ飛ぶ
+    [Skip:5]
+
+値によって止めたり飛んだりするときは、フロー表の下の「フロー制御」欄を
+使います（<a href="#ch-22">「フロー制御（条件分岐）」</a>の章）。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-10"><h3>10. 目的別の複合フロー例</h3><nav class="chapter-index" aria-label="この章の内容"><ul><li><a href="#ch-10-1">例 A：受付画面へ移動し、入力・確認・登録結果を記録する</a></li><li><a href="#ch-10-2">例 B：画面遷移後、任意の確認ポップアップがある場合だけ処理する</a></li><li><a href="#ch-10-3">例 C：アプリを起動して、保存ダイアログまで一連で操作する</a></li><li><a href="#ch-10-4">例 D：画面 A で取得した値を、画面 B の複数欄へ転記する</a></li><li><a href="#ch-10-5">例 E：認証コードを文字ごとの欄へ入力する</a></li><li><a href="#ch-10-6">例 F：未処理行だけを順番に処理し、結果を残す</a></li></ul></nav><pre>ここでは、複数のフローをつないで実務の手順にする例を示します。
+フロー番号は左ペインの行番号です。各例の画像 ID・列 ID・ウィンドウ名は
+自分の環境に合わせて置き換えてください。
+
+例を使う前に:
+  ・画像を使う例は、先に「画像登録」で対象画面を登録します。
+  ・[Table:N] の N は、右ペインに表示されるテーブル ID です。
+  ・最初は「送らずに試す」でフロー順と分岐を確認し、実データを使う前に
+    少量のテストデータで入力先を確認してください。
+  ・[WriteBack] は結果 CSV への追記です。元の Excel / CSV は更新しません。
+  ・[LoopRows:empty=N] は、入力データの N 列が空の行だけを対象にします。
+    処理済み列を使う場合は、元データ側で状態を管理してください。</pre><h4 id="ch-10-1">例 A：受付画面へ移動し、入力・確認・登録結果を記録する</h4><pre>目的:
+    受付アプリを前面にし、データを入力して人が確認したあと登録する。
+    登録完了画面の証跡と、受付番号を結果 CSV に残す。
+
+前提:
+    列 1 = 氏名、列 2 = 電話番号、列 3 = 生年月日
+    画像 1 = 登録ボタン、画像 2 = 登録完了表示、画像 3 = 受付番号をコピーするボタン
+    ウィンドウタイトルに「受付」が含まれる。
+
+フロー 1「受付画面へ移動」
+    [Window:"受付"],[WaitImage:1]
+
+フロー 2「入力内容をセット」
+    [IME:off],[Table:1,trim],[Tab],[Table:2,digits],[Tab],[Table:3,date=yyyyMMdd]
+
+フロー 3「人が内容を確認」
+    [Confirm:"氏名・電話番号・生年月日を確認して OK を押してください"]
+
+フロー 4「登録して完了を待つ」
+    [Image:1],[WaitImage:2,0.9,10000]
+
+フロー 5「証跡を保存」
+    [Screenshot:"受付完了_{行}"]
+
+フロー 6「受付番号を結果に記録」
+    [Image:3],[Ctrl+C],[WriteBack:受付番号],[WriteBack:状態,"登録済"]
+
+ポイント:
+    [Confirm] のキャンセルでは実行が終了します。登録前に人が確認できるため、
+    重要項目の入力や確定操作を伴う手順に向いています。
+    受付コピー操作がボタンではなく文字選択の場合は、対象文字列を選択してから
+    Ctrl+C を送る手順に置き換えてください。</pre><h4 id="ch-10-2">例 B：画面遷移後、任意の確認ポップアップがある場合だけ処理する</h4><pre>目的:
+    保存後に確認ポップアップが出る場合は OK を押し、出ない場合も後続処理へ進む。
+
+前提:
+    画像 1 = 保存ボタン、画像 2 = 確認ポップアップの OK ボタン、
+    画像 3 = 保存完了表示。
+
+フロー 1「保存を実行」
+    [Image:1],[WaitImage:2,0.9,2000,rest],[Image:2],[WaitImage:3,0.9,10000]
+
+フロー 2「次の処理」
+    [Tab],[Table:1]
+
+ポイント:
+    [WaitImage:2,0.9,2000,rest] は画像 2 が見つかった場合だけ同じフローの
+    後続を実行します。見つからない場合はフロー 2 へ進みます。
+    必須の画面遷移を待つ場合は [WaitImage:3] のように通常の待機を使います。</pre><h4 id="ch-10-3">例 C：アプリを起動して、保存ダイアログまで一連で操作する</h4><pre>目的:
+    アプリを起動し、画面が準備できてからデータを入力し、保存ダイアログを操作する。
+
+前提:
+    notepad.exe を例にしています。実際のアプリ名、保存先、画面項目に置き換えます。
+
+フロー 1「アプリ起動」
+    [Run:"notepad.exe"],[WaitWindow:"メモ帳",5000]
+
+フロー 2「本文入力」
+    [IME:off],["作業報告"],[Enter],[Table:1]
+
+フロー 3「保存画面を開く」
+    [Ctrl+Shift+S],[WaitWindow:"名前を付けて保存",5000]
+
+フロー 4「保存先を入力」
+    [Ctrl+A],["C:\\Work\\report.txt"],[Enter],[WaitWindowGone:"名前を付けて保存",10000]
+
+ポイント:
+    [Run] は起動完了を待ちません。直後に [WaitWindow] を置いてから操作します。
+    保存ダイアログのタイトルはアプリによって異なるため、実際の表示に合わせます。</pre><h4 id="ch-10-4">例 D：画面 A で取得した値を、画面 B の複数欄へ転記する</h4><pre>目的:
+    画面 A に表示された受付番号をコピーし、別画面の複数欄に同じ値を入力する。
+
+フロー 1「画面 A で番号をコピー」
+    [Window:"受付一覧"],[WaitImage:1],[Image:1],[Ctrl+C],[Save:受付番号]
+
+フロー 2「画面 B へ移動」
+    [Window:"詳細登録"],[WaitImage:2]
+
+フロー 3「複数欄へ転記」
+    [Load:受付番号],[Tab],[Load:受付番号]
+
+ポイント:
+    [Save] / [Load] の値は 1 回の実行中だけ保持されます。
+    [Save] より前に [Load] を実行するとエラーになります。</pre><h4 id="ch-10-5">例 E：認証コードを文字ごとの欄へ入力する</h4><pre>目的:
+    表のコードを、1 桁ずつ分かれた入力欄へ送る。
+
+前提:
+    列 1 に認証コードが入っている。入力先の仕様に合わせて送り方を選びます。
+
+フロー 1「コード欄へ移動」
+    [Window:"認証"],[WaitImage:1],[IME:off]
+
+フロー 2「欄が自動で移動する場合」
+    [Table:1,key]
+
+または、欄が自動で移動しない場合:
+    [Table:1,key,each=Tab]
+
+ポイント:
+    key は英数字などキーとして送れる文字に限られます。漢字などキーで送れない
+    文字が含まれる場合は実行前にエラーになります。認証コードを扱う際は、
+    入力先の規約と運用ルールを確認してください。</pre><h4 id="ch-10-6">例 F：未処理行だけを順番に処理し、結果を残す</h4><pre>目的:
+    データの処理済み列が空の行だけを対象にし、各行の処理結果を CSV に記録する。
+
+前提:
+    列 1 = 氏名、列 2 = 申請番号、列 5 = 処理済み状態
+    列 5 が空の行を未処理として扱う。元データの列 5 は別途更新して管理する。
+
+フロー 1「未処理行ループ開始」
+    [LoopRows:empty=5]
+
+フロー 2「入力先を準備」
+    [Window:"申請登録"],[WaitImage:1]
+
+フロー 3「データを入力」
+    [Table:1],[Tab],[Table:2]
+
+フロー 4「人の確認」
+    [Confirm:"入力内容を確認してください"]
+
+フロー 5「登録・結果記録」
+    [Image:2],[WaitImage:3],[WriteBack:状態,"登録済"],[Screenshot:"申請完了_{行}"]
+
+フロー 6「次の行へ」
+    [EndLoop]
+
+フロー 7「全件処理後」
+    ["未処理行の処理が終了しました"],[Enter]
+
+ポイント:
+    [LoopRows:empty=5] と [EndLoop] は、それぞれ単独のフローにします。
+    [LoopRows] が行を進めるため、ループ内で [CurrentRowDown] を重ねて使わないでください。
+    「連続実行」はシナリオ全体を行ごとに繰り返す機能です。この例のように
+    1 回の実行で未処理行を走査し、最後にまとめ処理を行う場合は [LoopRows] を使います。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-11"><h3>11. キー</h3><nav class="chapter-index" aria-label="この章の内容"><ul><li><a href="#ch-11-1">よく使うキー</a></li><li><a href="#ch-11-2">組み合わせ（押したまま）</a></li><li><a href="#ch-11-3">N 回押す（*N）</a></li><li><a href="#ch-11-4">Win キー</a></li><li><a href="#ch-11-5">キャレット記法（短い書き方）</a></li></ul></nav><h4 id="ch-11-1">よく使うキー</h4><pre>  [Tab]  [Shift+Tab]  [Enter]  [Esc]  [Space]  [Backspace]  [Delete]
+  [Up]  [Down]  [Left]  [Right]  [Home]  [End]  [PageUp]  [PageDown]
+  [F1] … [F12]  [Insert]  [PrtSc]
+  [A] … [Z]     英字キー
+  [Key:0] … [Key:9]
+                数字キー（[1] と書くと「1 ミリ秒待つ」になるため）
+  別名: [Del] [Ins] [PgUp] [PgDn] [Return] [Bksp]
+
+キーにできるのは半角英数とキー名です。[あ] は書けません。
+日本語などの文字は ["あ"] のように文字として送ります（<a href="#ch-14">「文字・日付・シート名を送る」</a>の章）。</pre><h4 id="ch-11-2">組み合わせ（押したまま）</h4><pre>修飾キー（Ctrl / Shift / Alt / Win）とキーを + でつなぎます。
+
+  [Ctrl+C]  コピー        [Ctrl+V]  貼り付け      [Ctrl+X]  切り取り
+  [Ctrl+A]  全選択        [Ctrl+Z]  元に戻す      [Ctrl+S]  保存
+  [Alt+Tab] ウィンドウ切替  [Ctrl+Shift+Tab] 前のタブ
+  [a+b+c]   a と b を押したまま c
+
+Ctrl → Shift → Win → キーのように押す順で 1 キーずつ送り、逆順で離します。</pre><h4 id="ch-11-3">N 回押す（*N）</h4><pre>キーの直後に *N を付けます。N は 1〜999 です。
+
+    [Tab*5]              Tab を 5 回（間隔は設定の「コマンド間隔」）
+    [Alt+Tab*3]          Alt を押したまま Tab だけ 3 回
+                         （間隔は設定の「キー打鍵間隔」）
+    [Ctrl+Win+Right*2]   仮想デスクトップを右へ 2 つ
+
+[Alt+Tab],[Alt+Tab] は Alt を毎回押し直します。続けて進めたいときは
+[Alt+Tab*3] を使います。
+使えない例: [Tab*0]、[Tab*1000]、* だけ、途中のキーへの *N。
+[Tab*1] は [Tab] と同じです。</pre><h4 id="ch-11-4">Win キー</h4><pre>  やりたいこと                コマンド
+  スタートメニューを開く      [Win]
+  最大化 / 元に戻す・最小化   [Win+Up] / [Win+Down]
+  左半分 / 右半分に置く       [Win+Left] / [Win+Right]
+  仮想デスクトップを移る      [Ctrl+Win+Left] / [Ctrl+Win+Right]
+  タスクビュー                [Win+Tab]
+  エクスプローラーを開く      [Win+E]
+  画面切り取り                [Shift+Win+S]
+
+[Win]、[Win+矢印]、[Ctrl+Win+矢印] の 3 種類だけは、キーボードではなく
+Windows の機能で直接実行します。
+  ・[Win] は押して離すまでを分けて送るので、スタートが遅れて開きません。
+  ・[Win+矢印] の対象は、ホットキーを押したとき前面にあったウィンドウです。
+  ・仮想デスクトップは 2 枚以上必要です。指定の回数まで移れないとエラーです。
+それ以外（[Win+Tab] や [Shift+Win+S] など）はキーボードとして送ります。
+[Shift+Win+S] は半透明のオーバーレイで、別のウィンドウとしては出ません。</pre><h4 id="ch-11-5">キャレット記法（短い書き方）</h4><pre>[ ] の代わりに記号で短く書けます。1 行の中で [ ] と混ぜられません。
+確定すると [ ] の形で保存されます。
+
+    t = Tab    e = Enter    s = Space    u d l r = 上 下 左 右
+    ^ = Ctrl   + = Shift    ! = Alt      # = Win
+
+    tt           [Tab],[Tab]
+    t*5          [Tab*5]
+    ^v           [Ctrl+V]
+    t^v e        [Tab],[Ctrl+V],[Enter]
+    !Tab         [Alt+Tab]
+    #+Up         [Win+Up]
+    ^#+Right*2   [Ctrl+Win+Right*2]
+
+英字の *N は [a*5] と書きます（[ ] なしの a*5 は無効）。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-12"><h3>12. 待つ</h3><pre>    [200]     0.2 秒        [500]     0.5 秒        [1000]    1 秒
+
+数字だけを [ ] に入れるとミリ秒の待ちです。
+キーを送ったあと、画面の準備ができるまでは自動では待ちません。
+画面が切り替わる操作のあとに入れてください。
+
+待ち方の選び方
+    だいたいの時間で足りる              [Enter],[500],[Tab]
+    ボタンや見出しが出るまで            [WaitImage:1]
+    読込中の表示が消えるまで            [WaitImageGone:2]
+    ダイアログ・ウィンドウが出るまで    [WaitWindow:"保存"]
+    ウィンドウが閉じるまで              [WaitWindowGone:"保存中"]
+    すべてのコマンドの間                設定「コマンド間隔」（初期値 100ms）
+    フローとフローの間                  設定「フロー間隔」（初期値 0ms）
+    1 キー・1 文字ごと                  設定「キー打鍵間隔」（初期値 50ms）
+
+全体の間隔を大きくすると、速い画面まで遅くなります。
+切り替わる箇所だけに待ちを足す方が速く、安定します。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-13"><h3>13. データ（表・セル）を送る</h3><nav class="chapter-index" aria-label="この章の内容"><ul><li><a href="#ch-13-1">表の列 [Table:N]</a></li><li><a href="#ch-13-2">シートのセル [Data:シート名,番地]</a></li><li><a href="#ch-13-3">列をつなげる [Join]</a></li><li><a href="#ch-13-4">値の形を変える</a></li><li><a href="#ch-13-5">右クリックで入れる</a></li><li><a href="#ch-13-6">値が空のとき・無いとき</a></li></ul></nav><h4 id="ch-13-1">表の列 [Table:N]</h4><pre>N は右ペイン「テーブル」の ID です。左端の列が 1、その右が 2 です。
+値は、右ペインで選んでいる行（カレント行）のものです。
+
+    ID  項目名    値
+     1  氏名      山田太郎
+     2  電話      03-1234-5678
+
+    [Table:1]          山田太郎 を貼り付け
+    [Table:2,type]     03-1234-5678 を 1 文字ずつ入力
+    [Table:1,氏名]     [Table:1] と同じ。「氏名」は見やすくする表示だけ
+
+確定すると、項目名が分かるときは [Table:1,氏名] の形で表示されます。
+実行に使うのは ID です。</pre><h4 id="ch-13-2">シートのセル [Data:シート名,番地]</h4><pre>帳票のように、行の並びではない表から値を取ります。xlsx / xls / csv / tsv で
+使えます。CSV / TSV はファイル名がシート名です（sample.csv なら sample）。
+
+    [Data:sheet1,A2]          シート sheet1 の A2
+    [Data:請求書,B5]          シート「請求書」の B5
+    [Data:[Now:00],A2]        今日の日付（01〜31）のシートの A2
+    [Data:[CurrentSheet],B2]  右ペインで選んでいるシートの B2
+
+右ペインを「シート」表示にしてセルをクリックすると、そのセルの
+[Data:シート名,A1] が出ます。書き方の見本に使えます。</pre><h4 id="ch-13-3">列をつなげる [Join]</h4><pre>    [Join:"{1} {2}"]          列 1 と列 2 を空白でつなぐ（山田 太郎）
+    [Join:"{3}{4}"]           住所 1 と住所 2 を続けて
+    [Join:"〒{5} {3}"]        決まった文字もはさめる
+    [Join:"{1}{2}",key]       送り方・整え方も付けられる（既定は paste）
+
+{列ID} の数字は [Table:N] の N と同じです。全体を "…" で囲みます。
+参照した列がすべて空のときは、空データとして扱います。
+日付の書式・前後は付けられません（文字の整え方は付けられます）。</pre><h4 id="ch-13-4">値の形を変える</h4><pre>    [Table:1,date]       日付として yyyy/MM/dd
+    [Table:1,datetime]   yyyy/MM/dd HH:MM:SS
+    [Table:1,time]       HH:MM:SS
+    [Table:1,serial]     Excel のシリアル値
+    [Table:1,text]       変換せず、セルの数字や文字のまま
+    [Data:sheet1,A2,date]
+                         セルにも同じように付けられる
+
+値の形（date など）と送り方（paste / type / key。<a href="#ch-15">「送り方（paste / type / key）」</a>の章）は、どちらを先に
+書いてもかまいません。[Table:1,date,type] と [Table:1,type,date] は同じです。
+それぞれ 1 つだけ書けます（[Table:1,type,key] は誤り）。
+書式を自由に決める・和暦・前後・全角半角などは<a href="#ch-16">「値を整える（書式・和暦・前後・全角半角など）」</a>の章です。</pre><h4 id="ch-13-5">右クリックで入れる</h4><pre>右ペインのテーブルの行、またはシートのセルを右クリックすると、
+次のメニューが出ます（実行中、何も選んでいないときは出ません）。
+
+    現在フロー行に追加      空なら置き、コマンドがあればカンマでつなぐ
+    現在フロー行の前に挿入  新しいフローを作って入れる
+    現在フロー行の後に挿入  新しいフローを作って入れる</pre><h4 id="ch-13-6">値が空のとき・無いとき</h4><pre>値が空のときは、設定の「空データのとき」に従います。
+    空ならスキップ（初期値）  送らない。そのトークンではフロー制御もしない
+    空なら警告してスキップ    送らずに続け、終わったあとで知らせる
+    空ならエラーで停止        その場で止まる
+無い列・無いシートを指したときは、実行が止まります。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-14"><h3>14. 文字・日付・シート名を送る</h3><pre>    ["こんにちは"]      その文字を入力する
+    ["こんにちは",paste]
+                        クリップボード経由で貼る（長い文に向く。<a href="#ch-15">「送り方（paste / type / key）」</a>の章）
+    [Now]               今の日時を 2026/12/12 15:04 の形で入力
+    [Now:00]            今日の日を 2 桁で（12 日なら 12）
+    [Now:yyyy/MM/dd]    書式を指定する
+    [Now:yyyyMMdd]      20261212 の形
+    [CurrentSheet]      右ペインで選んでいるシートの名前
+
+書式の記号: yyyy（4 桁の年）、yy、MM（月）、dd（日）、HH（24 時間）、
+            hh（12 時間）、mm（分）、ss（秒）、00（日の 2 桁）
+
+シート名に [Now] を使うときは、必ず書式を付けます。
+    ○ [Data:[Now:00],A2]      ○ [Data:[Now:MMdd],A2]
+    × [Data:[Now],A2]         × [Data:[Now:yyyy/MM],A2]
+シート名には / や : が使えないためです。
+（以前の版で保存した [Data:[Now],A2] は、読み込むとき [Data:[Now:00],A2] に
+  書き換えます。[Data:Now:00,A2] や [Data:CurrentSheet,B2] と書いても、
+  保存時は入れ子の形になります。）
+
+[CurrentSheet] は右ペインで選んでいるシートです。Excel で開いている
+シートとは限りません。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-15"><h3>15. 送り方（paste / type / key）</h3><nav class="chapter-index" aria-label="この章の内容"><ul><li><a href="#ch-15-1">文字の間にキーを押す（each=）</a></li><li><a href="#ch-15-2">入れ子のときは外側に付ける</a></li></ul></nav><pre>表・セル・文字・日付・シート名・[Join] は、最後に送り方を付けられます。
+
+    [Table:1,paste]         ["123456",key]          [Now:yyyyMMdd,paste]
+    [Data:sheet1,A2,type]   [CurrentSheet,key]      [Table:1,date,key]
+
+    paste  クリップボードに入れて Ctrl+V で貼る
+           長い文・改行を含む文に向く。IME の状態に左右されない
+           クリップボードの中身は置き換わる
+    type   1 文字ずつ直接入力する（クリップボードを使わない）
+           貼り付けが禁止された欄に使える
+    key    キーボードのキーを 1 文字ずつ押す
+           1 文字ずつ欄が分かれたコード入力、リモートデスクトップ、
+           直接入力を受け付けないアプリ向け。英数入力（IME オフ）で使う
+           キーで打てない文字（漢字など）があると、1 文字も送らずに止まる
+
+書かないときは、表とセルは paste、文字・日付・シート名は type です。
+type と key は 1 文字ごとに設定の「キー打鍵間隔」だけ空けます。
+取りこぼすときは「キー打鍵間隔」を長くしてください。</pre><h4 id="ch-15-1">文字の間にキーを押す（each=）</h4><pre>    [Table:1,key,each=Tab]      4、Tab、8、Tab、2 … と押す（最後のあとは押さない）
+    ["123456",type,each=Right]  文字の間で → を押す
+
+each= は type か key のすぐあとに書きます（paste には使えません）。
+押せるのは Tab、Right、Enter など、名前で書けるキー 1 つです。</pre><h4 id="ch-15-2">入れ子のときは外側に付ける</h4><pre>[Data:[Now:00],A2] の内側の [Now:00] は値を作るだけなので、送り方は
+外側に付けます。
+    ○ [Data:[Now:00],A2,key]    × [Data:[Now:00,key],A2]</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-16"><h3>16. 値を整える（書式・和暦・前後・全角半角など）</h3><nav class="chapter-index" aria-label="この章の内容"><ul><li><a href="#ch-16-1">日付の書式（表・セル）</a></li><li><a href="#ch-16-2">和暦</a></li><li><a href="#ch-16-3">日付の前後・月初・月末（表・セル・[Now]）</a></li><li><a href="#ch-16-4">文字を整える（表・セル・文字・シート名・[Now]・[Join]）</a></li></ul></nav><pre>表・セル・文字・[Now]・[Join] の後ろに、送る前の整え方を書けます。
+送り方（paste / type / key）と一緒に、好きな順で並べられます。</pre><h4 id="ch-16-1">日付の書式（表・セル）</h4><pre>    [Table:3,date=yyyyMMdd]           20261212
+    [Table:3,date=yyyy年M月d日]       2026年12月12日
+    [Table:3,date=yyyy/MM/dd HH:mm]   2026/12/12 09:30
+    [Data:sheet1,B2,date=MM/dd]       12/12
+
+[Now] の書式は今までどおり [Now:書式] に書きます。</pre><h4 id="ch-16-2">和暦</h4><pre>書式に g（元号）を入れると和暦になります。
+
+    ggg   令和        gg   令         g    R
+    ee    08（2 桁）  e    8
+
+    [Table:3,date=gggee年M月d日]      令和08年12月12日
+    [Now:ge.MM.dd]                    R8.12.12
+    [Now:ggge年]                      令和8年
+
+e / ee は g と一緒に書いたときだけ和暦の年になります（以前の書式の e は
+文字のまま）。元年は「1」と出ます。明治より前の日付は和暦にできません。</pre><h4 id="ch-16-3">日付の前後・月初・月末（表・セル・[Now]）</h4><pre>    +1d / -1d     1 日あと / 前          +1w / -1w   1 週あと / 前
+    +1m / -1m     1 か月あと / 前        +1y / -1y   1 年あと / 前
+    monthstart    その月の 1 日          monthend    その月の末日
+
+    [Now:yyyy/MM/dd,+1d]              明日
+    [Now:yyyy/MM/dd,-1d]              昨日
+    [Now:yyyy/MM/dd,monthend]         今月末
+    [Now:yyyy/MM/dd,-1m,monthend]     先月末（書いた順に当てる）
+    [Table:3,date,+30d]               表の日付の 30 日後
+    [Table:3,date=yyyyMMdd,monthend]  表の日付の月末を 20261231 の形で
+
+1 月 31 日の +1m は 2 月 28 日（その月の末日）になります。
+表・セルに書いたときは、日付として読めない値で止まります。
+シート名の [Data:[Now:00],A2] の [Now] には付けられません。</pre><h4 id="ch-16-4">文字を整える（表・セル・文字・シート名・[Now]・[Join]）</h4><pre>    half      全角の英数字・記号・空白・カタカナを半角に     ＡＢＣ１２３ → ABC123
+    full      半角の英数字・記号・空白・カタカナを全角に     ｶﾞｲﾄﾞ → ガイド
+    digits    数字だけを残す（全角の数字も半角にする）     03-1234-5678 → 0312345678
+    trim      前後の空白（全角の空白も）を削る
+    nospace   空白をすべて削る                             山田　太郎 → 山田太郎
+    comma     3 桁ごとにカンマ（数字でない値は止まる）     1234567 → 1,234,567
+    pad=N     左を 0 で埋めて N 桁に（1〜30）              42 → 000042（pad=6）
+
+    [Table:5,digits]                  郵便番号・電話番号をハイフンなしで
+    [Table:2,full]                    カナ欄（全角のみ）へ
+    [Table:2,half,key]                半角にしてからキーで打つ
+    [Table:1,trim,pad=7]              社員番号を 7 桁に
+    [Table:4,comma]                   金額を桁区切りで
+
+文字の整え方は書いた順に当てます（trim,pad=7 と pad=7,trim は結果が違う
+ことがあります）。half と full は一緒に書けません。
+整えた結果が空になったとき（digits で数字が 1 つも無いなど）は、
+空データとして扱います（設定「空データのとき」）。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-17"><h3>17. 画像</h3><nav class="chapter-index" aria-label="この章の内容"><ul><li><a href="#ch-17-1">書き方</a></li><li><a href="#ch-17-2">見つからないとき</a></li></ul></nav><pre>先にツールバーの「画像登録」で、画面の一部をテンプレートとして登録します。
+登録時と実行時で画面の拡大率が違っても、およそ 50%〜200% の範囲で探します。</pre><h4 id="ch-17-1">書き方</h4><pre>    [Image:1]                   画像 1 を探して左クリック
+    [Image:1,0.85]              一致度 0.85 で探す
+    [Image:1,0.9,3000]          一致度 0.9、最大 3 秒探す
+    [Image:1,0.9,3000,right]    右クリック
+    [Image:1,0.9,3000,double]   ダブルクリック
+    [Image:1,offset,10,20]      見つけた位置から右へ 10、下へ 20 をクリック
+    [WaitImage:1]               出るまで待つ（クリックしない）
+    [WaitImage:1,0.9,5000]      一致度 0.9、最大 5 秒待つ
+    [WaitImageGone:2]           消えるまで待つ
+    [WaitImageGone:2,10000]     最大 10 秒待つ
+
+数字は「一致度、待つ時間（ミリ秒）」の順に 2 つまでです。
+一致度は 0 より大きく 1 以下、待つ時間は整数です。
+クリックの種類は left（省略時）/ right / double のどれか 1 つです。
+位置をずらすときは必ず offset,x,y と書きます。
+確定すると、ラベルが分かるときは [Image:1,OKボタン] の形で表示されます。
+ラベルが right や 100 のように指定と紛らわしいときは "right" と囲みます。</pre><h4 id="ch-17-2">見つからないとき</h4><pre>    [Image:1]               エラーで止まる
+    [Image:1,skip]          そのトークンだけ飛ばして続ける
+    [Image:1,rest]          このフローの残りを飛ばして、次のフローへ
+    [WaitImage:1,skip]      待つのをやめて続ける
+    [WaitImage:1,rest]      このフローの残りを飛ばして、次のフローへ
+
+rest は「見つかったときだけ後ろを実行する」ときに使います。
+    [WaitImage:3,0.9,2000,rest],[Image:3],[Enter]
+    → 画像 3 が 2 秒以内に出たらクリックして Enter。出なければ次のフローへ
+フローの中の [Loop] / [LoopRows] の中では、その周の残りだけを飛ばします。
+見つからなかったトークンでは、フロー制御を判定しません。
+skip と rest は一緒に書けません。
+
+探す範囲は、ホットキーを押したときの前面ウィンドウの中です。
+画面全体を探すときは、設定の「画像マッチをデスクトップ全体で行う」を
+オンにします。Auto-Input の画面が入力先に重なっていると見つかりません。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-18"><h3>18. ウィンドウ・アプリ・日本語入力</h3><pre>    [Window:"メモ帳"]           タイトルに「メモ帳」を含むウィンドウを前面へ
+                                し、入力先にする（見つからなければエラー）
+    [WaitWindow:"保存"]         前面のウィンドウのタイトルに「保存」が入るまで
+                                待つ（最大 10 秒）
+    [WaitWindow:"保存",5000]    最大 5 秒待つ（0〜600000 ミリ秒）
+    [WaitWindowGone:"保存中"]   タイトルに「保存中」を含むウィンドウが、どこにも
+                                見えなくなるまで待つ（最大 10 秒。ミリ秒も指定可）
+    [Run:"notepad.exe"]         アプリやファイルを開く（終わるのは待たない）
+    [Run:"C:\Tools\a.exe","/s"] 引数を付けて開く
+    [IME:off]                   入力先の日本語入力をオフ
+    [IME:on]                    入力先の日本語入力をオン
+
+タイトルやパスは "…" で囲みます。中に " を入れるときは "" と書きます。
+[Run] と [Window] を含むシナリオを初めて読み込むときは、確認の一覧が出ます。
+IME を切り替えられなかったときは、知らせて続けます。
+開始のたびに IME をオフにしたいときは、設定の「開始時に入力先の日本語入力を
+オフにする」を使えます。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-19"><h3>19. マウス</h3><pre>位置は、入力先ウィンドウの左上から数えたピクセルです（記録した操作も同じ）。
+
+    [Click:100,50]           (100, 50) を左クリック
+    [Click:100,50,right]     右クリック
+    [Click:100,50,double]    ダブルクリック
+    [Move:100,50]            マウスを移すだけ（ポイントで開くメニュー用）
+    [Drag:10,10,200,10]      (10,10) から (200,10) へドラッグ
+    [Scroll:3]               ホイールで上へ 3 目盛り
+    [Scroll:-3]              下へ 3 目盛り（±100 まで。0 は不可）
+
+ウィンドウの位置や大きさが変わると、クリック位置もずれます。
+ボタンを押すなら、画像で探す [Image:ID] の方が確実です。
+マウスを画面左上（0, 0 付近）へ動かすと緊急停止します。ドラッグの終点を
+画面の左上に置かないでください。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-20"><h3>20. 値を覚えて使い回す（Save / Load）</h3><pre>    [Save:番号]     いまのクリップボードの文字を「番号」という名前で覚える
+    [Load:番号]     覚えた文字を貼り付ける
+
+名前は 32 文字までで、空白・カンマ・括弧・引用符は使えません。
+覚えた値は 1 回の実行の間だけ残ります。
+[Load] の前に同じ名前の [Save] が無いとエラーです。
+
+例: 画面 A でコピーした受付番号を画面 B の 2 か所へ
+    [Ctrl+C],[Save:番号],[Window:"受付"],[Load:番号],[Tab],[Load:番号]</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-21"><h3>21. 止める・飛ぶ・繰り返す</h3><nav class="chapter-index" aria-label="この章の内容"><ul><li><a href="#ch-21-1">コマンドで書く</a></li><li><a href="#ch-21-2">ループの規則</a></li><li><a href="#ch-21-3">ジャンプの規則</a></li><li><a href="#ch-21-4">フロー制御（if 相当）</a></li></ul></nav><h4 id="ch-21-1">コマンドで書く</h4><pre>    [Stop]            ここで実行を終える（カレント行は進めない）
+    [Skip:3]          フロー 3 へ飛ぶ
+    [Loop:3]          ここから [EndLoop] までを 3 回（0〜999。0 は 1 回も
+                      しない）
+    [Loop]            止めるまでくり返す
+    [LoopRows]        カレント行から最終行まで、1 行ずつくり返す
+    [LoopRows:empty=5]  同じだが、列 5 が空の行だけ（埋まっている行は飛ばす）
+    [EndLoop]         ループの終わり
+    [CurrentRowDown:1]  カレント行を 1 つ進める
+    [CurrentRowUp:1]    カレント行を 1 つ戻す
+    [CurrentRowSet:3]   カレント行を 3 行目にする
+
+旧記法の [Repeat:N] / [EndRepeat] は、読み込み時に [Loop:N] / [EndLoop] へ
+書き換えます。</pre><h4 id="ch-21-2">ループの規則</h4><pre>[Loop] は次のどれかで止まります。
+    停止キー（初期値 Ctrl+Alt+F12）・中の [Stop]・フロー制御の「終了」・
+    ループの外へのジャンプ・エラー・
+    人の操作（設定「実行中にキーボード・マウスを操作したら停止する」がオン）
+待ちだけで、キーなどの操作が 1 つも無い [Loop] は書けません。
+「送らずに試す」では、[Loop] は 3 周で打ち切って先へ進みます。
+
+[Loop:N] / [Loop] の中に [LoopRows] は置けません。
+行ごとに N 回くり返すときは、[LoopRows] の中に [Loop:N] を置きます。
+    [LoopRows],[Loop:2],[Table:1],[Tab],[EndLoop],[Enter],[EndLoop]
+
+[LoopRows] の中では行はループが進めます。[CurrentRowDown] で行を飛ばすことは
+できますが、[CurrentRowUp] / [CurrentRowSet] は使えません。
+フローをまたぐときは、[LoopRows] と [EndLoop] をそれぞれ単独のフローに
+します。ループの途中のフローからは「選んだフローから実行」できません。
+入れ子にしたときは、いちばん外側のループの開始フローから実行します。
+
+[LoopRows:empty=N] は、[WriteBack] や入力先からの控えで「済」などを
+データの列 N に書いておく運用で、未処理の行だけを回すのに使います
+（空白だけのセルも空と見なします）。対象の行が 1 行も無いときは
+ループを飛ばして先へ進みます。
+
+メニューの「連続実行」はシナリオ全体を行ごとにくり返します。
+全行が終わったあとに別の処理をしたいときは [LoopRows] を使います。</pre><h4 id="ch-21-3">ジャンプの規則</h4><pre>[Skip:N] とフロー制御の「フローへ」は、同じか前のフローへ戻った回数を
+数え、設定の「スキップ上限」（初期値 10 回。「上限なし」も可）で止めます。
+先へ進むジャンプとループの周回は数えません。
+ジャンプ先が自分自身や存在しないフローのときは、知らせて続けます。
+ループの中のフローへ飛ぶとループは続き、外へ飛ぶとそのループは終わります。</pre><h4 id="ch-21-4">フロー制御（if 相当）</h4><pre>フロー表の下の「フロー制御」欄で、そのフローで記録した値や画像の結果を
+見て、終了・ジャンプを決めます（比べ方は<a href="#ch-22">「フロー制御（条件分岐）」</a>の章）。
+    例: クリップボードの文字が「エラー」を含むなら終了する
+    例: 直前の画像マッチが画像 2 ならフロー 8 へ飛ぶ
+[Ctrl+C] / [Ctrl+X] のあとは、クリップボードが変わったときだけ判定します。
+[Loop] / [LoopRows] / [EndLoop] だけのフローには付けられません。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-22"><h3>22. フロー制御（条件分岐）</h3><pre>フロー表の下の「フローN のフロー制御」欄で、選んでいるフローの条件を設定します。
+変えるとすぐ反映されます（保存ボタンはありません）。
+使わないときは、チェック 1 行だけが表示されます。
+
+見るもの:
+    クリップボードの文字列
+    クリップボードの数値
+    直前の画像マッチ ID
+
+文字列の比較:
+    等しい / 等しくない / 含む / 含まない / 空 / 空でない
+数値の比較:
+    より大きい / 以上 / より小さい / 以下 / 等しい / 等しくない
+画像の比較:
+    等しい / 等しくない
+
+条件が成立したとき:
+    実行を終了する（エラーではない。カレント行は進めない）
+    指定フローへジャンプ（スキップ上限回数まで）
+
+実行の終わり方:
+    完了   すべてのフローを最後まで実行した。カレント行を次へ進める
+    終了   [Stop]、フロー制御の終了条件、行操作がデータの端を越えた。
+           カレント行は進めない（その行から続けられる）
+    中断   FAILSAFE などで止めた
+    エラー 続けられなかった
+
+[Table:N] と [Data:シート,番地] は、送る直前に評価します。
+条件が成立したときは送りません。
+Ctrl+C と Ctrl+X は実行の直後に評価します。
+クリップボードが変わるまで最大 400 ミリ秒待ちます。
+変わったときだけフロー制御を判定します。
+変わらなかったときは評価値列に内容を出し、
+「クリップボードが変わりませんでした」と通知し、フロー制御は動きません。
+
+コマンド内の [Stop] [Skip:N] [Loop] [LoopRows] [EndLoop] も使えます。
+ジャンプ先が自分自身や存在しないフローのときは、ステータスに出て続行します。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-23"><h3>23. 確認・証跡・結果を残す</h3><nav class="chapter-index" aria-label="この章の内容"><ul><li><a href="#ch-23-1">人の確認を挟む [Confirm]</a></li><li><a href="#ch-23-2">証跡の画面を残す [Screenshot]</a></li><li><a href="#ch-23-3">結果を書き残す [WriteBack]</a></li><li><a href="#ch-23-4">出力フォルダ</a></li></ul></nav><h4 id="ch-23-1">人の確認を挟む [Confirm]</h4><pre>    [Confirm]                         止めて確認ダイアログを出す
+    [Confirm:"金額を確認してください"] 確認の文を付ける（200 文字まで）
+
+OK で続け、キャンセルで実行を終了します（「終了」。カレント行は進めません）。
+登録ボタンを押す前に、人が画面を見て確かめる半自動の流れに使います。
+    [Table:1],[Tab],[Table:2],[Confirm:"内容を確認して OK"],[Image:3]
+OK のあとは、入力先のウィンドウを前面へ戻してから続けます。
+ダイアログを出している間も、停止キーで止められます。停止すると表示中の確認画面も閉じます。
+「送らずに試す」では止まらず、記録だけします。</pre><h4 id="ch-23-2">証跡の画面を残す [Screenshot]</h4><pre>    [Screenshot]                      画面全体を保存（名前は 日付_時刻_行N）
+    [Screenshot:"{行}_{日付}"]        名前を付けて保存
+
+保存先は「出力フォルダ」の screenshots フォルダ、形式は PNG です。
+名前の中の {行}（データの行番号）、{日付}（20261212）、{時刻}（093005）、
+{フロー}（フロー番号）を置き換えます。英字の {row} {date} {time} {flow} も
+使えます。同じ名前があるときは _2、_3 … を付け、上書きしません。
+    [Enter],[WaitImage:5],[Screenshot:"登録完了_{行}"]</pre><h4 id="ch-23-3">結果を書き残す [WriteBack]</h4><pre>    [WriteBack:受付番号]              いまのクリップボードの文字を書く
+    [WriteBack:状態,"済"]             決まった文字を書く
+
+「出力フォルダ」の 結果_シナリオ名.csv に 1 行ずつ追記します
+（UTF-8。Excel でそのまま開けます）。列は次のとおりです。
+    日時, シナリオ, データファイル, 行, キー, 項目, 値
+<a href="#ch-11">「キー」</a>はその行の 1 列目の値です。元のデータファイルは書き換えません。
+項目名は 32 文字まで、空白・カンマ・括弧・引用符は使えません。
+    例: 採番された受付番号を控える
+        [Image:4],[Ctrl+C],[WriteBack:受付番号],[WriteBack:状態,"済"]</pre><h4 id="ch-23-4">出力フォルダ</h4><pre>設定 →「シナリオ・ログ」タブ →「出力」の「出力フォルダ」で決めます。
+空のときは、データフォルダ（config.json のあるフォルダ）の output です。
+結果ファイルを Excel で開いたままだと書き込めず、エラーで止まります。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-24"><h3>24. 入力を助ける機能</h3><pre>候補
+    [ や ^ を打つと自動で出ます。Ctrl+Space でも出せます。
+    ↑ ↓ で選び、Enter か Tab で確定、Esc で閉じます。
+    カーソルのあるコマンドだけを置き換えるので、行の途中でも直せます。
+    データを読んでいると [Table:1,氏名] も出ます。
+    [Tab] と打っている間は [Table] は出ません（[tabl まで打つと出ます）。
+    使ったコマンドは「最近使ったコマンド」として候補に残ります。
+
+コマンドパレット（入力欄の … ボタン）
+    「コマンド」タブ: 語で絞り込み（例: win left、画像、待つ）、
+                     説明を見ながら Enter かダブルクリックで挿入。
+    <a href="#ch-11">「キー」</a>タブ: Ctrl などを選んでからキーを押すと組み合わせを挿入。
+    カーソル位置に入り、開いたままなので続けて入れられます。
+
+入力欄の下の 1 行
+    エラー、確定後の形、書き方のヒントのどれかが出ます。
+
+操作の記録（ツールバー「● 記録」）
+    ふだんどおりに操作すると、キー・クリック・待ち・ウィンドウの切り替えが
+    コマンドになってフローに入ります。できたコマンドを見本にできます。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article></section><section class="part" id="part-4"><h2>実行と運用</h2><p class="part-lead">実行の流れ、止め方・試し方、安全に使うための注意。</p><article class="chapter" id="ch-25"><h3>25. 実行と結果</h3><pre>グローバルホットキーで始まります。
+入力先は、ホットキーを押した瞬間の前面ウィンドウです。
+開始キーを押したまま次のキーを送らないよう、離れるまで待ちます。
+2 秒経っても離されないときはエラーで止まります。
+
+実行できる条件:
+    コマンドのあるフローが 1 件以上ある
+        無いとき、ステータスは「コマンド未設定」
+    [Table:N] を含むときは、データファイルと行がある
+        無いとき、ステータスは「データ未準備」
+    [Data:シート,番地] を含むときは、ファイルとシートがある
+        無いとき、ステータスは「データ未準備」
+    前面に入力先がある
+    すでに実行中ではない
+
+[Table] も [Data] も無いシナリオは、データファイルなしで実行できます。
+
+実行中のエラーダイアログは、実行が終わってから出ます。
+マウスを画面左上（座標 0, 0 付近）へ移すと緊急停止します。
+停止キー（既定 Ctrl+Alt+F12）でも止められます。停止したとき、カレント行は変えません。
+
+完了後:
+    次のデータ行へ進む
+    最終行のあとは行を維持する
+    「各フローの終わりでクリップボードを空にする」がオンなら、
     各フローの終わりでクリップボードを空にする
-        初期値オフ。オンのとき、各フローの終わりでクリップボードを空にします。
-        オフのときは次のフローへ内容を渡します。
-
-  ■ 安全と画像
-
-    実行中にキーボード・マウスを操作したら停止する
-        初期値オフ。オンのとき、実行中に人がキーを押したり、マウスのボタンを
-        押したりすると止めます（人の操作で入力先が変わり、誤送信するのを防ぐ）。
-        シナリオによるウィンドウの切り替えでは止まりません。
-        （v2.6 までの「入力先が前面でなくなったら停止する」の設定は、
-          この設定として読み込みます）
-
-    終了を通知する
-        初期値オフ。オンのとき、シナリオの完了・中断・エラーのあとで
-        メッセージウィンドウを表示します。
-        タイトルは「実行完了」「実行中断」「実行エラー」です。
-        オフのときは、完了ダイアログは出ません（エラーと FAILSAFE は
-        従来どおり「エラー」ダイアログ）。
-
-    画像マッチをデスクトップ全体で行う
-        初期値オフ。オフのときは、ホットキーを押した瞬間の
-        アクティブウィンドウの中だけを探します。
-        オンのときは、複数モニタを含む画面全体を探します。
-
-  ■ 入力の補助
-
-    開始時に入力先の日本語入力をオフにする
-        初期値オフ。IME がオンのまま英数字を送って変換されるのを防ぎます。
-        途中で切り替えるときはコマンドの [IME:off] / [IME:on] を使います。
-
-    終了後にクリップボードを実行前の内容へ戻す
-        初期値オフ。貼り付けに使ったクリップボードを、実行前の内容に戻します
-        （文字だけ。画像などは戻りません）。
-
-    エラー時に画面を保存する
-        初期値オン。エラーで止まったときの画面を、データフォルダの errors に
-        PNG で保存します。
-
-  ■ シナリオ
-
-    シナリオ名
-        初期値 Scenario。エクスポートの初期ファイル名にも使います。
-        ファイル名に使えない文字は入れられません。
-
-    インポート… / エクスポート…
-        シナリオを JSON で読み書きします。
-        インポートは形式を確認したあと config.json を置き換え、
-        設定ウィンドウの表示も読み込んだ内容にします。
-        エクスポートは、シナリオ名を初期ファイル名にして保存します。
-
-  ■ 出力
-
-    出力フォルダ
-        [Screenshot] の画面（screenshots フォルダ）と、[WriteBack] の結果ファイル
-        （結果_シナリオ名.csv）を置くフォルダです。「参照…」で選べます。
-        空のとき（初期値）は、データフォルダの output に置きます。
-
-  ■ ログ
-
-    ログレベル
-        出力しない / エラー / 警告 / 情報 / デバッグ。初期値は情報。
-        データフォルダの Auto-Input.log に追記します。上限は 5MB で、
-        超えた分は古い行から捨てます。
-        情報では起動・設定の保存・シナリオの開始と完了・エラーを残します。
-        デバッグではキー送信の詳細も残します。
-        送った値（セルの値・文字列）は記録しません。ファイルの場所はフォルダを
-        伏せてファイル名だけ残します。問い合わせのときにログをそのまま送れます。
-        想定外のエラーで止まったときは、「出力しない」でも記録し、ログの場所を
-        表示します。
-
-</pre></section>
-<section id="guide-5"><h2>1 行目が項目名、2 行目以降がデータです。すべて空の行は読み飛ばします。</h2><pre>
-  Excel（.xlsx）
-    テーブル用の見出しと行は、ファイルを保存したときのアクティブシートです。
-    ほかのシートは「シート」表示と [Data:シート名,番地] で使います。
-    [CurrentSheet] は右ペインのシート名であり、Excel のアクティブシートではありません。
-    セルは画面上の表示に近い値を使います。
-
-  Excel 97-2003（.xls）
-    テーブル用は先頭シートです。
-    ほかのシートは「シート」表示と [Data:シート名,番地] で使います。
-
-  CSV / TSV（.csv / .tsv）
-    UTF-8（BOM 付き可）と Shift_JIS（CP932）を読めます。
-    区切りはカンマ・タブ・セミコロン・パイプを自動判定します。
-    シート名はファイル名です（sample.csv なら sample）。
-    [Data:sample,A1] は見出し、[Data:sample,A2] は最初のデータ行です。
-
-  右ペインの「シート」表示は、先頭 2000 行・100 列までです（超えるときは
-  その旨を表示します）。[Data:シート名,番地] は表示の範囲外のセルも読めます。
-
-</pre></section>
-<section id="guide-6"><h2>詳しい書き方と例は user_guide_commands.txt です。</h2><pre>  ここでは全体の規則だけをまとめます。
-
-  複数の操作はカンマでつなぎます。
-      [Tab],[Table:1],[Enter]
-
-  書き方は 2 種類です。1 行の中では混ぜられません。
-      ブラケット    [Tab],[Ctrl+V]
-      キャレット    t^v
-  セルを確定すると [Tab],[Ctrl+V] の形で保存されます。
-
-  空白のコマンドに達すると、そのフロー以降は実行しません。
-
-  待機はコマンドの中に書きます。
-      [500]    0.5 秒
-  それ以外のコマンドの間は、設定のコマンド間隔です。
-  フローとフローの間は、設定のフロー間隔です（初期値 0）。
-
-  キーの直後の *N（1 以上 999 以下）は繰り返しです。
-      [Tab*5]         Tab を 5 回。間隔はコマンド間隔
-      [Alt+Tab*3]     Alt を押したまま Tab だけを 3 回
-  [Tab*0] と [Tab*1000] は無効です。*1 は [Tab] と同じになります。
-  [Alt+Tab],[Alt+Tab] は Alt を毎回押し直します。
-
-  修飾キーとキーは + で 1 つにまとめます。*N は最後のキーだけです。
-      [Win+Left]  [Ctrl+Win+Right*2]  [Shift+Win+S]
-
-  Win キーの種類:
-      [Win]                  スタートメニュー
-      [Win+Up] など矢印      ホットキー時点の前面ウィンドウを配置
-      [Ctrl+Win+Left/Right]  仮想デスクトップ。届かない回数はエラーで止まる
-      [Win+Tab] [Shift+Win+S] [Win+E] など
-                             キーボードとして送る。成功したあとに
-                             同じ操作をシェルから再実行はしない
-
-  主なトークン:
-      [&quot;文字列&quot;]                 文字を送る
-      [Table:N]                  カレント行の列 N を貼り付け
-      [Table:N,type]             1 文字ずつ直接入力
-      [Table:N,key]              キーで 1 文字ずつ打つ（1 文字 1 欄のコード入力など）
-      [Table:N,key,each=Tab]     1 文字ずつ打ち、文字の間で Tab を押す（欄が自動で移らない入力）
-      [&quot;文字&quot;,key] [Now,paste]   文字・日付・シート名にも paste / type / key を付けられる
-      [Table:N,date]             yyyy/MM/dd。datetime / time / serial / text も可
-      [Data:シート名,A2]         指定シートのセル
-      [Now:00]                   今日の日（2 桁）。[Now:yyyyMMdd] なども可
-      [Data:[Now:00],A2]         今日の日付シートのセル
-      [CurrentSheet]             右ペインで選んでいるシート名
-      [Data:[CurrentSheet],B2]   そのシートのセル
-      [Image:ID]                 画像の位置をクリック
-      [WaitImage:ID]             画像が出るまで待つ
-      [Image:ID,skip] / [Image:ID,rest]
-                                 見つからなければ続行 / そのフローの残りを飛ばす
-      [WaitImageGone:ID]         画像が消えるまで待つ
-      [Window:&quot;タイトル&quot;]        そのウィンドウを前面にして入力先にする
-      [WaitWindow:&quot;タイトル&quot;]    そのウィンドウが前に来るまで待つ
-      [Run:&quot;notepad.exe&quot;]        アプリやファイルを開く
-      [IME:off] [IME:on]         入力先の日本語入力を切り替える
-      [Click:x,y] [Move:x,y] [Drag:x1,y1,x2,y2] [Scroll:n]
-                                 マウス（入力先ウィンドウの左上から）
-      [Save:名前] [Load:名前]    クリップボードの文字を覚える / 貼る
-      [WaitWindowGone:&quot;タイトル&quot;]
-                                 そのウィンドウが閉じるまで待つ
-      [Join:&quot;{1} {2}&quot;]           いまの行の列をつなげて送る
-      [Table:N,date=yyyyMMdd]    書式を決めて送る。和暦（date=gggee年M月d日）も可
-      [Now:yyyy/MM/dd,+1d]       日付の前後（-1d・+1m・monthend など）
-      [Table:N,half] など        half / full / digits / trim / nospace / comma / pad=N
-      [Confirm:&quot;確認の文&quot;]       止めて人に確認する（キャンセルで終了）
-      [Screenshot:&quot;{行}_{日付}&quot;] 画面を出力フォルダに保存する（証跡）
-      [WriteBack:項目,&quot;値&quot;]      結果ファイル（CSV）に書き残す
-      [LoopRows:empty=N] … [EndLoop]
-                                 列 N が空の行だけ 1 行ずつ繰り返す
-      [Stop] [Skip:N]
-      [Loop:N] … [EndLoop]       N 回繰り返す。N は 0 以上 999 以下。0 は内側を実行しない
-      [Loop] … [EndLoop]         上限なし。停止キーや条件分岐で抜けるまで回る
-      [LoopRows] … [EndLoop]     カレント行から最終行まで 1 行ずつ繰り返す
-
-  データが空のときの扱いは設定の「空データのとき」で選びます。
-  初期値は「空ならスキップ」（送信せず、そのトークンではフロー制御もしない）。
-  「空なら警告してスキップ」は実行を続け、完了後に確認ダイアログを出します。
-  「空ならエラーで停止」はその場で実行を止めます。
-  無い列や無いシートは実行を止めます。
-  [Table:N] を含むシナリオは、データ行の読込が必要です。
-  セル番地だけのシナリオは、ファイルとシートが読めていれば実行できます。
-
-  確定時の表示:
-      列が解決できるときは [Table:1,氏名]
-      画像が登録済みのときは [Image:1,OKボタン]
-  カンマのあとの項目名は表示用です。実行に使うのは ID です。
-
-  コマンド編集中:
-      [ や ^ など      候補を自動表示
-      Ctrl+Space / ↓   候補を出す
-      ↑ ↓              候補を選ぶ
-      Enter / Tab      候補を確定（候補が出ていないときの Enter は編集の確定）
-      Esc              候補を閉じる（候補が出ていないときは編集の取り消し）
-      … ボタン         コマンドパレット（検索・キー。カーソル位置に続けて挿入できる）
-  候補はカーソルがあるコマンドに対して出ます。行の途中でも、そのコマンドだけを置き換えます。
-  [Tab] と打っているあいだは、[tabl になるまで [Table] の候補は出ません。
-
-</pre></section>
-<section id="guide-7"><h2>フロー表の下の「フローN のフロー制御」欄で、選んでいるフローの条件を設定します。</h2><pre>  変えるとすぐ反映されます（保存ボタンはありません）。
-  使わないときは、チェック 1 行だけが表示されます。
-
-  見るもの:
-      クリップボードの文字列
-      クリップボードの数値
-      直前の画像マッチ ID
-
-  文字列の比較:
-      等しい / 等しくない / 含む / 含まない / 空 / 空でない
-  数値の比較:
-      より大きい / 以上 / より小さい / 以下 / 等しい / 等しくない
-  画像の比較:
-      等しい / 等しくない
-
-  条件が成立したとき:
-      実行を終了する（エラーではない。カレント行は進めない）
-      指定フローへジャンプ（スキップ上限回数まで）
-
-  実行の終わり方:
-      完了   すべてのフローを最後まで実行した。カレント行を次へ進める
-      終了   [Stop]、フロー制御の終了条件、行操作がデータの端を越えた。
-             カレント行は進めない（その行から続けられる）
-      中断   FAILSAFE などで止めた
-      エラー 続けられなかった
-
-  [Table:N] と [Data:シート,番地] は、送る直前に評価します。
-  条件が成立したときは送りません。
-  Ctrl+C と Ctrl+X は実行の直後に評価します。
-  クリップボードが変わるまで最大 400 ミリ秒待ちます。
-  変わったときだけフロー制御を判定します。
-  変わらなかったときは評価値列に内容を出し、
-  「クリップボードが変わりませんでした」と通知し、フロー制御は動きません。
-
-  コマンド内の [Stop] [Skip:N] [Loop] [LoopRows] [EndLoop] も使えます。
-  ジャンプ先が自分自身や存在しないフローのときは、ステータスに出て続行します。
-
-</pre></section>
-<section id="guide-8"><h2>「画像登録」でテンプレートを管理します。最大 200 件です。</h2><pre>  検索は正規化相互相関（numpy）です。エンジン名は画面に出しません。
-
-  新規は、ID の自動採番、画面の範囲選択、ラベルと説明、登録の順です。
-  選択範囲は、画面の拡大率に合わせて切り出します。
-  編集ではラベル、説明、画像の差し替えができます。
-  閉じると保存します。
-
-  実行時は、登録時と比べておよそ 50% から 200% の大きさの差まで探します。
-  見つかった位置を画面の座標に戻してクリックします。
-  前の検索が終わるまで、次の検索は始めません。
-
-  [Image:1,skip] / [WaitImage:1,skip] は、見つからないときに
-  エラーで止めず、そのトークンを飛ばして続行します。
-  ステータスに「画像が見つかりません（スキップ）」と出ます。
-
-  skip の代わりに rest と書くと、見つからないときにそのフローの残りを
-  飛ばして次のフローへ進みます。見つかったときだけ後ろのコマンドを実行する
-  ときに使います（フロー内の [Loop] の中では、その周の残りだけを飛ばします）。
-  例: ポップアップが出たら画面全体を保存し、出なければ何もしない
-      [WaitImage:1,0.9,3000,rest],[Win+PrtSc]
-  ステータスに「画像が見つかりません（このフローの残りを飛ばします）」と出ます。
-  見つからなかったときは、そのフローのフロー制御は判定しません。
-
-  検索範囲は設定の「画像マッチをデスクトップ全体で行う」です。
-
-</pre></section>
-<section id="guide-9"><h2>グローバルホットキーで始まります。</h2><pre>  入力先は、ホットキーを押した瞬間の前面ウィンドウです。
-  開始キーを押したまま次のキーを送らないよう、離れるまで待ちます。
-  2 秒経っても離されないときはエラーで止まります。
-
-  実行できる条件:
-      コマンドのあるフローが 1 件以上ある
-          無いとき、ステータスは「コマンド未設定」
-      [Table:N] を含むときは、データファイルと行がある
-          無いとき、ステータスは「データ未準備」
-      [Data:シート,番地] を含むときは、ファイルとシートがある
-          無いとき、ステータスは「データ未準備」
-      前面に入力先がある
-      すでに実行中ではない
-
-  [Table] も [Data] も無いシナリオは、データファイルなしで実行できます。
-
-  実行中のエラーダイアログは、実行が終わってから出ます。
-  マウスを画面左上（座標 0, 0 付近）へ移すと緊急停止します。
-  停止キー（既定 Ctrl+Alt+F12）でも止められます。停止したとき、カレント行は変えません。
-
-  完了後:
-      次のデータ行へ進む
-      最終行のあとは行を維持する
-      「各フローの終わりでクリップボードを空にする」がオンなら、
-      各フローの終わりでクリップボードを空にする
-      実行前のクリップボードは戻さない（設定「終了後にクリップボードを
-      実行前の内容へ戻す」がオンなら、文字だけ戻す）
-      「終了を通知する」がオンなら、完了・中断・エラーのあとで
-      メッセージウィンドウを表示する（実行中は出さない）
-
-  実行中にできないこと:
-      データファイルの選び直し
-      行の移動
-      フローとコマンドの編集
-      設定と画像登録
-
-  入力先は「いま前面にあるウィンドウ」です。
-  シナリオの途中で [Alt+Tab] や [Win] などでウィンドウを切り替えると、
-  そのあとのキーは切り替わった先へ送ります（ステータスに「入力先: …」と出ます）。
-  最初のウィンドウが閉じても止まりません。
-  ただし、前面が Auto-Input 自身のウィンドウになったときは、
-  シナリオを書き換えないよう必ず止まります。
-  「実行中にキーボード・マウスを操作したら停止する」がオンのときは、
-  人がキーを押したりマウスのボタンを押したりすると止まります
-  （シナリオが送るキーや、シナリオによる切り替えでは止まりません）。
-
-</pre></section>
-<section id="guide-10"><h2>データフォルダ（exe と同じフォルダ。書き込めないときは</h2><pre>  %APPDATA%\Auto-Input）に、UTF-8 の JSON で保存します。
-  フロー、設定、画像テンプレートなどは確定のたびに保存します。
-  実行中の変更は保存しません。
-  保存は一時ファイルを書いてから置き換えます。
-  読めないファイルは退避し、初期設定で起動します。
-
-  version は設定ファイルの形式番号で、現在は 3 です。
-  アプリの版（v3.0）とは別です。
-
-    version                    3
-    scenario_name              シナリオ名。初期値 Scenario
-    data_folder                データファイルのフォルダ
-    data_file                  最後に読んだファイル。空なら起動時は読まない
-    trigger_command            開始ホットキー
-    command_interval_ms        コマンド間隔（ミリ秒）。初期値 100
-    flow_interval_ms           フロー間隔（ミリ秒）。初期値 0
-    hardware_key_step_delay_ms キー打鍵間隔（ミリ秒）。初期値 50
-    log_level                  off / error / warning / info / debug
-                               初期値 info
-    on_empty_data              skip / warn / error。初期値 skip
-    max_skip_count             スキップ上限。null は上限なし。無いときは 10
-    clear_clipboard_per_flow   true / false。初期値 false
-    stop_on_user_input         true / false。初期値 false
-                               （旧 pause_on_focus_loss も読み込む）
-    notify_on_finish           true / false。初期値 false
-    always_on_top              true / false。初期値 false
-    image_match_full_desktop   true / false。初期値 false
-    stop_hotkey                停止キー。初期値 Ctrl+Alt+F12。空なら使わない
-    pause_hotkey               一時停止キー。初期値 Ctrl+Alt+F11。空なら使わない
-    ime_off_on_start           true / false。初期値 false
-    restore_clipboard          true / false。初期値 false
-    error_screenshot           true / false。初期値 true
-    recent_scenarios           最近使ったシナリオ（8 件まで）
-    output_folder              出力フォルダ。空ならデータフォルダの output
-    data_view_mode             table または sheet。初期値 table
-    flow_column_widths         左ペインの列幅。空なら起動時に配分する
-    image_default_confidence   画像の規定一致度
-    image_templates            画像テンプレート
-    flows                      フロー（label / command / flow_control）
-    recent_nav_tokens          最近使ったコマンド
-
-  例:
-
-    {
-      &quot;version&quot;: 3,
-      &quot;scenario_name&quot;: &quot;Scenario&quot;,
-      &quot;data_folder&quot;: &quot;C:\\Users\\sample\\data&quot;,
-      &quot;data_file&quot;: &quot;C:\\Users\\sample\\data\\sample.xlsx&quot;,
-      &quot;trigger_command&quot;: &quot;Ctrl+Shift+I&quot;,
-      &quot;command_interval_ms&quot;: 100,
-      &quot;flow_interval_ms&quot;: 0,
-      &quot;hardware_key_step_delay_ms&quot;: 50,
-      &quot;log_level&quot;: &quot;info&quot;,
-      &quot;on_empty_data&quot;: &quot;skip&quot;,
-      &quot;max_skip_count&quot;: 10,
-      &quot;clear_clipboard_per_flow&quot;: false,
-      &quot;stop_on_user_input&quot;: false,
-      &quot;notify_on_finish&quot;: false,
-      &quot;always_on_top&quot;: false,
-      &quot;image_match_full_desktop&quot;: false,
-      &quot;stop_hotkey&quot;: &quot;Ctrl+Alt+F12&quot;,
-      &quot;pause_hotkey&quot;: &quot;Ctrl+Alt+F11&quot;,
-      &quot;ime_off_on_start&quot;: false,
-      &quot;restore_clipboard&quot;: false,
-      &quot;error_screenshot&quot;: true,
-      &quot;recent_scenarios&quot;: [],
-      &quot;output_folder&quot;: &quot;&quot;,
-      &quot;data_view_mode&quot;: &quot;table&quot;,
-      &quot;flow_column_widths&quot;: {},
-      &quot;image_default_confidence&quot;: 0.9,
-      &quot;image_templates&quot;: [],
-      &quot;flows&quot;: [
-        {
-          &quot;label&quot;: &quot;氏名&quot;,
-          &quot;command&quot;: &quot;[Tab],[Tab],[Table:1,氏名]&quot;,
-          &quot;flow_control&quot;: {
-            &quot;enabled&quot;: false,
-            &quot;source&quot;: &quot;clipboard&quot;,
-            &quot;operator&quot;: &quot;equals&quot;,
-            &quot;value&quot;: &quot;&quot;,
-            &quot;on_match&quot;: &quot;abort&quot;,
-            &quot;target_flow&quot;: 0,
-            &quot;case_insensitive&quot;: true
-          }
-        }
-      ],
-      &quot;recent_nav_tokens&quot;: []
-    }
-
-</pre></section>
-<section id="guide-11"><h2>コマンド未設定</h2><pre>      空白でないコマンドが 1 件以上あるか確認する。
-
-  データ未準備
-      [Table:N] や [Data:シート,番地] があるときは、ファイルを読む。
-      シート名と列 ID が存在するか確認する。
-
-  ホットキーが反応しない
-      対象アプリを前面にする。
-      Auto-Input が前面のときは始まらない。
-      ほかのアプリと同じキーになっていないか確認する。
-      設定を変えたあとは OK で確定する。
-      開始キーを押したまま 2 秒を超えるとエラーになる。一度離してから押す。
-
-  コマンドが確定できない
-      プレビューの「エラー」を読む。
-      ブラケットとキャレットを同じ行に混ぜていないか確認する。
-      [Tab*0] や 1000 回以上の *N は使えない。
-
-  キーが速すぎる、途中で止まったように見える
-      画面が切り替わる直後に [300] や [500] を入れる。
-      特定の表示が出てから進むなら [WaitImage:ID] を使う。
-      全体を遅くするなら設定のコマンド間隔を増やす。
-      フローの切り替わりで間に合わないなら設定のフロー間隔を増やす。
-      キーの取りこぼしなら設定のキー打鍵間隔を増やす。
-      キーは前面のアプリへ送るだけで、画面の更新完了は待たない。
-
-  別ウィンドウへ誤って入力した
-      実行中に人が操作して前面が変わったなら、設定の
-      「実行中にキーボード・マウスを操作したら停止する」をオンにする。
-      シナリオで切り替えたあとの入力先がずれるなら、切り替えの直後に
-      [500] や [WaitImage:ID] を入れて、切り替わり終わるのを待つ。
-
-  仮想デスクトップが動かない
-      デスクトップが 2 枚以上あるか確認する。
-      指定した回数まで移動できないときは、そこでエラーになる。
-
-  Win+矢印が効かない
-      ホットキーを押したとき、対象アプリが前面にあるか確認する。
-
-  [Win] でスタートが開かない
-      管理者権限のアプリが前面だと失敗することがある。
-
-  開始すると「入力先のアプリは管理者として実行されています」と出て止まる
-      入力先のアプリが管理者権限で動いている。Windows の仕組みで、通常の
-      Auto-Input からは入力できない。入力先を通常の権限で開き直すか、
-      Auto-Input も管理者として起動する。
-
-  [WriteBack] で「結果ファイルに書き込めません」と出る
-      出力フォルダの 結果_シナリオ名.csv を Excel などで開いていたら閉じる。
-
-  [Confirm] の確認が出ないように見える
-      ほかのウィンドウの裏に出ていることがある。タスクバーの Auto-Input を
-      押して前に出す。止めるときは停止キー。
-
-  英字が日本語に変換されて入る
-      設定「開始時に入力先の日本語入力をオフにする」をオンにするか、
-      コマンドの前に [IME:off] を入れる。
-
-  [Shift+Win+S] の画面切り取りが見えない
-      半透明のオーバーレイです。別ウィンドウとしては出ません。
-      直後に Tab や Enter があると、オーバーレイが閉じます。
-
-  画像が見つからない、クリック位置がずれる
-      拡大率の差がおよそ 50% から 200% を外れていると見つかりません。
-      見た目が変わっているときは、いまの画面で取り直す。
-      任意の画面なら [Image:ID,skip] で見つからなくても続行できる。
-
-  緊急停止
-      マウスを画面左上へ移す。
-
-</pre></section>
-<section id="guide-12"><h2>停止キー        Ctrl+Alt+F12（実行・連続実行・記録を止める）</h2><pre>  一時停止キー    Ctrl+Alt+F11（もう一度押すと再開）
-  どちらも 設定 → 実行 で変えられます。空にすると使いません。
-
-  メニュー「実行」（連続・ステップ・試すはツールバーにもあります）
-      連続実行        1 行終わるたびに次の行を自動で始め、最後の行まで続けます。
-                      エラー・中断・[Stop] で止まります。
-      ステップ実行    1 フローごとに一時停止します。一時停止キーで次へ。
-      送らずに試す    何も送らず、送るはずの内容を最後に一覧で出します。
-      選んだフローから実行   次の開始だけ、選んだフローから始めます
-                      （フロー表の右クリックからも）。
-      失敗した行へ移動   エラー・中断で終わった最初の行へ移ります。
-
-  行ごとの結果は Auto-Input.log と、データパネルの行表示（前回: エラー など）
-  に残ります。エラーのときの画面は errors フォルダに保存されます。
-
-  ツールバーの「● 記録」（メニュー「編集 → 操作を記録する」）
-      記録を始めてから、ふだんどおりにキーボードとマウスで操作し、
-      「■ 記録終了」か停止キーで終えると、操作がコマンドになって
-      フローに入ります。待ち時間・ウィンドウの切り替えも入ります。
-      1 回の記録は 100,000 操作までです。超えた分は記録せず、終わったときに
-      「記録上限に達したため、後半の操作は記録されていません」と表示します。
-
-  メニュー
-      ファイル  シナリオを開く… / シナリオを名前を付けて保存… /
-                最近使ったシナリオ（8 件まで） / 終了
-      編集      操作を記録する / フローを挿入 / フローを削除 /
-                フローを上へ / フローを下へ / 画像登録…
-      実行      連続実行 / ステップ実行 / 送らずに試す /
-                選んだフローから実行 / 失敗した行へ移動 /
-                一時停止・再開 / 停止
-      ツール    設定… / 最前面に固定
-      ヘルプ    コマンドの使い方 / 説明書（readme） / 第三者ライセンス /
-                バージョン情報
-
-  [Run]・[Window] を含むシナリオを初めて読み込むときは、何を起動・操作するかの
-  一覧を出して確認します（最近使ったシナリオから開くときは聞きません）。
-
-</pre></section>
-<section id="guide-13"><h2>新しい版から順に書いています。日付はリポジトリに取り込んだ日です。</h2><pre>  v2.0〜v2.5 の個別の記録は残っていないため、v1.x からの違いをまとめて
-  最後に載せています。
-
-  ------------------------------------------------------------------------------
-  v3.0（2026-12-12）事務作業向けのコマンド
-  ------------------------------------------------------------------------------
-    ・値を整えてから送れるようにしました（表・セル・文字・[Now] などの後ろに書く）。
-        日付の書式      [Table:3,date=yyyyMMdd]
-        和暦            [Table:3,date=gggee年M月d日] → 令和08年12月12日
-        日付の前後      [Now:yyyy/MM/dd,+1d]・-1m・+1y・monthend・monthstart
-        全角・半角      half / full（英数字・記号・空白・カタカナ）
-        そのほか        digits（数字だけ）・trim・nospace・comma・pad=N
-    ・[Join:&quot;{1} {2}&quot;] で、いまの行の列をつなげて 1 つの欄に送れます。
-    ・[Confirm] で途中に止めて人の確認を挟めます（OK で続け、キャンセルで終了）。
-    ・[Screenshot] で証跡の画面を保存できます（名前に {行} {日付} などを使える）。
-    ・[WriteBack] で採番された番号や「済」を結果ファイル（CSV）に書き残せます。
-    ・保存先は設定の「出力フォルダ」で決めます（空ならデータフォルダの output）。
-    ・[WaitWindowGone:&quot;タイトル&quot;] で、ウィンドウが閉じるまで待てます。
-    ・[LoopRows:empty=N] で、列 N が空の行（未処理の行）だけを回せます。
-    ・コマンドパレットに新しいコマンドと整え方の例を足しました。
-    ・保存形式は v2.9.0 と同じ形式番号 3 です（output_folder を足しただけ）。
-      新しいコマンドを使ったシナリオは、v2.9.0 以前では読めません。
-
-  ------------------------------------------------------------------------------
-  v2.9.0 追補（2026-12-12）信頼性の強化
-  ------------------------------------------------------------------------------
-    ・操作の記録に上限（1 回 100,000 操作）を設け、超えたときは知らせます。
-      記録中にアプリを閉じたときも、キーボード・マウスの監視を確実に外します。
-    ・ログに残す文から、ファイルの場所などの個人の情報を伏せる範囲を広げました。
-    ・大きな CSV の読み込みとセルの読み出しを、メモリを使いすぎないように
-      しました。
-    ・終了時に、通知や保存が取りこぼされないようにしました。
-    ・設定・画像テンプレートの読み込みと保存の検証を強めました。
-    ・Windows の文字コードの違いで exe のビルドが止まることがあったのを
-      直しました。
-    ・操作・保存形式は v2.9.0 と同じです。
-
-  ------------------------------------------------------------------------------
-  v2.9.0（2026-12-02）製品としての仕上げ
-  ------------------------------------------------------------------------------
-    ・設定・ログ・エラー時の画面は従来どおり exe と同じフォルダに置き、
-      そこに書き込めないとき（Program Files など）は %APPDATA%\Auto-Input に
-      置くようにしました。config.json は使うフォルダへ起動時に写します。
-    ・2 つ目の Auto-Input を開くと、先に開いている画面を前に出します。
-    ・想定外のエラーで止まったとき、内容をログに残し、ログの場所を表示します。
-    ・入力先が管理者として動いているときは、開始前に知らせて止めます
-      （以前は何も入らないまま進んでいました）。画面のロック中・UAC の確認
-      画面が出ているときも、その旨を表示します。
-    ・[Run]・[Window] を含むシナリオを初めて読み込むとき、一覧を出して確認します。
-    ・[Image:ID,rest] / [WaitImage:ID,rest] を追加しました。見つからないときは
-      そのフローの残りを飛ばして次のフローへ進みます。「ポップアップが出たら
-      閉じる」のように、見つかったときだけ実行する処理を 1 フローで書けます。
-    ・[WaitImageGone] が必ずエラー（list index out of range）で止まっていたのを
-      直しました（v2.8.6 から）。あわせて、画像が消えたかを 1 度も調べずに先へ
-      進むことがあったのも直しました。
-    ・画像が見つからないとき、4K 画面やデスクトップ全体の検索で、指定の待ち時間
-      より早く「画像マッチがタイムアウトしました」で止まることがあったのを直し
-      ました。照合 1 回の上限を画面の大きさに合わせて広げ、上限を超えても待ち
-      時間までは探し続けます。見つからなかったときは最高一致度を表示します。
-    ・ログに送った値を残さず、ファイルの場所はファイル名だけにしました。
-    ・同梱ソフトウェアのライセンス表示（THIRD_PARTY_NOTICES.txt）を付け、
-      ヘルプ →「第三者ライセンス」から開けるようにしました。
-    ・exe のプロパティに製品名・版・著作権を入れました。
-    ・内部の整理（実行エンジン・コントローラーの分割、コマンドの型付き表現の
-      第 1 段階、エラーの握りつぶしの解消、画面のテストの追加）。動きは同じです。
-    ・保存形式は v2.8.6 と同じです（置き場所だけが変わります）。
-
-  ------------------------------------------------------------------------------
-  v2.8.6（2026-12-02）値コマンドの書き方の修正
-  ------------------------------------------------------------------------------
-    ・[Table] / [Data] の値の型（date など）と送り方（paste / type / key）を、
-      どちらを先に書いても受け付けるようにしました。以前は [Table:1,type,date]
-      と書くと type が黙って捨てられ、キー入力のつもりが貼り付けで送られて
-      いました。[Table:1,date,氏名] の date も同じく捨てられていました。
-    ・送り方や値の型を 2 つ書いたとき（[Table:1,type,key] など）は、
-      書き方の誤りとして知らせます。
-    ・画面の部品のテストを増やし、複雑だった処理を整理しました（動きは同じ）。
-    ・保存形式は v2.8.5 と同じです。
-
-  ------------------------------------------------------------------------------
-  v2.8.5（2026-12-02）exe のビルドの修正
-  ------------------------------------------------------------------------------
-    ・v2.8.1 以降を python build_exe.py --clean-env でビルドすると、exe が
-      起動時に numpy の読み込みで落ちていました。ビルドに使う PyInstaller が
-      古く（6.11.1）、v2.8.1 で更新した numpy 2.4 に対応していなかったためです。
-      PyInstaller を 6.22.3 に上げて直しました。
-    ・ビルドの後に、できた exe で主要な部品（numpy・画像・画像マッチ・Excel/CSV
-      の読み込み・画面）が動くかを自動で確かめるようにしました。
-    ・画面の更新を速くしました（フローが多いほど効果が大きく、500 行で約 20 倍）。
-    ・操作・保存形式は v2.8.4 と同じです。
-
-  ------------------------------------------------------------------------------
-  v2.8.4（2026-12-01）内部の整理（操作・保存形式は v2.8.3 と同じ）
-  ------------------------------------------------------------------------------
-    ・Windows の機能（user32 など）の読み込みと型の宣言を 1 か所にまとめました。
-      一部のモジュールで型の宣言が無く、64bit 版でウィンドウの番号が
-      切り詰められるおそれがありました（前面ウィンドウの判定など）。
-    ・変更のたびに自動でテストする仕組み（GitHub Actions）を入れました。
-      依存ライブラリの既知の脆弱性も毎回確かめます。
-
-  ------------------------------------------------------------------------------
-  v2.8.3（2026-12-01）上限なしループ・アクセス権まわりの修正
-  ------------------------------------------------------------------------------
-    ・回数を書かない [Loop] で、止めるまで回り続けるループを書けるように
-      しました（停止キー・[Stop]・条件分岐で抜けます）。
-      書き方は「コマンドの使い方」の [Loop] の項を見てください。
-    ・設定に残っているデータファイルが、アクセス権の無いフォルダにある・
-      消えている・ネットワークが切れているとき、「ファイル選択」を押しても
-      何も起きないことがありました。いまは中を開ける一番近いフォルダから
-      ファイル選択を開きます。開けないときは理由を表示します。
-    ・アクセス権が無い・ほかのアプリが使用中のファイルを読み込めないときは、
-      その理由を表示します（シナリオの読み込み・保存も同じ）。
-    ・アクセス権の無いシナリオは「最近使ったシナリオ」から消しません。
-    ・config.json を保存できないフォルダでは、編集のたびにエラー画面が
-      出ていました。同じ失敗は 1 回だけ知らせ、あとはステータスバーに出します。
-    ・前回のデータファイルを読み込めなかったときは、ファイル名の横に
-      「（読み込めません）」と出し、右ペインにファイル選択の案内を出します。
-    ・ボタンなどの操作中に想定外のエラーが起きたときは、黙って止まらず
-      ステータスバーに表示し、ログ（Auto-Input.log）に記録します。
-    ・操作・保存形式は v2.8.2 と同じです。
-
-  ------------------------------------------------------------------------------
-  v2.8.2（2026-12-01）ループと条件分岐の細かい修正
-  ------------------------------------------------------------------------------
-    ・入れ子のループの内側の開始フローから「ここから実行」すると、キーを
-      送った後で「[EndLoop] に対応する [Loop] がありません」と止まっていました。
-      いまは実行前に「一番外側のループ開始フローから実行してください」と
-      知らせ、1 キーも送りません。
-    ・[Loop] / [LoopRows] / [EndLoop] だけの行では、条件分岐欄の選択肢
-      （終了 / フローへ / この行を飛ばす）も操作できないようにしました。
-      コマンドをこれらの行に書き換えたときも、条件分岐をその場で無効にします。
-    ・読み込み時にこれらの行の条件分岐を無効にしたときは、お知らせを出します。
-    ・操作・保存形式は v2.8.1 と同じです。
-
-  ------------------------------------------------------------------------------
-  v2.8.1（2026-12-01）安全性の更新
-  ------------------------------------------------------------------------------
-    ・画像処理ライブラリ Pillow を 10.0.0 → 13.0.0 に更新しました
-      （10.0.0 には細工した画像でメモリを壊される既知の脆弱性がありました）。
-    ・シナリオに保存された画像は PNG だけを読み込み、大き過ぎるデータは
-      読まずにエラーにします。読めない画像の [Image] は「画像のデータを
-      読めません」と表示して止まります。
-    ・「注意」に、他人のシナリオ・エラー時の画面保存・操作の記録の注意を
-      加えました。
-    ・古い v2.6 の exe を配布フォルダから外しました。
-    ・操作・保存形式は v2.8 と同じです。
-
-  ------------------------------------------------------------------------------
-  v2.8（2026-11-30）ループ・画面の整理・アイコン
-  ------------------------------------------------------------------------------
-    ・ループと条件分岐
-        [Loop:N] / [LoopRows] / [EndLoop] を追加しました（旧 [Repeat] は読込時に
-        [Loop] へ自動で書き換わります）。[LoopRows] はカレント行から最終行まで
-        1 行ずつ処理し、フローをまたいでも書けます。
-        ループの中で同じループのフローへ飛んでも、ループは続きます。
-        スキップ上限に数えるのは、同じか前のフローへ戻るジャンプだけです。
-        [Loop:N] の中に [LoopRows] は置けません（最後の行を二重に入力するため）。
-    ・画面
-        ツールバーを「作る / 実行 / 環境」の順の 1 本にまとめ、メニューを
-        ファイル / 編集 / 実行 / ツール / ヘルプ にしました。設定もメニューから開けます。
-        「フロー制御」は「条件分岐」という名前になりました。
-        一時停止・停止のメニューに、割り当てたキーを表示します。
-    ・アプリのアイコンを付けました（exe・ウィンドウ・タスクバー）。
-    ・不具合の修正
-        記録（64bit 版で引数が切り詰められる）、一時停止からの再開
-        （停止キーの押しっぱなし・入力先の前面化）、連続実行の行の切り替え、
-        フローをまたぐ行ループの行端、送らずに試すときのカレント行、
-        ループの本体へ飛んだときのエラーなど。
-
-  ------------------------------------------------------------------------------
-  v2.7（2026-11-28〜29）RPA 機能の追加・画面の作り直し・軽量化
-  ------------------------------------------------------------------------------
-    ・新しい操作コマンド
-        マウス（[Click] [Move] [Drag] [Scroll]）、ウィンドウ（[Window]
-        [WaitWindow] [Run]）、[IME]、[WaitImageGone]、[Save] / [Load]。
-    ・実行の操作
-        停止キー（既定 Ctrl+Alt+F12）・一時停止キー（既定 Ctrl+Alt+F11）、
-        連続実行（最終行まで）、ステップ実行、送らずに試す、
-        指定したフローから実行、行ごとの結果と失敗した行への移動、操作の記録。
-    ・条件分岐
-        「データ列の値」で分岐でき、「この行を飛ばす」を選べます。
-    ・安全のための動き
-        書き方に誤りがある行があると、キーを 1 つも送らずに止めます
-        （以前は黙ってそこで打ち切り「完了」になっていました）。
-        人がキーボードやマウスを触ったら止めます（以前は入力先が
-        前面から外れたら止めていました）。
-        入力先は前面のウィンドウに付いていきます。開始時のウィンドウが
-        閉じてもエラーにしません。
-        Auto-Input の画面の上はクリックせず、画像検索でも自分の画面を
-        除いて探します。
-        開始時に日本語入力をオフにし、終了後にクリップボードを戻せます。
-        エラー時に画面を保存します。
-    ・結果の表示
-        「完了」と「終了」（[Stop]・条件分岐・最終行を越えた）を分けました。
-        終了のときはカレント行を進めません。
-    ・値の送り方
-        値のコマンド（[&quot;文字&quot;] [Now] [CurrentSheet] [Table] [Data]）で
-        paste / type / key を選べるようにし、key（実際のキー打鍵）と
-        each=（1 文字ごとに Tab などを押す）を追加しました。
-        [Now] と [CurrentSheet] の既定は貼り付けから直接入力になりました。
-        [Now] の意味を「yyyy/MM/dd HH:mm」に統一しました。シート名に使う
-        ときは書式が必要です（旧い書き方は読込時に自動で書き換えます）。
-    ・書き方の厳密化
-        [Image] の数値（一致度・待ち時間・位置のずれ）を推測せず、範囲外は
-        エラーにしました。キーにできるのは英数字とキー名だけです。
-        コマンド・開始ホットキー・送信でキー名の表を共通にしました
-        （Return・PgUp などの別名がどこでも使えます）。
-    ・待ち時間
-        繰り返しの中でも、操作と操作の間に同じ待ち時間が入るようにしました。
-        UI の「フロー間隔」は「コマンド間隔」になり、フローとフローの間の
-        待ち時間（フロー間隔）を別に設定できます。
-    ・行の移動
-        [CurrentRowDown] などを正式な行ループの機能にしました。最終行を
-        越えると終了し、同じ行を二重に入力しません。データの行が無いときは
-        始めません。
-    ・画面
-        コマンドの入力補助（候補・説明）とコマンドパレットを作り直しました。
-        誤りがある行を赤く表示し、ステータスバーから該当行へ移れます。
-        条件分岐をグリッドの下の欄で直接編集できます。
-        設定画面をタブ（実行 / データ / 安全 / シナリオ・ログ）に分けました。
-        「評価値」列に、実行前でもカレント行の値を表示します。
-        シナリオメニューと最近使ったシナリオを追加しました。
-    ・軽量化
-        画像マッチを OpenCV から numpy へ置き換え、exe を小さくしました
-        （72.8 MB → 見込み 23〜27 MB）。
-    ・不具合の修正
-        最近使ったコマンドに断片が残る、ログが上限に達すると毎回全体を
-        書き直す、別スレッドから画面を触って固まることがある、
-        最前面のとき入力補助で固まる、など。
-
-  ------------------------------------------------------------------------------
-  v2.6（2026-11-27 取り込み）
-  ------------------------------------------------------------------------------
-    ・リポジトリに最初に取り込んだ版です。これより前の個別の変更記録は
-      ありません。
-
-  ------------------------------------------------------------------------------
-  v1.x → v2 の主な違い
-  ------------------------------------------------------------------------------
-    ・「データ入力モード」と「コマンド送信モード」をやめ、すべてのフローを
-      コマンドで書く形に統一しました。
-    ・項目列の割り当てとフロー末尾の自動貼り付けをやめ、[Table:N]（列）と
-      [Data:シート,番地]（セル）で値を書くようにしました。
-    ・待機列をやめ、[N]（ミリ秒）で待ち時間を書くようにしました。
-    ・データの選択とプレビューを右ペインに常に表示し、テーブル / シートを
-      切り替えられるようにしました。
-    ・設定は自動で保存します。開始ホットキーや間隔は設定ウィンドウへ
-      移しました。
-    ・フローを ↑↓ で入れ替えられるようにしました。
-    ・config.json の形式を version 3 にしました（v1 の設定は読込時に
-      自動で移行します）。
-
-  ------------------------------------------------------------------------------
-  前の版へ戻すとき
-  ------------------------------------------------------------------------------
-    v2.8 以降で保存した config.json には [Loop] / [EndLoop] が入ります。
-    v2.7 以前ではこの行を読めず、「書き方に誤りがある行」になります。
-    回数を書かない [Loop]（v2.8.3 以降）は、v2.8.2 以前では読めません。
-    戻す前に config.json のコピーを取っておいてください。
-
-</pre></section>
-<section id="guide-14"><h2>貼り付けのあいだ、クリップボードの内容は変わります。</h2><pre>  実行前の内容は戻りません（設定 → 安全 の「終了後にクリップボードを
+    実行前のクリップボードは戻さない（設定「終了後にクリップボードを
+    実行前の内容へ戻す」がオンなら、文字だけ戻す）
+    「終了を通知する」がオンなら、完了・中断・エラーのあとで
+    メッセージウィンドウを表示する（実行中は出さない）
+
+実行中にできないこと:
+    データファイルの選び直し
+    行の移動
+    フローとコマンドの編集
+    設定と画像登録
+
+入力先は「いま前面にあるウィンドウ」です。
+シナリオの途中で [Alt+Tab] や [Win] などでウィンドウを切り替えると、
+そのあとのキーは切り替わった先へ送ります（ステータスに「入力先: …」と出ます）。
+最初のウィンドウが閉じても止まりません。
+ただし、前面が Auto-Input 自身のウィンドウになったときは、
+シナリオを書き換えないよう必ず止まります。
+「実行中にキーボード・マウスを操作したら停止する」がオンのときは、
+人がキーを押したりマウスのボタンを押したりすると止まります
+（シナリオが送るキーや、シナリオによる切り替えでは止まりません）。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-26"><h3>26. 実行を止める・試す・続ける</h3><pre>停止キー        Ctrl+Alt+F12（実行・連続実行・記録を止める）
+一時停止キー    Ctrl+Alt+F11（もう一度押すと再開）
+どちらも 設定 → 実行 で変えられます。空にすると使いません。
+
+メニュー「実行」（連続・ステップ・試すはツールバーにもあります）
+    連続実行        1 行終わるたびに次の行を自動で始め、最後の行まで続けます。
+                    エラー・中断・[Stop] で止まります。
+    ステップ実行    1 フローごとに一時停止します。一時停止キーで次へ。
+    送らずに試す    何も送らず、送るはずの内容を最後に一覧で出します。
+    選んだフローから実行   次の開始だけ、選んだフローから始めます
+                    （フロー表の右クリックからも）。
+    失敗した行へ移動   エラー・中断で終わった最初の行へ移ります。
+
+行ごとの結果は Auto-Input.log と、データパネルの行表示（前回: エラー など）
+に残ります。エラーのときの画面は errors フォルダに保存されます。
+
+ツールバーの「● 記録」（メニュー「編集 → 操作を記録する」）
+    記録を始めてから、ふだんどおりにキーボードとマウスで操作し、
+    「■ 記録終了」か停止キーで終えると、操作がコマンドになって
+    フローに入ります。待ち時間・ウィンドウの切り替えも入ります。
+    1 回の記録は 100,000 操作までです。超えた分は記録せず、終わったときに
+    「記録上限に達したため、後半の操作は記録されていません」と表示します。
+
+メニュー
+    ファイル  シナリオを開く… / シナリオを名前を付けて保存… /
+              最近使ったシナリオ（8 件まで） / 終了
+    編集      操作を記録する / フローを挿入 / フローを削除 /
+              フローを上へ / フローを下へ / 画像登録…
+    実行      連続実行 / ステップ実行 / 送らずに試す /
+              選んだフローから実行 / 失敗した行へ移動 /
+              一時停止・再開 / 停止
+    ツール    設定… / 最前面に固定
+    ヘルプ    コマンドの使い方 / 説明書（readme） / 第三者ライセンス /
+              バージョン情報
+
+[Run]・[Window] を含むシナリオを初めて読み込むときは、何を起動・操作するかの
+一覧を出して確認します（最近使ったシナリオから開くときは聞きません）。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-27"><h3>27. 実行の流れと入力先</h3><pre>1. データを使うときは、右ペインで Excel または CSV / TSV を選ぶ。
+2. 左ペインにコマンドを書く。
+3. 入力先のアプリを前面にする。
+4. 開始ホットキー（初期値 Ctrl+Shift+I）を押す。
+
+・Auto-Input 自身が前面のときは始まりません。
+・開始キーを離すまで次のキーは送りません（2 秒以上離さないとエラー）。
+・入力先は「いま前面にあるウィンドウ」です。[Alt+Tab]・[Window]・クリック
+  などで切り替わったら、そのあとは切り替わった先へ送ります。
+  切り替えの直後は [500]・[WaitWindow]・[WaitImage] で待つと確実です。
+・前面が Auto-Input 自身になったときは、必ず止まります。
+・最後まで終わると、カレント行を次の行へ進めます。
+・止めるとき: 停止キー（初期値 Ctrl+Alt+F12）、一時停止は Ctrl+Alt+F11、
+  緊急時はマウスを画面左上へ。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-28"><h3>28. 安全上の注意とデータ保護</h3><pre>  貼り付けのあいだ、クリップボードの内容は変わります。
+  実行前の内容は戻りません（設定 → 安全 の「終了後にクリップボードを
   実行前の内容へ戻す」をオンにすると、文字だけ戻します）。
   「各フローの終わりでクリップボードを空にする」がオンのときは、
   各フローの終わりで空になります。
@@ -1083,937 +1184,343 @@ footer{max-width:1100px;margin:auto;padding:1rem 2rem;color:GrayText;font-size:.
   操作の記録
       記録中に入力した文字は、パスワードもそのままシナリオに残ります。
       パスワードの入力は記録しないでください。
-</pre></section>
-<section id="cmd-1"><h2>左ペインの「コマンド」列の書き方を、コピーして使える例で説明します。</h2><pre>  画面の操作・設定・config.json は readme.txt を見てください。
 
-  目次
-     1. 最初に覚える 3 つの規則
-     2. やりたいことから探す（例）
-     3. 目的別の複合フロー例
-     4. キー
-     5. 待つ
-     6. データ（表・セル）を送る
-     7. 文字・日付・シート名を送る
-     8. 送り方（paste / type / key）
-     9. 値を整える（書式・和暦・前後・全角半角など）
-    10. 画像
-    11. ウィンドウ・アプリ・日本語入力
-    12. マウス
-    13. 値を覚えて使い回す（Save / Load）
-    14. 止める・飛ぶ・繰り返す
-    15. 確認・証跡・結果を残す
-    16. 実行の流れと入力先
-    17. 入力を助ける機能
-    18. うまくいかないとき
-    19. 早見表
-
-</pre></section>
-<section id="cmd-2"><h2>1. 1 つのフローに、操作をカンマでつないで書く。</h2><pre>         [Tab],[Table:1],[Enter]
-
-  2. キーやコマンドは [ ] で囲む。文字は &quot;…&quot; で囲む。
-         [Tab]   [Ctrl+V]   [&quot;株式会社サンプル&quot;]
-
-  3. フロー 1 から順に実行し、コマンドが空のフローで終わる。
-
-  セルを確定すると、保存用の正しい形に整います（tt → [Tab],[Tab]）。
-  書き間違いは入力欄の下に「エラー」と理由が出て、確定できません。
-
-</pre></section>
-<section id="cmd-3"><h2>そのままコピーして、ID や文字を自分の環境に合わせて直してください。</h2><pre>
-■ 入力欄に順に入れる
-
-  Tab で次の欄へ移り、表の 1 列目と 2 列目を入れて Enter
-      [Table:1],[Tab],[Table:2],[Enter]
-
-  2 つ先の欄に名前を入れる
-      [Tab*2],[Table:1]
-
-  固定の文字と表の値を続けて入れる
-      [&quot;株式会社サンプル&quot;],[Tab],[Table:1]
-
-  電話番号を貼り付けではなく 1 文字ずつ打つ（貼り付け禁止の欄）
-      [Table:2,type]
-
-■ 画面の切り替わりを待つ
-
-  Enter のあと 0.5 秒待ってから次の欄へ
-      [Enter],[500],[Tab]
-
-  「保存」ボタン（画像 1）が出るまで待ってからクリック
-      [WaitImage:1],[Image:1]
-
-  読込中の表示（画像 2）が消えてから入力する
-      [Enter],[WaitImageGone:2],[Table:1]
-
-  「保存」を含むダイアログが前に出るまで最大 5 秒待つ
-      [Ctrl+S],[WaitWindow:&quot;保存&quot;,5000],[Enter]
-
-  「保存中」のウィンドウが閉じるまで待つ
-      [Enter],[WaitWindowGone:&quot;保存中&quot;,30000],[Tab]
-
-■ 日付を入れる
-
-  今日の日付を 2026/12/12 の形で入れる
-      [Now:yyyy/MM/dd]
-
-  今日の日付を 20261212 の形で入れる
-      [Now:yyyyMMdd]
-
-  表の日付列（列 3）を yyyy/MM/dd で入れる
-      [Table:3,date]
-
-  日ごとのシート（01〜31）から今日のシートの A2 を入れる
-      [Data:[Now:00],A2]
-
-■ 形を整えて送る（8 章）
-
-  日付を 20261212 の形で
-      [Table:3,date=yyyyMMdd]
-
-  和暦で（令和08年12月12日）
-      [Table:3,date=gggee年M月d日]
-
-  明日・先月末の日付
-      [Now:yyyy/MM/dd,+1d]
-      [Now:yyyy/MM/dd,-1m,monthend]
-
-  郵便番号をハイフンなしで / カナを全角で / 社員番号を 7 桁で
-      [Table:5,digits]
-      [Table:2,full]
-      [Table:1,pad=7]
-
-  姓と名を空白でつないで 1 つの欄へ
-      [Join:&quot;{1} {2}&quot;]
-
-■ 認証コード・パスコード
-
-  1 桁ずつの欄に、表の 6 桁を 1 回ずつ打つ（欄が自動で次へ移る）
-      [Table:1,key]
-
-  欄が自動で移らないので、1 文字ごとに Tab を押す
-      [Table:1,key,each=Tab]
-
-■ 出るかもしれない画面に備える
-
-  確認ダイアログ（画像 3）が出たときだけ「OK」を押し、出なければ何もしない
-      [WaitImage:3,0.9,2000,rest],[Image:3]
-
-  広告（画像 4）が出ていたら閉じる。出ていなければそのまま続ける
-      [Image:4,skip]
-
-■ ウィンドウとアプリ
-
-  メモ帳を起動し、ウィンドウが出たら文字を入れる
-      [Run:&quot;notepad.exe&quot;],[WaitWindow:&quot;メモ帳&quot;,5000],[&quot;こんにちは&quot;]
-
-  「受付」を含むウィンドウへ切り替えて入力する
-      [Window:&quot;受付&quot;],[500],[Table:1]
-
-  入力の前に日本語入力をオフにする
-      [IME:off],[Table:1,key]
-
-  ウィンドウを左半分に置く
-      [Win+Left]
-
-■ 画面 A の値を画面 B へ写す
-
-  画面 A でコピーした番号を、画面 B の 2 か所へ貼る
-      [Ctrl+C],[Save:番号],[Window:&quot;受付&quot;],[Load:番号],[Tab],[Load:番号]
-
-■ 人の確認・証跡・結果（14 章）
-
-  登録の前に人が確認する（キャンセルで終了）
-      [Confirm:&quot;内容を確認して OK を押してください&quot;],[Image:3]
-
-  登録完了の画面を行ごとに保存する
-      [WaitImage:5],[Screenshot:&quot;完了_{行}&quot;]
-
-  採番された番号をコピーして結果ファイルに控える
-      [Image:4],[Ctrl+C],[WriteBack:受付番号]
-
-■ 繰り返す
-
-  Tab と値の入力を 3 回くり返す
-      [Loop:3],[Tab],[Table:1],[EndLoop]
-
-  表の今の行から最後の行まで、1 行ずつ同じ入力をする（フローを分ける例）
-      フロー 1: [LoopRows]
-      フロー 2: [Table:1],[Tab],[Table:2],[Enter],[500]
-      フロー 3: [EndLoop]
-      フロー 4: [&quot;全件完了&quot;],[Enter]
-
-  1 つのフローの中で書く
-      [LoopRows],[Table:1],[Enter],[500],[EndLoop]
-
-  列 5（処理済みの印）が空の行だけ処理する（途中で止まったあとの再開に）
-      [LoopRows:empty=5],[Table:1],[Enter],[500],[EndLoop]
-
-■ 条件で止める・飛ぶ
-
-  ここで実行を終える
-      [Stop]
-
-  フロー 5 へ飛ぶ
-      [Skip:5]
-
-  値によって止めたり飛んだりするときは、フロー表の下の「フロー制御」欄を
-  使います（13 章）。
-
-
-</pre></section>
-<section id="cmd-4"><h2>ここでは、複数のフローをつないで実務の手順にする例を示します。</h2><pre>  フロー番号は左ペインの行番号です。各例の画像 ID・列 ID・ウィンドウ名は
-  自分の環境に合わせて置き換えてください。
-
-  例を使う前に:
-    ・画像を使う例は、先に「画像登録」で対象画面を登録します。
-    ・[Table:N] の N は、右ペインに表示されるテーブル ID です。
-    ・最初は「送らずに試す」でフロー順と分岐を確認し、実データを使う前に
-      少量のテストデータで入力先を確認してください。
-    ・[WriteBack] は結果 CSV への追記です。元の Excel / CSV は更新しません。
-    ・[LoopRows:empty=N] は、入力データの N 列が空の行だけを対象にします。
-      処理済み列を使う場合は、元データ側で状態を管理してください。
-
-■ 例 A：受付画面へ移動し、入力・確認・登録結果を記録する
-
-  目的:
-      受付アプリを前面にし、データを入力して人が確認したあと登録する。
-      登録完了画面の証跡と、受付番号を結果 CSV に残す。
-
-  前提:
-      列 1 = 氏名、列 2 = 電話番号、列 3 = 生年月日
-      画像 1 = 登録ボタン、画像 2 = 登録完了表示、画像 3 = 受付番号をコピーするボタン
-      ウィンドウタイトルに「受付」が含まれる。
-
-  フロー 1「受付画面へ移動」
-      [Window:&quot;受付&quot;],[WaitImage:1]
-
-  フロー 2「入力内容をセット」
-      [IME:off],[Table:1,trim],[Tab],[Table:2,digits],[Tab],[Table:3,date=yyyyMMdd]
-
-  フロー 3「人が内容を確認」
-      [Confirm:&quot;氏名・電話番号・生年月日を確認して OK を押してください&quot;]
-
-  フロー 4「登録して完了を待つ」
-      [Image:1],[WaitImage:2,0.9,10000]
-
-  フロー 5「証跡を保存」
-      [Screenshot:&quot;受付完了_{行}&quot;]
-
-  フロー 6「受付番号を結果に記録」
-      [Image:3],[Ctrl+C],[WriteBack:受付番号],[WriteBack:状態,&quot;登録済&quot;]
-
-  ポイント:
-      [Confirm] のキャンセルでは実行が終了します。登録前に人が確認できるため、
-      重要項目の入力や確定操作を伴う手順に向いています。
-      受付コピー操作がボタンではなく文字選択の場合は、対象文字列を選択してから
-      Ctrl+C を送る手順に置き換えてください。
-
-
-■ 例 B：画面遷移後、任意の確認ポップアップがある場合だけ処理する
-
-  目的:
-      保存後に確認ポップアップが出る場合は OK を押し、出ない場合も後続処理へ進む。
-
-  前提:
-      画像 1 = 保存ボタン、画像 2 = 確認ポップアップの OK ボタン、
-      画像 3 = 保存完了表示。
-
-  フロー 1「保存を実行」
-      [Image:1],[WaitImage:2,0.9,2000,rest],[Image:2],[WaitImage:3,0.9,10000]
-
-  フロー 2「次の処理」
-      [Tab],[Table:1]
-
-  ポイント:
-      [WaitImage:2,0.9,2000,rest] は画像 2 が見つかった場合だけ同じフローの
-      後続を実行します。見つからない場合はフロー 2 へ進みます。
-      必須の画面遷移を待つ場合は [WaitImage:3] のように通常の待機を使います。
-
-
-■ 例 C：アプリを起動して、保存ダイアログまで一連で操作する
-
-  目的:
-      アプリを起動し、画面が準備できてからデータを入力し、保存ダイアログを操作する。
-
-  前提:
-      notepad.exe を例にしています。実際のアプリ名、保存先、画面項目に置き換えます。
-
-  フロー 1「アプリ起動」
-      [Run:&quot;notepad.exe&quot;],[WaitWindow:&quot;メモ帳&quot;,5000]
-
-  フロー 2「本文入力」
-      [IME:off],[&quot;作業報告&quot;],[Enter],[Table:1]
-
-  フロー 3「保存画面を開く」
-      [Ctrl+Shift+S],[WaitWindow:&quot;名前を付けて保存&quot;,5000]
-
-  フロー 4「保存先を入力」
-      [Ctrl+A],[&quot;C:\\Work\\report.txt&quot;],[Enter],[WaitWindowGone:&quot;名前を付けて保存&quot;,10000]
-
-  ポイント:
-      [Run] は起動完了を待ちません。直後に [WaitWindow] を置いてから操作します。
-      保存ダイアログのタイトルはアプリによって異なるため、実際の表示に合わせます。
-
-
-■ 例 D：画面 A で取得した値を、画面 B の複数欄へ転記する
-
-  目的:
-      画面 A に表示された受付番号をコピーし、別画面の複数欄に同じ値を入力する。
-
-  フロー 1「画面 A で番号をコピー」
-      [Window:&quot;受付一覧&quot;],[WaitImage:1],[Image:1],[Ctrl+C],[Save:受付番号]
-
-  フロー 2「画面 B へ移動」
-      [Window:&quot;詳細登録&quot;],[WaitImage:2]
-
-  フロー 3「複数欄へ転記」
-      [Load:受付番号],[Tab],[Load:受付番号]
-
-  ポイント:
-      [Save] / [Load] の値は 1 回の実行中だけ保持されます。
-      [Save] より前に [Load] を実行するとエラーになります。
-
-
-■ 例 E：認証コードを文字ごとの欄へ入力する
-
-  目的:
-      表のコードを、1 桁ずつ分かれた入力欄へ送る。
-
-  前提:
-      列 1 に認証コードが入っている。入力先の仕様に合わせて送り方を選びます。
-
-  フロー 1「コード欄へ移動」
-      [Window:&quot;認証&quot;],[WaitImage:1],[IME:off]
-
-  フロー 2「欄が自動で移動する場合」
-      [Table:1,key]
-
-  または、欄が自動で移動しない場合:
-      [Table:1,key,each=Tab]
-
-  ポイント:
-      key は英数字などキーとして送れる文字に限られます。漢字などキーで送れない
-      文字が含まれる場合は実行前にエラーになります。認証コードを扱う際は、
-      入力先の規約と運用ルールを確認してください。
-
-
-■ 例 F：未処理行だけを順番に処理し、結果を残す
-
-  目的:
-      データの処理済み列が空の行だけを対象にし、各行の処理結果を CSV に記録する。
-
-  前提:
-      列 1 = 氏名、列 2 = 申請番号、列 5 = 処理済み状態
-      列 5 が空の行を未処理として扱う。元データの列 5 は別途更新して管理する。
-
-  フロー 1「未処理行ループ開始」
-      [LoopRows:empty=5]
-
-  フロー 2「入力先を準備」
-      [Window:&quot;申請登録&quot;],[WaitImage:1]
-
-  フロー 3「データを入力」
-      [Table:1],[Tab],[Table:2]
-
-  フロー 4「人の確認」
-      [Confirm:&quot;入力内容を確認してください&quot;]
-
-  フロー 5「登録・結果記録」
-      [Image:2],[WaitImage:3],[WriteBack:状態,&quot;登録済&quot;],[Screenshot:&quot;申請完了_{行}&quot;]
-
-  フロー 6「次の行へ」
-      [EndLoop]
-
-  フロー 7「全件処理後」
-      [&quot;未処理行の処理が終了しました&quot;],[Enter]
-
-  ポイント:
-      [LoopRows:empty=5] と [EndLoop] は、それぞれ単独のフローにします。
-      [LoopRows] が行を進めるため、ループ内で [CurrentRowDown] を重ねて使わないでください。
-      「連続実行」はシナリオ全体を行ごとに繰り返す機能です。この例のように
-      1 回の実行で未処理行を走査し、最後にまとめ処理を行う場合は [LoopRows] を使います。
-
-</pre></section>
-<section id="cmd-5"><h2>■ よく使うキー</h2><pre>
-    [Tab]  [Shift+Tab]  [Enter]  [Esc]  [Space]  [Backspace]  [Delete]
-    [Up]  [Down]  [Left]  [Right]  [Home]  [End]  [PageUp]  [PageDown]
-    [F1] … [F12]  [Insert]  [PrtSc]
-    [A] … [Z]     英字キー
-    [Key:0] … [Key:9]
-                  数字キー（[1] と書くと「1 ミリ秒待つ」になるため）
-    別名: [Del] [Ins] [PgUp] [PgDn] [Return] [Bksp]
-
-  キーにできるのは半角英数とキー名です。[あ] は書けません。
-  日本語などの文字は [&quot;あ&quot;] のように文字として送ります（6 章）。
-
-■ 組み合わせ（押したまま）
-
-  修飾キー（Ctrl / Shift / Alt / Win）とキーを + でつなぎます。
-
-    [Ctrl+C]  コピー        [Ctrl+V]  貼り付け      [Ctrl+X]  切り取り
-    [Ctrl+A]  全選択        [Ctrl+Z]  元に戻す      [Ctrl+S]  保存
-    [Alt+Tab] ウィンドウ切替  [Ctrl+Shift+Tab] 前のタブ
-    [a+b+c]   a と b を押したまま c
-
-  Ctrl → Shift → Win → キーのように押す順で 1 キーずつ送り、逆順で離します。
-
-■ N 回押す（*N）
-
-  キーの直後に *N を付けます。N は 1〜999 です。
-
-      [Tab*5]              Tab を 5 回（間隔は設定の「コマンド間隔」）
-      [Alt+Tab*3]          Alt を押したまま Tab だけ 3 回
-                           （間隔は設定の「キー打鍵間隔」）
-      [Ctrl+Win+Right*2]   仮想デスクトップを右へ 2 つ
-
-  [Alt+Tab],[Alt+Tab] は Alt を毎回押し直します。続けて進めたいときは
-  [Alt+Tab*3] を使います。
-  使えない例: [Tab*0]、[Tab*1000]、* だけ、途中のキーへの *N。
-  [Tab*1] は [Tab] と同じです。
-
-■ Win キー
-
-    やりたいこと                コマンド
-    スタートメニューを開く      [Win]
-    最大化 / 元に戻す・最小化   [Win+Up] / [Win+Down]
-    左半分 / 右半分に置く       [Win+Left] / [Win+Right]
-    仮想デスクトップを移る      [Ctrl+Win+Left] / [Ctrl+Win+Right]
-    タスクビュー                [Win+Tab]
-    エクスプローラーを開く      [Win+E]
-    画面切り取り                [Shift+Win+S]
-
-  [Win]、[Win+矢印]、[Ctrl+Win+矢印] の 3 種類だけは、キーボードではなく
-  Windows の機能で直接実行します。
-    ・[Win] は押して離すまでを分けて送るので、スタートが遅れて開きません。
-    ・[Win+矢印] の対象は、ホットキーを押したとき前面にあったウィンドウです。
-    ・仮想デスクトップは 2 枚以上必要です。指定の回数まで移れないとエラーです。
-  それ以外（[Win+Tab] や [Shift+Win+S] など）はキーボードとして送ります。
-  [Shift+Win+S] は半透明のオーバーレイで、別のウィンドウとしては出ません。
-
-■ キャレット記法（短い書き方）
-
-  [ ] の代わりに記号で短く書けます。1 行の中で [ ] と混ぜられません。
-  確定すると [ ] の形で保存されます。
-
-      t = Tab    e = Enter    s = Space    u d l r = 上 下 左 右
-      ^ = Ctrl   + = Shift    ! = Alt      # = Win
-
-      tt           [Tab],[Tab]
-      t*5          [Tab*5]
-      ^v           [Ctrl+V]
-      t^v e        [Tab],[Ctrl+V],[Enter]
-      !Tab         [Alt+Tab]
-      #+Up         [Win+Up]
-      ^#+Right*2   [Ctrl+Win+Right*2]
-
-  英字の *N は [a*5] と書きます（[ ] なしの a*5 は無効）。
-
-</pre></section>
-<section id="cmd-6"><h2>[200]     0.2 秒        [500]     0.5 秒        [1000]    1 秒</h2><pre>
-  数字だけを [ ] に入れるとミリ秒の待ちです。
-  キーを送ったあと、画面の準備ができるまでは自動では待ちません。
-  画面が切り替わる操作のあとに入れてください。
-
-  待ち方の選び方
-      だいたいの時間で足りる              [Enter],[500],[Tab]
-      ボタンや見出しが出るまで            [WaitImage:1]
-      読込中の表示が消えるまで            [WaitImageGone:2]
-      ダイアログ・ウィンドウが出るまで    [WaitWindow:&quot;保存&quot;]
-      ウィンドウが閉じるまで              [WaitWindowGone:&quot;保存中&quot;]
-      すべてのコマンドの間                設定「コマンド間隔」（初期値 100ms）
-      フローとフローの間                  設定「フロー間隔」（初期値 0ms）
-      1 キー・1 文字ごと                  設定「キー打鍵間隔」（初期値 50ms）
-
-  全体の間隔を大きくすると、速い画面まで遅くなります。
-  切り替わる箇所だけに待ちを足す方が速く、安定します。
-
-</pre></section>
-<section id="cmd-7"><h2>■ 表の列 [Table:N]</h2><pre>
-  N は右ペイン「テーブル」の ID です。左端の列が 1、その右が 2 です。
-  値は、右ペインで選んでいる行（カレント行）のものです。
-
-      ID  項目名    値
-       1  氏名      山田太郎
-       2  電話      03-1234-5678
-
-      [Table:1]          山田太郎 を貼り付け
-      [Table:2,type]     03-1234-5678 を 1 文字ずつ入力
-      [Table:1,氏名]     [Table:1] と同じ。「氏名」は見やすくする表示だけ
-
-  確定すると、項目名が分かるときは [Table:1,氏名] の形で表示されます。
-  実行に使うのは ID です。
-
-■ シートのセル [Data:シート名,番地]
-
-  帳票のように、行の並びではない表から値を取ります。xlsx / xls / csv / tsv で
-  使えます。CSV / TSV はファイル名がシート名です（sample.csv なら sample）。
-
-      [Data:sheet1,A2]          シート sheet1 の A2
-      [Data:請求書,B5]          シート「請求書」の B5
-      [Data:[Now:00],A2]        今日の日付（01〜31）のシートの A2
-      [Data:[CurrentSheet],B2]  右ペインで選んでいるシートの B2
-
-  右ペインを「シート」表示にしてセルをクリックすると、そのセルの
-  [Data:シート名,A1] が出ます。書き方の見本に使えます。
-
-■ 列をつなげる [Join]
-
-      [Join:&quot;{1} {2}&quot;]          列 1 と列 2 を空白でつなぐ（山田 太郎）
-      [Join:&quot;{3}{4}&quot;]           住所 1 と住所 2 を続けて
-      [Join:&quot;〒{5} {3}&quot;]        決まった文字もはさめる
-      [Join:&quot;{1}{2}&quot;,key]       送り方・整え方も付けられる（既定は paste）
-
-  {列ID} の数字は [Table:N] の N と同じです。全体を &quot;…&quot; で囲みます。
-  参照した列がすべて空のときは、空データとして扱います。
-  日付の書式・前後は付けられません（文字の整え方は付けられます）。
-
-■ 値の形を変える
-
-      [Table:1,date]       日付として yyyy/MM/dd
-      [Table:1,datetime]   yyyy/MM/dd HH:MM:SS
-      [Table:1,time]       HH:MM:SS
-      [Table:1,serial]     Excel のシリアル値
-      [Table:1,text]       変換せず、セルの数字や文字のまま
-      [Data:sheet1,A2,date]
-                           セルにも同じように付けられる
-
-  値の形（date など）と送り方（paste / type / key、7 章）は、どちらを先に
-  書いてもかまいません。[Table:1,date,type] と [Table:1,type,date] は同じです。
-  それぞれ 1 つだけ書けます（[Table:1,type,key] は誤り）。
-  書式を自由に決める・和暦・前後・全角半角などは 8 章です。
-
-■ 右クリックで入れる
-
-  右ペインのテーブルの行、またはシートのセルを右クリックすると、
-  次のメニューが出ます（実行中、何も選んでいないときは出ません）。
-
-      現在フロー行に追加      空なら置き、コマンドがあればカンマでつなぐ
-      現在フロー行の前に挿入  新しいフローを作って入れる
-      現在フロー行の後に挿入  新しいフローを作って入れる
-
-■ 値が空のとき・無いとき
-
-  値が空のときは、設定の「空データのとき」に従います。
-      空ならスキップ（初期値）  送らない。そのトークンではフロー制御もしない
-      空なら警告してスキップ    送らずに続け、終わったあとで知らせる
-      空ならエラーで停止        その場で止まる
-  無い列・無いシートを指したときは、実行が止まります。
-
-</pre></section>
-<section id="cmd-8"><h2>[&quot;こんにちは&quot;]      その文字を入力する</h2><pre>      [&quot;こんにちは&quot;,paste]
-                          クリップボード経由で貼る（長い文に向く。7 章）
-      [Now]               今の日時を 2026/12/12 15:04 の形で入力
-      [Now:00]            今日の日を 2 桁で（12 日なら 12）
-      [Now:yyyy/MM/dd]    書式を指定する
-      [Now:yyyyMMdd]      20261212 の形
-      [CurrentSheet]      右ペインで選んでいるシートの名前
-
-  書式の記号: yyyy（4 桁の年）、yy、MM（月）、dd（日）、HH（24 時間）、
-              hh（12 時間）、mm（分）、ss（秒）、00（日の 2 桁）
-
-  シート名に [Now] を使うときは、必ず書式を付けます。
-      ○ [Data:[Now:00],A2]      ○ [Data:[Now:MMdd],A2]
-      × [Data:[Now],A2]         × [Data:[Now:yyyy/MM],A2]
-  シート名には / や : が使えないためです。
-  （以前の版で保存した [Data:[Now],A2] は、読み込むとき [Data:[Now:00],A2] に
-    書き換えます。[Data:Now:00,A2] や [Data:CurrentSheet,B2] と書いても、
-    保存時は入れ子の形になります。）
-
-  [CurrentSheet] は右ペインで選んでいるシートです。Excel で開いている
-  シートとは限りません。
-
-</pre></section>
-<section id="cmd-9"><h2>表・セル・文字・日付・シート名・[Join] は、最後に送り方を付けられます。</h2><pre>
-      [Table:1,paste]         [&quot;123456&quot;,key]          [Now:yyyyMMdd,paste]
-      [Data:sheet1,A2,type]   [CurrentSheet,key]      [Table:1,date,key]
-
-      paste  クリップボードに入れて Ctrl+V で貼る
-             長い文・改行を含む文に向く。IME の状態に左右されない
-             クリップボードの中身は置き換わる
-      type   1 文字ずつ直接入力する（クリップボードを使わない）
-             貼り付けが禁止された欄に使える
-      key    キーボードのキーを 1 文字ずつ押す
-             1 文字ずつ欄が分かれたコード入力、リモートデスクトップ、
-             直接入力を受け付けないアプリ向け。英数入力（IME オフ）で使う
-             キーで打てない文字（漢字など）があると、1 文字も送らずに止まる
-
-  書かないときは、表とセルは paste、文字・日付・シート名は type です。
-  type と key は 1 文字ごとに設定の「キー打鍵間隔」だけ空けます。
-  取りこぼすときは「キー打鍵間隔」を長くしてください。
-
-■ 文字の間にキーを押す（each=）
-
-      [Table:1,key,each=Tab]      4、Tab、8、Tab、2 … と押す（最後のあとは押さない）
-      [&quot;123456&quot;,type,each=Right]  文字の間で → を押す
-
-  each= は type か key のすぐあとに書きます（paste には使えません）。
-  押せるのは Tab、Right、Enter など、名前で書けるキー 1 つです。
-
-■ 入れ子のときは外側に付ける
-
-  [Data:[Now:00],A2] の内側の [Now:00] は値を作るだけなので、送り方は
-  外側に付けます。
-      ○ [Data:[Now:00],A2,key]    × [Data:[Now:00,key],A2]
-
-</pre></section>
-<section id="cmd-10"><h2>表・セル・文字・[Now]・[Join] の後ろに、送る前の整え方を書けます。</h2><pre>  送り方（paste / type / key）と一緒に、好きな順で並べられます。
-
-■ 日付の書式（表・セル）
-
-      [Table:3,date=yyyyMMdd]           20261212
-      [Table:3,date=yyyy年M月d日]       2026年12月12日
-      [Table:3,date=yyyy/MM/dd HH:mm]   2026/12/12 09:30
-      [Data:sheet1,B2,date=MM/dd]       12/12
-
-  [Now] の書式は今までどおり [Now:書式] に書きます。
-
-■ 和暦
-
-  書式に g（元号）を入れると和暦になります。
-
-      ggg   令和        gg   令         g    R
-      ee    08（2 桁）  e    8
-
-      [Table:3,date=gggee年M月d日]      令和08年12月12日
-      [Now:ge.MM.dd]                    R8.12.12
-      [Now:ggge年]                      令和8年
-
-  e / ee は g と一緒に書いたときだけ和暦の年になります（以前の書式の e は
-  文字のまま）。元年は「1」と出ます。明治より前の日付は和暦にできません。
-
-■ 日付の前後・月初・月末（表・セル・[Now]）
-
-      +1d / -1d     1 日あと / 前          +1w / -1w   1 週あと / 前
-      +1m / -1m     1 か月あと / 前        +1y / -1y   1 年あと / 前
-      monthstart    その月の 1 日          monthend    その月の末日
-
-      [Now:yyyy/MM/dd,+1d]              明日
-      [Now:yyyy/MM/dd,-1d]              昨日
-      [Now:yyyy/MM/dd,monthend]         今月末
-      [Now:yyyy/MM/dd,-1m,monthend]     先月末（書いた順に当てる）
-      [Table:3,date,+30d]               表の日付の 30 日後
-      [Table:3,date=yyyyMMdd,monthend]  表の日付の月末を 20261231 の形で
-
-  1 月 31 日の +1m は 2 月 28 日（その月の末日）になります。
-  表・セルに書いたときは、日付として読めない値で止まります。
-  シート名の [Data:[Now:00],A2] の [Now] には付けられません。
-
-■ 文字を整える（表・セル・文字・シート名・[Now]・[Join]）
-
-      half      全角の英数字・記号・空白・カタカナを半角に     ＡＢＣ１２３ → ABC123
-      full      半角の英数字・記号・空白・カタカナを全角に     ｶﾞｲﾄﾞ → ガイド
-      digits    数字だけを残す（全角の数字も半角にする）     03-1234-5678 → 0312345678
-      trim      前後の空白（全角の空白も）を削る
-      nospace   空白をすべて削る                             山田　太郎 → 山田太郎
-      comma     3 桁ごとにカンマ（数字でない値は止まる）     1234567 → 1,234,567
-      pad=N     左を 0 で埋めて N 桁に（1〜30）              42 → 000042（pad=6）
-
-      [Table:5,digits]                  郵便番号・電話番号をハイフンなしで
-      [Table:2,full]                    カナ欄（全角のみ）へ
-      [Table:2,half,key]                半角にしてからキーで打つ
-      [Table:1,trim,pad=7]              社員番号を 7 桁に
-      [Table:4,comma]                   金額を桁区切りで
-
-  文字の整え方は書いた順に当てます（trim,pad=7 と pad=7,trim は結果が違う
-  ことがあります）。half と full は一緒に書けません。
-  整えた結果が空になったとき（digits で数字が 1 つも無いなど）は、
-  空データとして扱います（設定「空データのとき」）。
-
-</pre></section>
-<section id="cmd-11"><h2>先にツールバーの「画像登録」で、画面の一部をテンプレートとして登録します。</h2><pre>  登録時と実行時で画面の拡大率が違っても、およそ 50%〜200% の範囲で探します。
-
-■ 書き方
-
-      [Image:1]                   画像 1 を探して左クリック
-      [Image:1,0.85]              一致度 0.85 で探す
-      [Image:1,0.9,3000]          一致度 0.9、最大 3 秒探す
-      [Image:1,0.9,3000,right]    右クリック
-      [Image:1,0.9,3000,double]   ダブルクリック
-      [Image:1,offset,10,20]      見つけた位置から右へ 10、下へ 20 をクリック
-      [WaitImage:1]               出るまで待つ（クリックしない）
-      [WaitImage:1,0.9,5000]      一致度 0.9、最大 5 秒待つ
-      [WaitImageGone:2]           消えるまで待つ
-      [WaitImageGone:2,10000]     最大 10 秒待つ
-
-  数字は「一致度、待つ時間（ミリ秒）」の順に 2 つまでです。
-  一致度は 0 より大きく 1 以下、待つ時間は整数です。
-  クリックの種類は left（省略時）/ right / double のどれか 1 つです。
-  位置をずらすときは必ず offset,x,y と書きます。
-  確定すると、ラベルが分かるときは [Image:1,OKボタン] の形で表示されます。
-  ラベルが right や 100 のように指定と紛らわしいときは &quot;right&quot; と囲みます。
-
-■ 見つからないとき
-
-      [Image:1]               エラーで止まる
-      [Image:1,skip]          そのトークンだけ飛ばして続ける
-      [Image:1,rest]          このフローの残りを飛ばして、次のフローへ
-      [WaitImage:1,skip]      待つのをやめて続ける
-      [WaitImage:1,rest]      このフローの残りを飛ばして、次のフローへ
-
-  rest は「見つかったときだけ後ろを実行する」ときに使います。
-      [WaitImage:3,0.9,2000,rest],[Image:3],[Enter]
-      → 画像 3 が 2 秒以内に出たらクリックして Enter。出なければ次のフローへ
-  フローの中の [Loop] / [LoopRows] の中では、その周の残りだけを飛ばします。
-  見つからなかったトークンでは、フロー制御を判定しません。
-  skip と rest は一緒に書けません。
-
-  探す範囲は、ホットキーを押したときの前面ウィンドウの中です。
-  画面全体を探すときは、設定の「画像マッチをデスクトップ全体で行う」を
-  オンにします。Auto-Input の画面が入力先に重なっていると見つかりません。
-
-</pre></section>
-<section id="cmd-12"><h2>[Window:&quot;メモ帳&quot;]           タイトルに「メモ帳」を含むウィンドウを前面へ</h2><pre>                                  し、入力先にする（見つからなければエラー）
-      [WaitWindow:&quot;保存&quot;]         前面のウィンドウのタイトルに「保存」が入るまで
-                                  待つ（最大 10 秒）
-      [WaitWindow:&quot;保存&quot;,5000]    最大 5 秒待つ（0〜600000 ミリ秒）
-      [WaitWindowGone:&quot;保存中&quot;]   タイトルに「保存中」を含むウィンドウが、どこにも
-                                  見えなくなるまで待つ（最大 10 秒。ミリ秒も指定可）
-      [Run:&quot;notepad.exe&quot;]         アプリやファイルを開く（終わるのは待たない）
-      [Run:&quot;C:\Tools\a.exe&quot;,&quot;/s&quot;] 引数を付けて開く
-      [IME:off]                   入力先の日本語入力をオフ
-      [IME:on]                    入力先の日本語入力をオン
-
-  タイトルやパスは &quot;…&quot; で囲みます。中に &quot; を入れるときは &quot;&quot; と書きます。
-  [Run] と [Window] を含むシナリオを初めて読み込むときは、確認の一覧が出ます。
-  IME を切り替えられなかったときは、知らせて続けます。
-  開始のたびに IME をオフにしたいときは、設定の「開始時に入力先の日本語入力を
-  オフにする」を使えます。
-
-</pre></section>
-<section id="cmd-13"><h2>位置は、入力先ウィンドウの左上から数えたピクセルです（記録した操作も同じ）。</h2><pre>
-      [Click:100,50]           (100, 50) を左クリック
-      [Click:100,50,right]     右クリック
-      [Click:100,50,double]    ダブルクリック
-      [Move:100,50]            マウスを移すだけ（ポイントで開くメニュー用）
-      [Drag:10,10,200,10]      (10,10) から (200,10) へドラッグ
-      [Scroll:3]               ホイールで上へ 3 目盛り
-      [Scroll:-3]              下へ 3 目盛り（±100 まで。0 は不可）
-
-  ウィンドウの位置や大きさが変わると、クリック位置もずれます。
-  ボタンを押すなら、画像で探す [Image:ID] の方が確実です。
-  マウスを画面左上（0, 0 付近）へ動かすと緊急停止します。ドラッグの終点を
-  画面の左上に置かないでください。
-
-</pre></section>
-<section id="cmd-14"><h2>[Save:番号]     いまのクリップボードの文字を「番号」という名前で覚える</h2><pre>      [Load:番号]     覚えた文字を貼り付ける
-
-  名前は 32 文字までで、空白・カンマ・括弧・引用符は使えません。
-  覚えた値は 1 回の実行の間だけ残ります。
-  [Load] の前に同じ名前の [Save] が無いとエラーです。
-
-  例: 画面 A でコピーした受付番号を画面 B の 2 か所へ
-      [Ctrl+C],[Save:番号],[Window:&quot;受付&quot;],[Load:番号],[Tab],[Load:番号]
-
-</pre></section>
-<section id="cmd-15"><h2>■ コマンドで書く</h2><pre>
-      [Stop]            ここで実行を終える（カレント行は進めない）
-      [Skip:3]          フロー 3 へ飛ぶ
-      [Loop:3]          ここから [EndLoop] までを 3 回（0〜999。0 は 1 回も
-                        しない）
-      [Loop]            止めるまでくり返す
-      [LoopRows]        カレント行から最終行まで、1 行ずつくり返す
-      [LoopRows:empty=5]  同じだが、列 5 が空の行だけ（埋まっている行は飛ばす）
-      [EndLoop]         ループの終わり
-      [CurrentRowDown:1]  カレント行を 1 つ進める
-      [CurrentRowUp:1]    カレント行を 1 つ戻す
-      [CurrentRowSet:3]   カレント行を 3 行目にする
-
-  旧記法の [Repeat:N] / [EndRepeat] は、読み込み時に [Loop:N] / [EndLoop] へ
-  書き換えます。
-
-■ ループの規則
-
-  [Loop] は次のどれかで止まります。
-      停止キー（初期値 Ctrl+Alt+F12）・中の [Stop]・フロー制御の「終了」・
-      ループの外へのジャンプ・エラー・
-      人の操作（設定「実行中にキーボード・マウスを操作したら停止する」がオン）
-  待ちだけで、キーなどの操作が 1 つも無い [Loop] は書けません。
-  「送らずに試す」では、[Loop] は 3 周で打ち切って先へ進みます。
-
-  [Loop:N] / [Loop] の中に [LoopRows] は置けません。
-  行ごとに N 回くり返すときは、[LoopRows] の中に [Loop:N] を置きます。
-      [LoopRows],[Loop:2],[Table:1],[Tab],[EndLoop],[Enter],[EndLoop]
-
-  [LoopRows] の中では行はループが進めます。[CurrentRowDown] で行を飛ばすことは
-  できますが、[CurrentRowUp] / [CurrentRowSet] は使えません。
-  フローをまたぐときは、[LoopRows] と [EndLoop] をそれぞれ単独のフローに
-  します。ループの途中のフローからは「選んだフローから実行」できません。
-  入れ子にしたときは、いちばん外側のループの開始フローから実行します。
-
-  [LoopRows:empty=N] は、[WriteBack] や入力先からの控えで「済」などを
-  データの列 N に書いておく運用で、未処理の行だけを回すのに使います
-  （空白だけのセルも空と見なします）。対象の行が 1 行も無いときは
-  ループを飛ばして先へ進みます。
-
-  メニューの「連続実行」はシナリオ全体を行ごとにくり返します。
-  全行が終わったあとに別の処理をしたいときは [LoopRows] を使います。
-
-■ ジャンプの規則
-
-  [Skip:N] とフロー制御の「フローへ」は、同じか前のフローへ戻った回数を
-  数え、設定の「スキップ上限」（初期値 10 回。「上限なし」も可）で止めます。
-  先へ進むジャンプとループの周回は数えません。
-  ジャンプ先が自分自身や存在しないフローのときは、知らせて続けます。
-  ループの中のフローへ飛ぶとループは続き、外へ飛ぶとそのループは終わります。
-
-■ フロー制御（if 相当）
-
-  フロー表の下の「フロー制御」欄で、そのフローで記録した値や画像の結果を
-  見て、終了・ジャンプを決めます（比べ方は readme.txt）。
-      例: クリップボードの文字が「エラー」を含むなら終了する
-      例: 直前の画像マッチが画像 2 ならフロー 8 へ飛ぶ
-  [Ctrl+C] / [Ctrl+X] のあとは、クリップボードが変わったときだけ判定します。
-  [Loop] / [LoopRows] / [EndLoop] だけのフローには付けられません。
-
-</pre></section>
-<section id="cmd-16"><h2>■ 人の確認を挟む [Confirm]</h2><pre>
-      [Confirm]                         止めて確認ダイアログを出す
-      [Confirm:&quot;金額を確認してください&quot;] 確認の文を付ける（200 文字まで）
-
-  OK で続け、キャンセルで実行を終了します（「終了」。カレント行は進めません）。
-  登録ボタンを押す前に、人が画面を見て確かめる半自動の流れに使います。
-      [Table:1],[Tab],[Table:2],[Confirm:&quot;内容を確認して OK&quot;],[Image:3]
-  OK のあとは、入力先のウィンドウを前面へ戻してから続けます。
-  ダイアログを出している間も、停止キーで止められます。停止すると表示中の確認画面も閉じます。
-  「送らずに試す」では止まらず、記録だけします。
-
-■ 証跡の画面を残す [Screenshot]
-
-      [Screenshot]                      画面全体を保存（名前は 日付_時刻_行N）
-      [Screenshot:&quot;{行}_{日付}&quot;]        名前を付けて保存
-
-  保存先は「出力フォルダ」の screenshots フォルダ、形式は PNG です。
-  名前の中の {行}（データの行番号）、{日付}（20261212）、{時刻}（093005）、
-  {フロー}（フロー番号）を置き換えます。英字の {row} {date} {time} {flow} も
-  使えます。同じ名前があるときは _2、_3 … を付け、上書きしません。
-      [Enter],[WaitImage:5],[Screenshot:&quot;登録完了_{行}&quot;]
-
-■ 結果を書き残す [WriteBack]
-
-      [WriteBack:受付番号]              いまのクリップボードの文字を書く
-      [WriteBack:状態,&quot;済&quot;]             決まった文字を書く
-
-  「出力フォルダ」の 結果_シナリオ名.csv に 1 行ずつ追記します
-  （UTF-8。Excel でそのまま開けます）。列は次のとおりです。
-      日時, シナリオ, データファイル, 行, キー, 項目, 値
-  「キー」はその行の 1 列目の値です。元のデータファイルは書き換えません。
-  項目名は 32 文字まで、空白・カンマ・括弧・引用符は使えません。
-      例: 採番された受付番号を控える
-          [Image:4],[Ctrl+C],[WriteBack:受付番号],[WriteBack:状態,&quot;済&quot;]
-
-■ 出力フォルダ
-
-  設定 →「シナリオ・ログ」タブ →「出力」の「出力フォルダ」で決めます。
-  空のときは、データフォルダ（config.json のあるフォルダ）の output です。
-  結果ファイルを Excel で開いたままだと書き込めず、エラーで止まります。
-
-</pre></section>
-<section id="cmd-17"><h2>1. データを使うときは、右ペインで Excel または CSV / TSV を選ぶ。</h2><pre>  2. 左ペインにコマンドを書く。
-  3. 入力先のアプリを前面にする。
-  4. 開始ホットキー（初期値 Ctrl+Shift+I）を押す。
-
-  ・Auto-Input 自身が前面のときは始まりません。
-  ・開始キーを離すまで次のキーは送りません（2 秒以上離さないとエラー）。
-  ・入力先は「いま前面にあるウィンドウ」です。[Alt+Tab]・[Window]・クリック
-    などで切り替わったら、そのあとは切り替わった先へ送ります。
-    切り替えの直後は [500]・[WaitWindow]・[WaitImage] で待つと確実です。
-  ・前面が Auto-Input 自身になったときは、必ず止まります。
-  ・最後まで終わると、カレント行を次の行へ進めます。
-  ・止めるとき: 停止キー（初期値 Ctrl+Alt+F12）、一時停止は Ctrl+Alt+F11、
-    緊急時はマウスを画面左上へ。
-
-</pre></section>
-<section id="cmd-18"><h2>候補</h2><pre>      [ や ^ を打つと自動で出ます。Ctrl+Space でも出せます。
-      ↑ ↓ で選び、Enter か Tab で確定、Esc で閉じます。
-      カーソルのあるコマンドだけを置き換えるので、行の途中でも直せます。
-      データを読んでいると [Table:1,氏名] も出ます。
-      [Tab] と打っている間は [Table] は出ません（[tabl まで打つと出ます）。
-      使ったコマンドは「最近使ったコマンド」として候補に残ります。
-
-  コマンドパレット（入力欄の … ボタン）
-      「コマンド」タブ: 語で絞り込み（例: win left、画像、待つ）、
-                       説明を見ながら Enter かダブルクリックで挿入。
-      「キー」タブ: Ctrl などを選んでからキーを押すと組み合わせを挿入。
-      カーソル位置に入り、開いたままなので続けて入れられます。
-
-  入力欄の下の 1 行
-      エラー、確定後の形、書き方のヒントのどれかが出ます。
-
-  操作の記録（ツールバー「● 記録」）
-      ふだんどおりに操作すると、キー・クリック・待ち・ウィンドウの切り替えが
-      コマンドになってフローに入ります。できたコマンドを見本にできます。
-
-</pre></section>
-<section id="cmd-19"><h2>キーが入らない・抜ける</h2><pre>      切り替わる箇所に [300]〜[1000] か [WaitImage] / [WaitWindow] を入れる。
-      1 文字ずつ抜けるなら設定の「キー打鍵間隔」を大きくする。
-
-  [Table:N] で止まる
-      右ペインの ID と N が合っているか、データを読んでいるかを確かめる。
-
-  コマンドを確定できない
-      入力欄の下の「エラー」を読む。[ ] ありとキャレットを混ぜていないか、
-      *N が 1〜999 かを確かめる。
-
-  英字が日本語に変換されてしまう
-      前に [IME:off] を入れるか、設定で開始時に IME をオフにする。
-
-  key で止まる
-      漢字など、キーで打てない文字が含まれている。type か paste を使う。
-
-  画像が見つからない
-      いまの画面で取り直す。一致度を少し下げる（例 0.8）。
-      Auto-Input の画面が重なっていないか確かめる。
-      出ないことがある画面なら ,skip か ,rest を付ける。
-
-  結果ファイルに書き込めないと出る
-      結果_シナリオ名.csv を Excel などで開いていたら閉じる。既存ファイルの見出しが違う場合は、元データを守るため追記しません。
-
-  [Confirm] のダイアログが見えない
-      ほかのウィンドウの裏に出ていることがある。タスクバーの Auto-Input を
-      押すか、停止キーで止める。
-
-  [Alt+Tab] の繰り返しが期待と違う
-      [Alt+Tab*3] を使う（[Alt+Tab],[Alt+Tab] は Alt を毎回押し直す）。
-
-  [Shift+Win+S] が見えない
-      半透明のオーバーレイ。直後の Tab や Enter で閉じることがある。
-
-</pre></section>
-<section id="cmd-20"><h2>キー        [Tab] [Tab*5] [Enter] [Esc] [Space] [Backspace] [Delete]</h2><pre>              [Up] [Down] [Left] [Right] [Home] [End] [PageUp] [PageDown]
-              [F1]〜[F12] [A]〜[Z] [Key:0]〜[Key:9] [Insert] [PrtSc]
-  組み合わせ  [Ctrl+C] [Ctrl+V] [Ctrl+A] [Ctrl+S] [Shift+Tab]
-              [Alt+Tab] [Alt+Tab*3]
-  Win         [Win] [Win+Up] [Win+Down] [Win+Left] [Win+Right] [Win+Tab]
-              [Win+E] [Shift+Win+S] [Ctrl+Win+Left] [Ctrl+Win+Right*2]
-  待つ        [500] [WaitImage:1] [WaitImageGone:1] [WaitWindow:&quot;保存&quot;]
-  データ      [Table:1] [Table:1,type] [Table:1,key] [Table:1,key,each=Tab]
-              [Table:1,date] [Data:sheet1,A2] [Data:[Now:00],A2]
-              [Data:[CurrentSheet],A1]
-  文字        [&quot;文字&quot;] [&quot;文字&quot;,paste] [Now] [Now:00] [Now:yyyyMMdd]
-              [CurrentSheet]
-  画像        [Image:1] [Image:1,0.9,3000,right] [Image:1,offset,10,20]
-              [Image:1,skip] [Image:1,rest] [WaitImage:1,rest]
-  ウィンドウ  [Window:&quot;メモ帳&quot;] [WaitWindowGone:&quot;保存中&quot;] [Run:&quot;notepad.exe&quot;]
-              [IME:off] [IME:on]
-  マウス      [Click:100,50] [Click:100,50,double] [Move:100,50]
-              [Drag:10,10,200,10] [Scroll:-3]
-  値の保存    [Save:名前] [Load:名前]
-  整える      [Table:1,date=yyyyMMdd] [Table:1,date=gggee年M月d日]
-              [Now:yyyy/MM/dd,+1d] [Now:yyyy/MM/dd,monthend]
-              [Table:1,half] [Table:1,full] [Table:1,digits] [Table:1,trim]
-              [Table:1,nospace] [Table:1,comma] [Table:1,pad=7]
-              [Join:&quot;{1} {2}&quot;]
-  確認・出力  [Confirm] [Confirm:&quot;確認の文&quot;] [Screenshot] [Screenshot:&quot;{行}&quot;]
-              [WriteBack:項目] [WriteBack:項目,&quot;済&quot;]
-  制御        [Stop] [Skip:2] [Loop:3] [Loop] [LoopRows] [LoopRows:empty=5]
-              [EndLoop]
-              [CurrentRowDown:1] [CurrentRowUp:1] [CurrentRowSet:1]
-  キャレット  t=Tab e=Enter s=Space u d l r=矢印
-              ^=Ctrl +=Shift !=Alt #=Win
-
-</pre></section>
-<section id="cmd-21"><h2>画面、設定、config.json、ログは readme.txt を見てください。</h2><pre>
-  Auto-Input v3.0
-</pre></section></main>
-<footer>Auto-Input 利用ガイド。最新の配布物に同梱された内容を参照してください。</footer>
+================================================================================</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article></section><section class="part" id="part-5"><h2>困ったとき</h2><p class="part-lead">症状から原因と対処を探します。</p><article class="chapter" id="ch-29"><h3>29. うまくいかないとき（画面・データ・設定）</h3><nav class="chapter-index" aria-label="この章の内容"><ul><li><a href="#ch-29-1">コマンド未設定</a></li><li><a href="#ch-29-2">データ未準備</a></li><li><a href="#ch-29-3">ホットキーが反応しない</a></li><li><a href="#ch-29-4">コマンドが確定できない</a></li><li><a href="#ch-29-5">キーが速すぎる、途中で止まったように見える</a></li><li><a href="#ch-29-6">別ウィンドウへ誤って入力した</a></li><li><a href="#ch-29-7">仮想デスクトップが動かない</a></li><li><a href="#ch-29-8">Win+矢印が効かない</a></li><li><a href="#ch-29-9">[Win] でスタートが開かない</a></li><li><a href="#ch-29-10">開始すると「入力先のアプリは管理者として実行されています」と出て止まる</a></li><li><a href="#ch-29-11">[WriteBack] で「結果ファイルに書き込めません」と出る</a></li><li><a href="#ch-29-12">[Confirm] の確認が出ないように見える</a></li><li><a href="#ch-29-13">英字が日本語に変換されて入る</a></li><li><a href="#ch-29-14">[Shift+Win+S] の画面切り取りが見えない</a></li><li><a href="#ch-29-15">画像が見つからない、クリック位置がずれる</a></li><li><a href="#ch-29-16">緊急停止</a></li></ul></nav><h4 id="ch-29-1">コマンド未設定</h4><pre>空白でないコマンドが 1 件以上あるか確認する。</pre><h4 id="ch-29-2">データ未準備</h4><pre>[Table:N] や [Data:シート,番地] があるときは、ファイルを読む。
+シート名と列 ID が存在するか確認する。</pre><h4 id="ch-29-3">ホットキーが反応しない</h4><pre>対象アプリを前面にする。
+Auto-Input が前面のときは始まらない。
+ほかのアプリと同じキーになっていないか確認する。
+設定を変えたあとは OK で確定する。
+開始キーを押したまま 2 秒を超えるとエラーになる。一度離してから押す。</pre><h4 id="ch-29-4">コマンドが確定できない</h4><pre>プレビューの「エラー」を読む。
+ブラケットとキャレットを同じ行に混ぜていないか確認する。
+[Tab*0] や 1000 回以上の *N は使えない。</pre><h4 id="ch-29-5">キーが速すぎる、途中で止まったように見える</h4><pre>画面が切り替わる直後に [300] や [500] を入れる。
+特定の表示が出てから進むなら [WaitImage:ID] を使う。
+全体を遅くするなら設定のコマンド間隔を増やす。
+フローの切り替わりで間に合わないなら設定のフロー間隔を増やす。
+キーの取りこぼしなら設定のキー打鍵間隔を増やす。
+キーは前面のアプリへ送るだけで、画面の更新完了は待たない。</pre><h4 id="ch-29-6">別ウィンドウへ誤って入力した</h4><pre>実行中に人が操作して前面が変わったなら、設定の
+「実行中にキーボード・マウスを操作したら停止する」をオンにする。
+シナリオで切り替えたあとの入力先がずれるなら、切り替えの直後に
+[500] や [WaitImage:ID] を入れて、切り替わり終わるのを待つ。</pre><h4 id="ch-29-7">仮想デスクトップが動かない</h4><pre>デスクトップが 2 枚以上あるか確認する。
+指定した回数まで移動できないときは、そこでエラーになる。</pre><h4 id="ch-29-8">Win+矢印が効かない</h4><pre>ホットキーを押したとき、対象アプリが前面にあるか確認する。</pre><h4 id="ch-29-9">[Win] でスタートが開かない</h4><pre>管理者権限のアプリが前面だと失敗することがある。</pre><h4 id="ch-29-10">開始すると「入力先のアプリは管理者として実行されています」と出て止まる</h4><pre>入力先のアプリが管理者権限で動いている。Windows の仕組みで、通常の
+Auto-Input からは入力できない。入力先を通常の権限で開き直すか、
+Auto-Input も管理者として起動する。</pre><h4 id="ch-29-11">[WriteBack] で「結果ファイルに書き込めません」と出る</h4><pre>出力フォルダの 結果_シナリオ名.csv を Excel などで開いていたら閉じる。</pre><h4 id="ch-29-12">[Confirm] の確認が出ないように見える</h4><pre>ほかのウィンドウの裏に出ていることがある。タスクバーの Auto-Input を
+押して前に出す。止めるときは停止キー。</pre><h4 id="ch-29-13">英字が日本語に変換されて入る</h4><pre>設定「開始時に入力先の日本語入力をオフにする」をオンにするか、
+コマンドの前に [IME:off] を入れる。</pre><h4 id="ch-29-14">[Shift+Win+S] の画面切り取りが見えない</h4><pre>半透明のオーバーレイです。別ウィンドウとしては出ません。
+直後に Tab や Enter があると、オーバーレイが閉じます。</pre><h4 id="ch-29-15">画像が見つからない、クリック位置がずれる</h4><pre>拡大率の差がおよそ 50% から 200% を外れていると見つかりません。
+見た目が変わっているときは、いまの画面で取り直す。
+任意の画面なら [Image:ID,skip] で見つからなくても続行できる。</pre><h4 id="ch-29-16">緊急停止</h4><pre>マウスを画面左上へ移す。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-30"><h3>30. うまくいかないとき（コマンド・入力）</h3><nav class="chapter-index" aria-label="この章の内容"><ul><li><a href="#ch-30-1">キーが入らない・抜ける</a></li><li><a href="#ch-30-2">[Table:N] で止まる</a></li><li><a href="#ch-30-3">コマンドを確定できない</a></li><li><a href="#ch-30-4">英字が日本語に変換されてしまう</a></li><li><a href="#ch-30-5">key で止まる</a></li><li><a href="#ch-30-6">画像が見つからない</a></li><li><a href="#ch-30-7">結果ファイルに書き込めないと出る</a></li><li><a href="#ch-30-8">[Confirm] のダイアログが見えない</a></li><li><a href="#ch-30-9">[Alt+Tab] の繰り返しが期待と違う</a></li><li><a href="#ch-30-10">[Shift+Win+S] が見えない</a></li></ul></nav><h4 id="ch-30-1">キーが入らない・抜ける</h4><pre>切り替わる箇所に [300]〜[1000] か [WaitImage] / [WaitWindow] を入れる。
+1 文字ずつ抜けるなら設定の「キー打鍵間隔」を大きくする。</pre><h4 id="ch-30-2">[Table:N] で止まる</h4><pre>右ペインの ID と N が合っているか、データを読んでいるかを確かめる。</pre><h4 id="ch-30-3">コマンドを確定できない</h4><pre>入力欄の下の「エラー」を読む。[ ] ありとキャレットを混ぜていないか、
+*N が 1〜999 かを確かめる。</pre><h4 id="ch-30-4">英字が日本語に変換されてしまう</h4><pre>前に [IME:off] を入れるか、設定で開始時に IME をオフにする。</pre><h4 id="ch-30-5">key で止まる</h4><pre>漢字など、キーで打てない文字が含まれている。type か paste を使う。</pre><h4 id="ch-30-6">画像が見つからない</h4><pre>いまの画面で取り直す。一致度を少し下げる（例 0.8）。
+Auto-Input の画面が重なっていないか確かめる。
+出ないことがある画面なら ,skip か ,rest を付ける。</pre><h4 id="ch-30-7">結果ファイルに書き込めないと出る</h4><pre>結果_シナリオ名.csv を Excel などで開いていたら閉じる。既存ファイルの見出しが違う場合は、元データを守るため追記しません。</pre><h4 id="ch-30-8">[Confirm] のダイアログが見えない</h4><pre>ほかのウィンドウの裏に出ていることがある。タスクバーの Auto-Input を
+押すか、停止キーで止める。</pre><h4 id="ch-30-9">[Alt+Tab] の繰り返しが期待と違う</h4><pre>[Alt+Tab*3] を使う（[Alt+Tab],[Alt+Tab] は Alt を毎回押し直す）。</pre><h4 id="ch-30-10">[Shift+Win+S] が見えない</h4><pre>半透明のオーバーレイ。直後の Tab や Enter で閉じることがある。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article></section><section class="part" id="part-6"><h2>付録</h2><p class="part-lead">早見表、設定ファイルの場所、更新履歴。</p><article class="chapter" id="ch-31"><h3>31. コマンド早見表</h3><pre>キー        [Tab] [Tab*5] [Enter] [Esc] [Space] [Backspace] [Delete]
+            [Up] [Down] [Left] [Right] [Home] [End] [PageUp] [PageDown]
+            [F1]〜[F12] [A]〜[Z] [Key:0]〜[Key:9] [Insert] [PrtSc]
+組み合わせ  [Ctrl+C] [Ctrl+V] [Ctrl+A] [Ctrl+S] [Shift+Tab]
+            [Alt+Tab] [Alt+Tab*3]
+Win         [Win] [Win+Up] [Win+Down] [Win+Left] [Win+Right] [Win+Tab]
+            [Win+E] [Shift+Win+S] [Ctrl+Win+Left] [Ctrl+Win+Right*2]
+待つ        [500] [WaitImage:1] [WaitImageGone:1] [WaitWindow:"保存"]
+データ      [Table:1] [Table:1,type] [Table:1,key] [Table:1,key,each=Tab]
+            [Table:1,date] [Data:sheet1,A2] [Data:[Now:00],A2]
+            [Data:[CurrentSheet],A1]
+文字        ["文字"] ["文字",paste] [Now] [Now:00] [Now:yyyyMMdd]
+            [CurrentSheet]
+画像        [Image:1] [Image:1,0.9,3000,right] [Image:1,offset,10,20]
+            [Image:1,skip] [Image:1,rest] [WaitImage:1,rest]
+ウィンドウ  [Window:"メモ帳"] [WaitWindowGone:"保存中"] [Run:"notepad.exe"]
+            [IME:off] [IME:on]
+マウス      [Click:100,50] [Click:100,50,double] [Move:100,50]
+            [Drag:10,10,200,10] [Scroll:-3]
+値の保存    [Save:名前] [Load:名前]
+整える      [Table:1,date=yyyyMMdd] [Table:1,date=gggee年M月d日]
+            [Now:yyyy/MM/dd,+1d] [Now:yyyy/MM/dd,monthend]
+            [Table:1,half] [Table:1,full] [Table:1,digits] [Table:1,trim]
+            [Table:1,nospace] [Table:1,comma] [Table:1,pad=7]
+            [Join:"{1} {2}"]
+確認・出力  [Confirm] [Confirm:"確認の文"] [Screenshot] [Screenshot:"{行}"]
+            [WriteBack:項目] [WriteBack:項目,"済"]
+制御        [Stop] [Skip:2] [Loop:3] [Loop] [LoopRows] [LoopRows:empty=5]
+            [EndLoop]
+            [CurrentRowDown:1] [CurrentRowUp:1] [CurrentRowSet:1]
+キャレット  t=Tab e=Enter s=Space u d l r=矢印
+            ^=Ctrl +=Shift !=Alt #=Win</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-32"><h3>32. 設定ファイル・ログ・出力先</h3><pre>データフォルダ（exe と同じフォルダ。書き込めないときは
+%APPDATA%\Auto-Input）に、UTF-8 の JSON で保存します。
+フロー、設定、画像テンプレートなどは確定のたびに保存します。
+実行中の変更は保存しません。
+保存は一時ファイルを書いてから置き換えます。
+読めないファイルは退避し、初期設定で起動します。
+
+version は設定ファイルの形式番号で、現在は 3 です。
+アプリの版（v3.0）とは別です。
+
+  version                    3
+  scenario_name              シナリオ名。初期値 Scenario
+  data_folder                データファイルのフォルダ
+  data_file                  最後に読んだファイル。空なら起動時は読まない
+  trigger_command            開始ホットキー
+  command_interval_ms        コマンド間隔（ミリ秒）。初期値 100
+  flow_interval_ms           フロー間隔（ミリ秒）。初期値 0
+  hardware_key_step_delay_ms キー打鍵間隔（ミリ秒）。初期値 50
+  log_level                  off / error / warning / info / debug
+                             初期値 info
+  on_empty_data              skip / warn / error。初期値 skip
+  max_skip_count             スキップ上限。null は上限なし。無いときは 10
+  clear_clipboard_per_flow   true / false。初期値 false
+  stop_on_user_input         true / false。初期値 false
+                             （旧 pause_on_focus_loss も読み込む）
+  notify_on_finish           true / false。初期値 false
+  always_on_top              true / false。初期値 false
+  image_match_full_desktop   true / false。初期値 false
+  stop_hotkey                停止キー。初期値 Ctrl+Alt+F12。空なら使わない
+  pause_hotkey               一時停止キー。初期値 Ctrl+Alt+F11。空なら使わない
+  ime_off_on_start           true / false。初期値 false
+  restore_clipboard          true / false。初期値 false
+  error_screenshot           true / false。初期値 true
+  recent_scenarios           最近使ったシナリオ（8 件まで）
+  output_folder              出力フォルダ。空ならデータフォルダの output
+  data_view_mode             table または sheet。初期値 table
+  flow_column_widths         左ペインの列幅。空なら起動時に配分する
+  image_default_confidence   画像の規定一致度
+  image_templates            画像テンプレート
+  flows                      フロー（label / command / flow_control）
+  recent_nav_tokens          最近使ったコマンド
+
+例:
+
+  {
+    "version": 3,
+    "scenario_name": "Scenario",
+    "data_folder": "C:\\Users\\sample\\data",
+    "data_file": "C:\\Users\\sample\\data\\sample.xlsx",
+    "trigger_command": "Ctrl+Shift+I",
+    "command_interval_ms": 100,
+    "flow_interval_ms": 0,
+    "hardware_key_step_delay_ms": 50,
+    "log_level": "info",
+    "on_empty_data": "skip",
+    "max_skip_count": 10,
+    "clear_clipboard_per_flow": false,
+    "stop_on_user_input": false,
+    "notify_on_finish": false,
+    "always_on_top": false,
+    "image_match_full_desktop": false,
+    "stop_hotkey": "Ctrl+Alt+F12",
+    "pause_hotkey": "Ctrl+Alt+F11",
+    "ime_off_on_start": false,
+    "restore_clipboard": false,
+    "error_screenshot": true,
+    "recent_scenarios": [],
+    "output_folder": "",
+    "data_view_mode": "table",
+    "flow_column_widths": {},
+    "image_default_confidence": 0.9,
+    "image_templates": [],
+    "flows": [
+      {
+        "label": "氏名",
+        "command": "[Tab],[Tab],[Table:1,氏名]",
+        "flow_control": {
+          "enabled": false,
+          "source": "clipboard",
+          "operator": "equals",
+          "value": "",
+          "on_match": "abort",
+          "target_flow": 0,
+          "case_insensitive": true
+        }
+      }
+    ],
+    "recent_nav_tokens": []
+  }</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article><article class="chapter" id="ch-33"><h3>33. 更新履歴</h3><nav class="chapter-index" aria-label="この章の内容"><ul><li><a href="#ch-33-1">v3.0（2026-12-12）事務作業向けのコマンド</a></li><li><a href="#ch-33-2">v2.9.0 追補（2026-12-12）信頼性の強化</a></li><li><a href="#ch-33-3">v2.9.0（2026-12-02）製品としての仕上げ</a></li><li><a href="#ch-33-4">v2.8.6（2026-12-02）値コマンドの書き方の修正</a></li><li><a href="#ch-33-5">v2.8.5（2026-12-02）exe のビルドの修正</a></li><li><a href="#ch-33-6">v2.8.4（2026-12-01）内部の整理（操作・保存形式は v2.8.3 と同じ）</a></li><li><a href="#ch-33-7">v2.8.3（2026-12-01）上限なしループ・アクセス権まわりの修正</a></li><li><a href="#ch-33-8">v2.8.2（2026-12-01）ループと条件分岐の細かい修正</a></li><li><a href="#ch-33-9">v2.8.1（2026-12-01）安全性の更新</a></li><li><a href="#ch-33-10">v2.8（2026-11-30）ループ・画面の整理・アイコン</a></li><li><a href="#ch-33-11">v2.7（2026-11-28〜29）RPA 機能の追加・画面の作り直し・軽量化</a></li><li><a href="#ch-33-12">v2.6（2026-11-27 取り込み）</a></li><li><a href="#ch-33-13">v1.x → v2 の主な違い</a></li><li><a href="#ch-33-14">前の版へ戻すとき</a></li></ul></nav><pre>新しい版から順に書いています。日付はリポジトリに取り込んだ日です。
+v2.0〜v2.5 の個別の記録は残っていないため、v1.x からの違いをまとめて
+最後に載せています。</pre><h4 id="ch-33-1">v3.0（2026-12-12）事務作業向けのコマンド</h4><pre>・値を整えてから送れるようにしました（表・セル・文字・[Now] などの後ろに書く）。
+    日付の書式      [Table:3,date=yyyyMMdd]
+    和暦            [Table:3,date=gggee年M月d日] → 令和08年12月12日
+    日付の前後      [Now:yyyy/MM/dd,+1d]・-1m・+1y・monthend・monthstart
+    全角・半角      half / full（英数字・記号・空白・カタカナ）
+    そのほか        digits（数字だけ）・trim・nospace・comma・pad=N
+・[Join:"{1} {2}"] で、いまの行の列をつなげて 1 つの欄に送れます。
+・[Confirm] で途中に止めて人の確認を挟めます（OK で続け、キャンセルで終了）。
+・[Screenshot] で証跡の画面を保存できます（名前に {行} {日付} などを使える）。
+・[WriteBack] で採番された番号や「済」を結果ファイル（CSV）に書き残せます。
+・保存先は設定の「出力フォルダ」で決めます（空ならデータフォルダの output）。
+・[WaitWindowGone:"タイトル"] で、ウィンドウが閉じるまで待てます。
+・[LoopRows:empty=N] で、列 N が空の行（未処理の行）だけを回せます。
+・コマンドパレットに新しいコマンドと整え方の例を足しました。
+・保存形式は v2.9.0 と同じ形式番号 3 です（output_folder を足しただけ）。
+  新しいコマンドを使ったシナリオは、v2.9.0 以前では読めません。</pre><h4 id="ch-33-2">v2.9.0 追補（2026-12-12）信頼性の強化</h4><pre>・操作の記録に上限（1 回 100,000 操作）を設け、超えたときは知らせます。
+  記録中にアプリを閉じたときも、キーボード・マウスの監視を確実に外します。
+・ログに残す文から、ファイルの場所などの個人の情報を伏せる範囲を広げました。
+・大きな CSV の読み込みとセルの読み出しを、メモリを使いすぎないように
+  しました。
+・終了時に、通知や保存が取りこぼされないようにしました。
+・設定・画像テンプレートの読み込みと保存の検証を強めました。
+・Windows の文字コードの違いで exe のビルドが止まることがあったのを
+  直しました。
+・操作・保存形式は v2.9.0 と同じです。</pre><h4 id="ch-33-3">v2.9.0（2026-12-02）製品としての仕上げ</h4><pre>・設定・ログ・エラー時の画面は従来どおり exe と同じフォルダに置き、
+  そこに書き込めないとき（Program Files など）は %APPDATA%\Auto-Input に
+  置くようにしました。config.json は使うフォルダへ起動時に写します。
+・2 つ目の Auto-Input を開くと、先に開いている画面を前に出します。
+・想定外のエラーで止まったとき、内容をログに残し、ログの場所を表示します。
+・入力先が管理者として動いているときは、開始前に知らせて止めます
+  （以前は何も入らないまま進んでいました）。画面のロック中・UAC の確認
+  画面が出ているときも、その旨を表示します。
+・[Run]・[Window] を含むシナリオを初めて読み込むとき、一覧を出して確認します。
+・[Image:ID,rest] / [WaitImage:ID,rest] を追加しました。見つからないときは
+  そのフローの残りを飛ばして次のフローへ進みます。「ポップアップが出たら
+  閉じる」のように、見つかったときだけ実行する処理を 1 フローで書けます。
+・[WaitImageGone] が必ずエラー（list index out of range）で止まっていたのを
+  直しました（v2.8.6 から）。あわせて、画像が消えたかを 1 度も調べずに先へ
+  進むことがあったのも直しました。
+・画像が見つからないとき、4K 画面やデスクトップ全体の検索で、指定の待ち時間
+  より早く「画像マッチがタイムアウトしました」で止まることがあったのを直し
+  ました。照合 1 回の上限を画面の大きさに合わせて広げ、上限を超えても待ち
+  時間までは探し続けます。見つからなかったときは最高一致度を表示します。
+・ログに送った値を残さず、ファイルの場所はファイル名だけにしました。
+・同梱ソフトウェアのライセンス表示（THIRD_PARTY_NOTICES.txt）を付け、
+  ヘルプ →「第三者ライセンス」から開けるようにしました。
+・exe のプロパティに製品名・版・著作権を入れました。
+・内部の整理（実行エンジン・コントローラーの分割、コマンドの型付き表現の
+  第 1 段階、エラーの握りつぶしの解消、画面のテストの追加）。動きは同じです。
+・保存形式は v2.8.6 と同じです（置き場所だけが変わります）。</pre><h4 id="ch-33-4">v2.8.6（2026-12-02）値コマンドの書き方の修正</h4><pre>・[Table] / [Data] の値の型（date など）と送り方（paste / type / key）を、
+  どちらを先に書いても受け付けるようにしました。以前は [Table:1,type,date]
+  と書くと type が黙って捨てられ、キー入力のつもりが貼り付けで送られて
+  いました。[Table:1,date,氏名] の date も同じく捨てられていました。
+・送り方や値の型を 2 つ書いたとき（[Table:1,type,key] など）は、
+  書き方の誤りとして知らせます。
+・画面の部品のテストを増やし、複雑だった処理を整理しました（動きは同じ）。
+・保存形式は v2.8.5 と同じです。</pre><h4 id="ch-33-5">v2.8.5（2026-12-02）exe のビルドの修正</h4><pre>・v2.8.1 以降を python build_exe.py --clean-env でビルドすると、exe が
+  起動時に numpy の読み込みで落ちていました。ビルドに使う PyInstaller が
+  古く（6.11.1）、v2.8.1 で更新した numpy 2.4 に対応していなかったためです。
+  PyInstaller を 6.22.3 に上げて直しました。
+・ビルドの後に、できた exe で主要な部品（numpy・画像・画像マッチ・Excel/CSV
+  の読み込み・画面）が動くかを自動で確かめるようにしました。
+・画面の更新を速くしました（フローが多いほど効果が大きく、500 行で約 20 倍）。
+・操作・保存形式は v2.8.4 と同じです。</pre><h4 id="ch-33-6">v2.8.4（2026-12-01）内部の整理（操作・保存形式は v2.8.3 と同じ）</h4><pre>・Windows の機能（user32 など）の読み込みと型の宣言を 1 か所にまとめました。
+  一部のモジュールで型の宣言が無く、64bit 版でウィンドウの番号が
+  切り詰められるおそれがありました（前面ウィンドウの判定など）。
+・変更のたびに自動でテストする仕組み（GitHub Actions）を入れました。
+  依存ライブラリの既知の脆弱性も毎回確かめます。</pre><h4 id="ch-33-7">v2.8.3（2026-12-01）上限なしループ・アクセス権まわりの修正</h4><pre>・回数を書かない [Loop] で、止めるまで回り続けるループを書けるように
+  しました（停止キー・[Stop]・条件分岐で抜けます）。
+  書き方は「コマンドの使い方」の [Loop] の項を見てください。
+・設定に残っているデータファイルが、アクセス権の無いフォルダにある・
+  消えている・ネットワークが切れているとき、「ファイル選択」を押しても
+  何も起きないことがありました。いまは中を開ける一番近いフォルダから
+  ファイル選択を開きます。開けないときは理由を表示します。
+・アクセス権が無い・ほかのアプリが使用中のファイルを読み込めないときは、
+  その理由を表示します（シナリオの読み込み・保存も同じ）。
+・アクセス権の無いシナリオは「最近使ったシナリオ」から消しません。
+・config.json を保存できないフォルダでは、編集のたびにエラー画面が
+  出ていました。同じ失敗は 1 回だけ知らせ、あとはステータスバーに出します。
+・前回のデータファイルを読み込めなかったときは、ファイル名の横に
+  「（読み込めません）」と出し、右ペインにファイル選択の案内を出します。
+・ボタンなどの操作中に想定外のエラーが起きたときは、黙って止まらず
+  ステータスバーに表示し、ログ（Auto-Input.log）に記録します。
+・操作・保存形式は v2.8.2 と同じです。</pre><h4 id="ch-33-8">v2.8.2（2026-12-01）ループと条件分岐の細かい修正</h4><pre>・入れ子のループの内側の開始フローから「ここから実行」すると、キーを
+  送った後で「[EndLoop] に対応する [Loop] がありません」と止まっていました。
+  いまは実行前に「一番外側のループ開始フローから実行してください」と
+  知らせ、1 キーも送りません。
+・[Loop] / [LoopRows] / [EndLoop] だけの行では、条件分岐欄の選択肢
+  （終了 / フローへ / この行を飛ばす）も操作できないようにしました。
+  コマンドをこれらの行に書き換えたときも、条件分岐をその場で無効にします。
+・読み込み時にこれらの行の条件分岐を無効にしたときは、お知らせを出します。
+・操作・保存形式は v2.8.1 と同じです。</pre><h4 id="ch-33-9">v2.8.1（2026-12-01）安全性の更新</h4><pre>・画像処理ライブラリ Pillow を 10.0.0 → 13.0.0 に更新しました
+  （10.0.0 には細工した画像でメモリを壊される既知の脆弱性がありました）。
+・シナリオに保存された画像は PNG だけを読み込み、大き過ぎるデータは
+  読まずにエラーにします。読めない画像の [Image] は「画像のデータを
+  読めません」と表示して止まります。
+・「注意」に、他人のシナリオ・エラー時の画面保存・操作の記録の注意を
+  加えました。
+・古い v2.6 の exe を配布フォルダから外しました。
+・操作・保存形式は v2.8 と同じです。</pre><h4 id="ch-33-10">v2.8（2026-11-30）ループ・画面の整理・アイコン</h4><pre>・ループと条件分岐
+    [Loop:N] / [LoopRows] / [EndLoop] を追加しました（旧 [Repeat] は読込時に
+    [Loop] へ自動で書き換わります）。[LoopRows] はカレント行から最終行まで
+    1 行ずつ処理し、フローをまたいでも書けます。
+    ループの中で同じループのフローへ飛んでも、ループは続きます。
+    スキップ上限に数えるのは、同じか前のフローへ戻るジャンプだけです。
+    [Loop:N] の中に [LoopRows] は置けません（最後の行を二重に入力するため）。
+・画面
+    ツールバーを「作る / 実行 / 環境」の順の 1 本にまとめ、メニューを
+    ファイル / 編集 / 実行 / ツール / ヘルプ にしました。設定もメニューから開けます。
+    「フロー制御」は「条件分岐」という名前になりました。
+    一時停止・停止のメニューに、割り当てたキーを表示します。
+・アプリのアイコンを付けました（exe・ウィンドウ・タスクバー）。
+・不具合の修正
+    記録（64bit 版で引数が切り詰められる）、一時停止からの再開
+    （停止キーの押しっぱなし・入力先の前面化）、連続実行の行の切り替え、
+    フローをまたぐ行ループの行端、送らずに試すときのカレント行、
+    ループの本体へ飛んだときのエラーなど。</pre><h4 id="ch-33-11">v2.7（2026-11-28〜29）RPA 機能の追加・画面の作り直し・軽量化</h4><pre>・新しい操作コマンド
+    マウス（[Click] [Move] [Drag] [Scroll]）、ウィンドウ（[Window]
+    [WaitWindow] [Run]）、[IME]、[WaitImageGone]、[Save] / [Load]。
+・実行の操作
+    停止キー（既定 Ctrl+Alt+F12）・一時停止キー（既定 Ctrl+Alt+F11）、
+    連続実行（最終行まで）、ステップ実行、送らずに試す、
+    指定したフローから実行、行ごとの結果と失敗した行への移動、操作の記録。
+・条件分岐
+    「データ列の値」で分岐でき、「この行を飛ばす」を選べます。
+・安全のための動き
+    書き方に誤りがある行があると、キーを 1 つも送らずに止めます
+    （以前は黙ってそこで打ち切り「完了」になっていました）。
+    人がキーボードやマウスを触ったら止めます（以前は入力先が
+    前面から外れたら止めていました）。
+    入力先は前面のウィンドウに付いていきます。開始時のウィンドウが
+    閉じてもエラーにしません。
+    Auto-Input の画面の上はクリックせず、画像検索でも自分の画面を
+    除いて探します。
+    開始時に日本語入力をオフにし、終了後にクリップボードを戻せます。
+    エラー時に画面を保存します。
+・結果の表示
+    「完了」と「終了」（[Stop]・条件分岐・最終行を越えた）を分けました。
+    終了のときはカレント行を進めません。
+・値の送り方
+    値のコマンド（["文字"] [Now] [CurrentSheet] [Table] [Data]）で
+    paste / type / key を選べるようにし、key（実際のキー打鍵）と
+    each=（1 文字ごとに Tab などを押す）を追加しました。
+    [Now] と [CurrentSheet] の既定は貼り付けから直接入力になりました。
+    [Now] の意味を「yyyy/MM/dd HH:mm」に統一しました。シート名に使う
+    ときは書式が必要です（旧い書き方は読込時に自動で書き換えます）。
+・書き方の厳密化
+    [Image] の数値（一致度・待ち時間・位置のずれ）を推測せず、範囲外は
+    エラーにしました。キーにできるのは英数字とキー名だけです。
+    コマンド・開始ホットキー・送信でキー名の表を共通にしました
+    （Return・PgUp などの別名がどこでも使えます）。
+・待ち時間
+    繰り返しの中でも、操作と操作の間に同じ待ち時間が入るようにしました。
+    UI の「フロー間隔」は「コマンド間隔」になり、フローとフローの間の
+    待ち時間（フロー間隔）を別に設定できます。
+・行の移動
+    [CurrentRowDown] などを正式な行ループの機能にしました。最終行を
+    越えると終了し、同じ行を二重に入力しません。データの行が無いときは
+    始めません。
+・画面
+    コマンドの入力補助（候補・説明）とコマンドパレットを作り直しました。
+    誤りがある行を赤く表示し、ステータスバーから該当行へ移れます。
+    条件分岐をグリッドの下の欄で直接編集できます。
+    設定画面をタブ（実行 / データ / 安全 / シナリオ・ログ）に分けました。
+    「評価値」列に、実行前でもカレント行の値を表示します。
+    シナリオメニューと最近使ったシナリオを追加しました。
+・軽量化
+    画像マッチを OpenCV から numpy へ置き換え、exe を小さくしました
+    （72.8 MB → 見込み 23〜27 MB）。
+・不具合の修正
+    最近使ったコマンドに断片が残る、ログが上限に達すると毎回全体を
+    書き直す、別スレッドから画面を触って固まることがある、
+    最前面のとき入力補助で固まる、など。</pre><h4 id="ch-33-12">v2.6（2026-11-27 取り込み）</h4><pre>・リポジトリに最初に取り込んだ版です。これより前の個別の変更記録は
+  ありません。</pre><h4 id="ch-33-13">v1.x → v2 の主な違い</h4><pre>・「データ入力モード」と「コマンド送信モード」をやめ、すべてのフローを
+  コマンドで書く形に統一しました。
+・項目列の割り当てとフロー末尾の自動貼り付けをやめ、[Table:N]（列）と
+  [Data:シート,番地]（セル）で値を書くようにしました。
+・待機列をやめ、[N]（ミリ秒）で待ち時間を書くようにしました。
+・データの選択とプレビューを右ペインに常に表示し、テーブル / シートを
+  切り替えられるようにしました。
+・設定は自動で保存します。開始ホットキーや間隔は設定ウィンドウへ
+  移しました。
+・フローを ↑↓ で入れ替えられるようにしました。
+・config.json の形式を version 3 にしました（v1 の設定は読込時に
+  自動で移行します）。</pre><h4 id="ch-33-14">前の版へ戻すとき</h4><pre>v2.8 以降で保存した config.json には [Loop] / [EndLoop] が入ります。
+v2.7 以前ではこの行を読めず、「書き方に誤りがある行」になります。
+回数を書かない [Loop]（v2.8.3 以降）は、v2.8.2 以前では読めません。
+戻す前に config.json のコピーを取っておいてください。</pre><p class="to-top"><a href="#toc">目次へ戻る</a></p></article></section></main>
+<footer>Auto-Input v3.0 利用ガイド</footer>
 </body></html>
