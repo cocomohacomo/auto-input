@@ -24,7 +24,8 @@ ROOT = Path(__file__).resolve().parent
 DIST = ROOT / "dist"
 SPEC = ROOT / "Auto-Input.spec"
 # THIRD_PARTY_NOTICES.txt は exe に含まれる第三者ソフトウェアのライセンス表示（tools/make_notices.py で作る）。
-SIDECARS = ("SPEC.md", "THIRD_PARTY_NOTICES.txt")
+# SPEC.md は開発者向けの仕様書なので配布物に含めない。
+SIDECARS = ("THIRD_PARTY_NOTICES.txt",)
 ICON = ROOT / "assets" / "app.ico"
 ICON_SCRIPT = ROOT / "tools" / "make_icon.py"
 BUILD_VENV = ROOT / ".venv-build"
@@ -134,7 +135,7 @@ def build(python: Path | str) -> int:
     if completed.returncode != 0:
         return completed.returncode
     DIST.mkdir(parents=True, exist_ok=True)
-    for obsolete in ("readme.txt", "user_guide_commands.txt"):
+    for obsolete in ("readme.txt", "user_guide_commands.txt", "SPEC.md"):
         (DIST / obsolete).unlink(missing_ok=True)
     for name in SIDECARS:
         src = ROOT / name
