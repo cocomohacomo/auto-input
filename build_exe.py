@@ -135,7 +135,7 @@ def build(python: Path | str) -> int:
     if completed.returncode != 0:
         return completed.returncode
     DIST.mkdir(parents=True, exist_ok=True)
-    for obsolete in ("readme.txt", "user_guide_commands.txt", "SPEC.md"):
+    for obsolete in ("readme.txt", "user_guide_commands.txt", "SPEC.md", "build-manifest.json"):
         (DIST / obsolete).unlink(missing_ok=True)
     for name in SIDECARS:
         src = ROOT / name

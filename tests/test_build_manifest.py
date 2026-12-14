@@ -26,7 +26,7 @@ class TestBuildManifest(unittest.TestCase):
                 patch.object(manifest, "_commit", return_value="a" * 40),
             ):
                 result = manifest.create_manifest(root)
-                output = root / "dist" / "build-manifest.json"
+                output = root / "build" / "build-manifest.json"
                 manifest.write_manifest(output, root)
             serialized = output.read_text(encoding="utf-8")
             decoded = json.loads(serialized)
@@ -46,6 +46,10 @@ class TestBuildManifest(unittest.TestCase):
             (root / "requirements.lock").write_text("example==1.0\\n", encoding="utf-8")
             with self.assertRaisesRegex(FileNotFoundError, "requirements-build.txt"):
                 manifest.create_manifest(root)
+
+    def test_manifest_is_written_outside_the_distribution_folder(self) -> None:
+        self.assertEqual(manifest.OUTPUT, manifest.ROOT / "build" / "build-manifest.json")
+        self.assertNotEqual(manifest.OUTPUT.parent, manifest.ROOT / "dist")
 
     def test_missing_git_metadata_is_allowed(self) -> None:
         with patch.object(manifest, "_commit", return_value=None):
