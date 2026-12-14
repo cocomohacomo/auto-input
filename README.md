@@ -48,6 +48,6 @@ python -m pytest -q tests
 python build_exe.py --clean-env
 ```
 
-`dist/` に Auto-Input.exe、単一の利用ガイドHTML、第三者ライセンス表示、ビルドmanifestが出力されます。Windows ではビルド後に `Auto-Input.exe --self-check` を実行します。
+`dist/` に Auto-Input.exe、単一の利用ガイドHTML、第三者ライセンス表示が出力されます。ビルドの追跡情報（manifest）は配布物に含めず、`build/build-manifest.json` に出力します。Windows ではビルド後に `Auto-Input.exe --self-check` を実行します。
 
 PyInstaller の版は `requirements-build.txt` で固定しています。

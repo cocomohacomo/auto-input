@@ -249,6 +249,7 @@ def test_packaging_ships_only_one_user_guide_html():
     assert "readme.txt" not in build_exe.SIDECARS
     assert "user_guide_commands.txt" not in build_exe.SIDECARS
     assert "SPEC.md" not in build_exe.SIDECARS
+    assert "build-manifest.json" not in build_exe.SIDECARS
     source = (ROOT / "build_exe.py").read_text(encoding="utf-8")
     # Check the platform-independent Path composition used by the build step,
     # rather than requiring a POSIX-style path literal in Windows code.

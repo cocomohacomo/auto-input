@@ -16,6 +16,8 @@ from typing import Any
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# 開発・CI 用の追跡情報なので、配布フォルダ（dist/）ではなくビルド作業フォルダに出す。
+OUTPUT = ROOT / "build" / "build-manifest.json"
 LOCK_FILES = ("requirements.lock", "requirements-build.txt")
 
 
@@ -96,7 +98,7 @@ def write_manifest(output: Path, root: Path = ROOT) -> dict[str, Any]:
 
 
 def main() -> int:
-    output = ROOT / "dist" / "build-manifest.json"
+    output = OUTPUT
     manifest = write_manifest(output)
     print(f"build manifest: {output} (schema {manifest['schema_version']})")
     return 0
