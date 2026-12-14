@@ -27,6 +27,8 @@ if TYPE_CHECKING:
     from src.gui.nav_palette import FlowFrame
 
 MAX_RECENT_LABEL = 60
+# 配布物の利用ガイド（tools/build_user_guide.py が exe の隣に作る）
+USER_GUIDE_FILE = "README.html"
 COLOR_RECORDING = "#b00020"
 
 
@@ -252,8 +254,8 @@ class AppMenuMixin(AppHost):
         menubar.add_cascade(label="ツール", menu=tools.menu)
 
         help_menu = _MenuEntries(tk.Menu(menubar, tearoff=False))
-        help_menu.command("guide", label="コマンドの使い方", command=lambda: self._open_document("user_guide_commands.txt"))
-        help_menu.command("readme", label="説明書（readme）", command=lambda: self._open_document("readme.txt"))
+        # 配布物の利用ガイドは README.html 1 つ（readme.txt・user_guide_commands.txt は原稿で配布しない）
+        help_menu.command("guide", label="利用ガイド", command=lambda: self._open_document(USER_GUIDE_FILE))
         help_menu.command(
             "licenses", label="第三者ライセンス", command=lambda: self._open_document("THIRD_PARTY_NOTICES.txt")
         )
