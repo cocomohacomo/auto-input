@@ -31,6 +31,9 @@ class ControllerHost:
         _engine: InputEngine
         _self_hwnd: int | None
         _main_thread_runner: Callable[[Callable[[], None]], None] | None
+        _background_save: bool
+        _autosave_error_shown: str | None
+        _closing: bool
         _sheet_grid_cache: dict[str, SheetGrid]
         _hotkey_listener: HotkeyListener
         _stale_hotkey_listeners: list[HotkeyListener]

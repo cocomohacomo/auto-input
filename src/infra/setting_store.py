@@ -35,6 +35,7 @@ from src.infra.hardware_keyboard import (
     normalize_step_delay_ms,
 )
 from src.infra.app_log import normalize_log_level
+from src.infra.background_writer import BackgroundWriter
 # 互換のため、変換側の公開名もここから import できるようにする。
 from src.infra.setting_schema import (  # noqa: F401
     OPTION_FIELDS,
@@ -77,6 +78,32 @@ class SettingsRepository:
         self._active: SettingFile | None = None
         self._load_warning: str | None = None
         self._config_write_blocked = False
+        # 画面から使うときだけ有効にする裏の書き込み役（enable_background_writes）。
+        self._writer: BackgroundWriter | None = None
+
+    def enable_background_writes(
+        self,
+        on_error: Callable[[OSError], None] | None = None,
+        on_success: Callable[[], None] | None = None,
+    ) -> None:
+        """以後の書き込みを裏スレッドで行う。
+
+        on_error / on_success は、裏で書き終えたとき裏スレッドから呼ばれる。
+        """
+        with self._lock:
+            if self._writer is not None:
+                self._writer.flush()
+            self._writer = BackgroundWriter(
+                lambda path, text: _atomic_write_text(path, text),
+                on_error=on_error,
+                on_success=on_success,
+                name="config-writer",
+            )
+
+    def flush_writes(self, timeout: float | None = None) -> bool:
+        """裏で待っている書き込みが終わるまで待つ。終われば True（裏書き込みが無効でも True）。"""
+        writer = self._writer
+        return True if writer is None else writer.flush(timeout)
 
     def consume_load_warning(self) -> str | None:
         """起動時に一度だけ返す設定読込の警告。"""
@@ -85,12 +112,25 @@ class SettingsRepository:
             self._load_warning = None
             return message
 
-    def _write_json(self, settings: SettingFile) -> None:
+    def _write_json(self, settings: SettingFile, *, background: bool = False) -> None:
+        """JSON にして書く。文字列化は呼び出し元のスレッドで済ませ、裏へは文字列だけ渡す。
+
+        background=True で裏書き込みが有効なら、頼んですぐ戻る（失敗は on_error へ）。
+        それ以外は書き終わるまで待ち、失敗は OSError で返す。
+        """
         if self._config_write_blocked:
             raise OSError(_CONFIG_WRITE_BLOCKED)
         payload = _settings_payload(settings)
         text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
-        _atomic_write_text(self._path_provider(), text)
+        path = self._path_provider()
+        writer = self._writer
+        if writer is None:
+            _atomic_write_text(path, text)
+        elif background:
+            writer.submit(path, text)
+        else:
+            # 裏で待っている古い内容より後に書くため、同じ書き込み役に並べて待つ。
+            writer.write_now(path, text)
 
     def _remember_corrupt_config(self, path: Path) -> None:
         """壊れた JSON を退避し、初期設定で続ける。"""
@@ -129,15 +169,21 @@ class SettingsRepository:
 
     def clear_cache(self) -> None:
         """ファイルを変更せず、インスタンス内の読込状態だけを初期化する。"""
+        # 次に読むときに古いファイルを読まないよう、裏で待っている書き込みを先に終える。
+        self.flush_writes()
         with self._lock:
             self._active = None
             self._load_warning = None
             self._config_write_blocked = False
 
     def reset_cache(self, *, delete_file: bool = True) -> None:
-        """キャッシュを初期化する。テスト向けの既定動作は従来どおりファイルも削除。"""
+        """キャッシュを初期化する。テスト向けの既定動作は従来どおりファイルも削除。
+
+        裏書き込みも終えてから無効に戻す（次のテストへ持ち越さない）。
+        """
         with self._lock:
             self.clear_cache()
+            self._writer = None
             if delete_file:
                 try:
                     path = self._path_provider()
@@ -165,9 +211,14 @@ class SettingsRepository:
         commands: list[str],
         *,
         options: dict[str, object] | None = None,
+        background: bool = False,
         **changes: Any,
     ) -> None:
-        """このリポジトリの config.json を UTF-8 で保存する。"""
+        """このリポジトリの config.json を UTF-8 で保存する。
+
+        background=True は編集のたびの自動保存用。裏書き込みが有効なら書き込みを頼んで
+        すぐ戻り、メモリ上の設定（load_settings が返す内容）は先に新しくする。
+        """
         unknown = sorted(set(changes) - set(_FIELD_NORMALIZERS))
         if unknown:
             raise TypeError(
@@ -206,7 +257,7 @@ class SettingsRepository:
                 )
             if self._config_write_blocked:
                 raise OSError(_CONFIG_WRITE_BLOCKED)
-            self._write_json(candidate)
+            self._write_json(candidate, background=background)
             self._active = candidate
 
     def replace_settings(self, settings: SettingFile) -> None:
@@ -457,6 +508,7 @@ def save_settings(
     commands: list[str],
     *,
     options: dict[str, object] | None = None,
+    background: bool = False,
     **changes: Any,
 ) -> None:
     """既定リポジトリへの互換ファサード。"""
@@ -466,8 +518,22 @@ def save_settings(
         command_interval_ms,
         commands,
         options=options,
+        background=background,
         **changes,
     )
+
+
+def enable_background_writes(
+    on_error: Callable[[OSError], None] | None = None,
+    on_success: Callable[[], None] | None = None,
+) -> None:
+    """既定リポジトリの書き込みを裏スレッドで行う（画面から使うとき）。"""
+    _default_repository.enable_background_writes(on_error, on_success)
+
+
+def flush_writes(timeout: float | None = None) -> bool:
+    """既定リポジトリの裏書き込みが終わるまで待つ。"""
+    return _default_repository.flush_writes(timeout)
 
 
 def scenario_json_text(settings: SettingFile | None = None) -> str:

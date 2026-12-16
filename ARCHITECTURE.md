@@ -214,6 +214,17 @@ input_router.execute_token
 
 複数インスタンスはパス・キャッシュ・警告・書込禁止状態を共有しない。schema v3 の変換、破損 config の非上書き退避、読込不能時の保存停止は従来どおり維持する。実装検証は Linux / Windows CI の両方が成功してから完了とする。
 
+## Background saving（保存で画面を止めない）
+
+`config.json` は編集のたびに保存する。exe や設定の置き場所が共有フォルダ・同期フォルダで、ウイルス対策のスキャンも入ると、1 回の書き込みに数百ミリ秒から数秒かかる。これを画面スレッドで行うと、そのたびに画面が固まる。
+
+- `src/infra/background_writer.py` の `BackgroundWriter` が、1 本の裏スレッドで書き込みを順に行う。まだ書いていない依頼は最新の 1 件だけ残すので、連続した編集は 1〜2 回の書き込みにまとまる。
+- `SettingsRepository.enable_background_writes()` で有効にする。GUI が `AppController.set_main_thread_runner()` を呼んだときに有効になり、テストや GUI なしの利用では従来どおり同期で書く。
+- `save_settings(..., background=True)`（自動保存）は JSON の文字列化までを呼び出し元で済ませ、書き込みを頼んですぐ戻る。メモリ上の設定（`load_settings`）は先に新しくする。
+- 同期の保存（終了時の `try_save(force=True)`、シナリオ取り込みの `replace_settings`）も同じ書き込み役に並べて書き終わりを待つ。裏で待っている古い内容に上書きされない。
+- 裏で失敗したときは画面スレッドへ渡して知らせる。同じ失敗は 1 回だけダイアログに出し、あとはステータスバーに出す。一度保存できたら、次の失敗はまた知らせる。
+- シナリオのエクスポートは、メモリ上の設定から JSON を作る（`config.json` の書き終わりを待たない）。書き出し先への書き込みも裏スレッドで行い、終わったら画面スレッドで結果を出す。
+
 ## Atomic file replacement（設定・シナリオ保存）
 
 `src/infra/setting_store.py` の `_atomic_write_text` は、保存先と同じディレクトリに `tempfile.mkstemp` で一意な一時ファイルを排他的に作る。テキストはUTF-8で書き、flushしてハンドルを閉じてから `os.replace` する。固定名 `<name>.tmp` を使わないため、複数writerが同じ一時ファイルを共有せず、既存の固定名ファイルも上書きしない。
