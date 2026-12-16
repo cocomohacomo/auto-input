@@ -14,6 +14,7 @@ from tkinter import filedialog, messagebox, ttk
 from src.gui.app_host import AppHost
 from src.infra import fs_safe
 from src.infra.setting_store import atomic_write_text
+from src.messages import SCENARIO_EXPORTED, SCENARIO_EXPORTING, SCENARIO_EXPORT_WRITE_FAILED
 from src.gui.image_template_manager import ImageTemplateManager
 from src.gui.settings_dialog import SettingsDialog, SettingsForm
 
@@ -214,16 +215,41 @@ class AppDialogsMixin(AppHost):
                 parent=parent,
             )
             return
-        try:
-            atomic_write_text(Path(path), text)
-        except OSError as exc:
-            messagebox.showerror(
-                "シナリオのエクスポート",
-                f"ファイルを保存できません。{fs_safe.access_error_reason(exc) or ''} ({exc})",
-                parent=parent,
-            )
-            return
-        self.controller.remember_scenario(path)
+        self._write_export_in_background(parent, Path(path), text)
+
+    def _write_export_in_background(self, parent: tk.Misc, target: Path, text: str) -> None:
+        """書き出し先への書き込みを裏で行い、終わったら画面スレッドで結果を出す。
+
+        共有フォルダなどでは書き込みに数秒かかることがあり、画面スレッドで書くとその間固まる。
+        """
+        self.controller.state.status_message = f"{SCENARIO_EXPORTING}: {target.name}"
+        self.controller.notify_change()
+
+        def finish(error: OSError | None) -> None:
+            if not self._ui_alive():
+                return
+            owner = parent if _exists(parent) else self.root
+            if error is not None:
+                self.controller.state.status_message = ""
+                self.controller.notify_change()
+                messagebox.showerror(
+                    "シナリオのエクスポート",
+                    f"{SCENARIO_EXPORT_WRITE_FAILED}{fs_safe.access_error_reason(error) or ''} ({error})",
+                    parent=owner,
+                )
+                return
+            self.controller.state.status_message = f"{SCENARIO_EXPORTED}: {target.name}"
+            self.controller.remember_scenario(str(target))
+
+        def work() -> None:
+            error: OSError | None = None
+            try:
+                atomic_write_text(target, text)
+            except OSError as exc:
+                error = exc
+            self._call_on_main(lambda: finish(error), important=True)
+
+        threading.Thread(target=work, name="scenario-export", daemon=True).start()
 
     def _settings_form(self) -> SettingsForm:
         """現在の状態から設定ウィンドウの表示値を作る。"""
@@ -259,3 +285,11 @@ class AppDialogsMixin(AppHost):
             on_import=self._import_scenario,
             on_export=self._export_scenario,
         )
+
+
+def _exists(widget: tk.Misc) -> bool:
+    """ウィジェットがまだ在るか（閉じた設定画面を親にしない）。"""
+    try:
+        return bool(widget.winfo_exists())
+    except tk.TclError:
+        return False

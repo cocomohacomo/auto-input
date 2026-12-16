@@ -84,10 +84,12 @@ class SettingsMixin(ControllerHost):
         if notices:
             self.pending_error = "\n\n".join(notices)
 
-    def try_save(self, *, force: bool = False) -> str | None:
+    def try_save(self, *, force: bool = False, background: bool = False) -> str | None:
         """設定を保存する。成功時 None、失敗時メッセージ。
 
         実行中は既定で保存しない。終了時は force=True で永続化する。
+        background=True（編集のたびの自動保存）は、画面から使うとき裏スレッドで書き、
+        書き終わりを待たない。裏での失敗は _on_background_save_error で知らせる。
         """
         if self.state.is_inputting and not force:
             return None
@@ -101,14 +103,12 @@ class SettingsMixin(ControllerHost):
                 data_file=self.state.excel_path,
                 recent_nav_tokens=setting_store.get_recent_nav_tokens(),
                 options={name: getattr(self.state, name) for name in OPTION_FIELDS},
+                background=background,
                 **changes,
             )
             return None
         except OSError as exc:
-            reason = fs_safe.access_error_reason(exc)
-            if reason:
-                return f"{CONFIG_SAVE_ERROR}{reason}。（{exc}）"
-            return f"{CONFIG_SAVE_ERROR} ({exc})"
+            return _save_error_message(exc)
 
     def set_always_on_top(self, enabled: bool) -> None:
         """最前面固定の ON/OFF。"""
@@ -217,7 +217,8 @@ class SettingsMixin(ControllerHost):
         """現在の config.json と同じ JSON を返す。"""
         if self.state.is_inputting:
             return None, SCENARIO_EXPORT_BLOCKED_RUNNING
-        error = self.try_save()
+        # 書き出す内容はメモリ上の設定から作る。config.json の保存は裏に任せ、書き終わりを待たない。
+        error = self.try_save(background=True)
         if error:
             return None, error
         return setting_store.scenario_json_text(), None
@@ -284,11 +285,42 @@ class SettingsMixin(ControllerHost):
         self.apply_hotkey()
         return None
 
-    def _autosave(self) -> None:
-        err = self.try_save()
-        if not err:
-            self._autosave_error_shown = None
+    def _enable_background_save(self) -> None:
+        """自動保存を裏スレッドで行う（画面から使うとき。set_main_thread_runner から呼ぶ）。"""
+
+        def on_error(exc: OSError) -> None:
+            # 裏スレッドから呼ばれる。画面の状態は画面スレッドで変える。
+            message = _save_error_message(exc)
+            self._schedule_main(lambda: self._on_background_save_error(message), important=True)
+
+        def on_success() -> None:
+            # bound method には目印を付けられないので lambda で包む。
+            self._schedule_main(lambda: self._on_background_save_ok(), key="config-save-ok")
+
+        self._background_save = True
+        setting_store.enable_background_writes(on_error, on_success)
+
+    def _on_background_save_ok(self) -> None:
+        """裏で保存できたとき（画面スレッド）。次に失敗したら、また画面で知らせる。"""
+        self._autosave_error_shown = None
+
+    def _on_background_save_error(self, message: str) -> None:
+        """裏で保存に失敗したとき（画面スレッド）。"""
+        if self._closing:
             return
+        self._report_autosave_error(message)
+        self.notify_change()
+
+    def _autosave(self) -> None:
+        err = self.try_save(background=True)
+        if not err:
+            # 裏で書くときは、書き終えた結果（_on_background_save_ok / _error）で決める。
+            if not self._background_save:
+                self._autosave_error_shown = None
+            return
+        self._report_autosave_error(err)
+
+    def _report_autosave_error(self, err: str) -> None:
         # 保存できないフォルダ（アクセス権が無いなど）では編集のたびに失敗する。
         # 同じ失敗は 1 回だけ画面で知らせ、あとはステータスバーに出す。
         if err == getattr(self, "_autosave_error_shown", None):
@@ -296,3 +328,11 @@ class SettingsMixin(ControllerHost):
             return
         self._autosave_error_shown = err
         self.pending_error = err
+
+
+def _save_error_message(exc: OSError) -> str:
+    """保存できなかったときの表示文。"""
+    reason = fs_safe.access_error_reason(exc)
+    if reason:
+        return f"{CONFIG_SAVE_ERROR}{reason}。（{exc}）"
+    return f"{CONFIG_SAVE_ERROR} ({exc})"

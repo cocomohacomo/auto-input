@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import pathlib
 import tempfile
+import time
 import tkinter as tk
 import unittest
 from types import SimpleNamespace
@@ -56,6 +57,16 @@ class _AppCase(unittest.TestCase):
     def pump(self, times: int = 6) -> None:
         for _ in range(times):
             self.root.update()
+
+    def export_and_wait(self, name: str, path: pathlib.Path) -> None:
+        """書き出しは裏で書くので、「最近使ったシナリオ」に入る（書き終えた）まで画面を回す。"""
+        with patch("src.gui.app_dialogs.filedialog.asksaveasfilename", return_value=str(path)):
+            self.app._export_scenario(self.root, name)
+        deadline = time.monotonic() + 5
+        while str(path) not in self.controller.state.recent_scenarios and time.monotonic() < deadline:
+            self.root.update()
+            time.sleep(0.01)
+        self.assertIn(str(path), self.controller.state.recent_scenarios, "書き出しが終わらない")
 
     def commands(self) -> list[str]:
         return list(self.controller.state.commands)
@@ -269,10 +280,7 @@ class TestScenarioFiles(_AppCase):
         self.controller.set_command(0, "[Tab],[Table:1,date,type]")
         self.pump()
         path = pathlib.Path(tempfile.mkdtemp()) / "scenario.json"
-        with patch("src.gui.app_dialogs.filedialog.asksaveasfilename", return_value=str(path)), patch(
-            "src.gui.app_dialogs.messagebox.showinfo"
-        ):
-            self.app._export_scenario(self.root, "テスト")
+        self.export_and_wait("テスト", path)
         self.assertTrue(path.is_file())
         self.controller.set_command(0, "[Esc]")
         with patch("src.gui.app_dialogs.filedialog.askopenfilename", return_value=str(path)), patch(
@@ -282,6 +290,26 @@ class TestScenarioFiles(_AppCase):
         self.pump()
         self.assertEqual(self.commands()[0], "[Tab],[Table:1,date,type]")
         self.assertIn(str(path), self.controller.state.recent_scenarios)
+
+    def test_export_write_failure_is_reported_without_freezing(self) -> None:
+        path = pathlib.Path(tempfile.mkdtemp()) / "denied.json"
+
+        def slow_denied(_path: pathlib.Path, _text: str) -> None:
+            time.sleep(0.3)
+            raise PermissionError(13, "denied")
+
+        with patch("src.gui.app_dialogs.filedialog.asksaveasfilename", return_value=str(path)), patch(
+            "src.gui.app_dialogs.atomic_write_text", side_effect=slow_denied
+        ), patch("src.gui.app_dialogs.messagebox.showerror") as error:
+            started = time.monotonic()
+            self.app._export_scenario(self.root, "失敗")
+            self.assertLess(time.monotonic() - started, 0.25, "書き込みの終わりを画面スレッドで待たない")
+            deadline = time.monotonic() + 5
+            while not error.called and time.monotonic() < deadline:
+                self.root.update()
+                time.sleep(0.01)
+        error.assert_called_once()
+        self.assertNotIn(str(path), self.controller.state.recent_scenarios)
 
     def test_unreadable_scenario_is_reported(self) -> None:
         path = pathlib.Path(tempfile.mkdtemp()) / "broken.json"
@@ -296,10 +324,7 @@ class TestScenarioFiles(_AppCase):
         self.controller.set_command(0, '[Run:"notepad.exe"],[Enter]')
         self.pump()
         path = pathlib.Path(tempfile.mkdtemp()) / "launch.json"
-        with patch("src.gui.app_dialogs.filedialog.asksaveasfilename", return_value=str(path)), patch(
-            "src.gui.app_dialogs.messagebox.showinfo"
-        ):
-            self.app._export_scenario(self.root, "起動あり")
+        self.export_and_wait("起動あり", path)
         self.controller.set_command(0, "[Esc]")
         # 自分で書き出したものは「最近使ったシナリオ」に入り確認を省くので、人から受け取った想定で外す。
         self.controller.state.recent_scenarios.clear()
