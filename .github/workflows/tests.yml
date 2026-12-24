@@ -44,10 +44,14 @@ jobs:
         run: |
           python -c "import build_exe,subprocess; p=build_exe.prepare_clean_env(); subprocess.run([str(p), 'tools/write_build_manifest.py'], check=True)"
           python -c "import hashlib,json,os,pathlib; m=json.loads(pathlib.Path('build/build-manifest.json').read_text(encoding='utf-8')); assert m['schema_version']==1; assert m['source_commit']==os.environ['GITHUB_SHA']; assert m['python']['version']=='3.12.10'; assert m['lockfiles']['requirements.lock']==hashlib.sha256(pathlib.Path('requirements.lock').read_bytes()).hexdigest(); assert m['lockfiles']['requirements-build.txt']==hashlib.sha256(pathlib.Path('requirements-build.txt').read_bytes()).hexdigest(); assert m['reproducibility']['bit_for_bit_binary_reproducibility_claimed'] is False"
+      # 除外している脆弱性（修正版が出たら依存を更新し、ここから外す）:
+      # - GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940（Pillow 13.0.0、修正版なし）:
+      #   ImageMath の整数の割り算・余りで、細工した TIFF の値を -1 で割るとクラッシュする。
+      #   Auto-Input は ImageMath を使わず、画像は PNG に限って開く（src/infra/image_codec.py）ので該当しない。
       - name: Known vulnerabilities in pinned runtime dependencies
-        run: pip-audit -r requirements.lock --no-deps --disable-pip --progress-spinner off
+        run: pip-audit -r requirements.lock --no-deps --disable-pip --progress-spinner off --ignore-vuln GHSA-rr9w-vmjp-9cg9
       - name: Known vulnerabilities in build dependency graph
-        run: pip-audit -r requirements-build.txt --progress-spinner off
+        run: pip-audit -r requirements-build.txt --progress-spinner off --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   windows:
     # 実際の Win32 API で動かす（判定に使う）。Actions の Windows はサーバー版で、仮想デスクトップは
