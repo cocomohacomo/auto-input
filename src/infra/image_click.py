@@ -27,7 +27,7 @@ from src.infra.image_match.win32_capture import (
     match_click_screen_xy,
     virtual_screen_rect,
 )
-from src.infra.image_match.ncc_engine import get_image_match_engine
+from src.infra.image_match import get_image_match_engine
 from src.infra.image_match.runner import (
     ImageMatchBusy,
     locate_timeout_for,

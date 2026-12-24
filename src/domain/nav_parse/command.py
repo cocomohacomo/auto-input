@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import lru_cache
 from enum import Enum
 
 from src.domain.key_chord import is_chord_token, parse_chord_token
@@ -104,8 +105,13 @@ class Command:
         )
 
 
+@lru_cache(maxsize=4096)
 def to_command(token: str) -> Command:
-    """内部トークン → Command。判定の順番は実行エンジンの分岐と同じ。"""
+    """内部トークン → Command。判定の順番は実行エンジンの分岐と同じ。
+
+    結果はトークンの文字列だけで決まり、Command は変更できない（frozen）ので、
+    同じトークンの結果は覚えて使い回す（実行中は 1 行ごとに同じトークンを何度も解析するため）。
+    """
     inner, _prefix_mode = split_send_mode(token)
     mode = value_send_mode(token)
     each = value_send_each(token)

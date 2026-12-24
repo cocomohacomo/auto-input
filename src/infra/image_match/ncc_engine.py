@@ -18,6 +18,7 @@ OpenCV の matchTemplate(TM_CCOEFF_NORMED) と同じ式を numpy の FFT で計�
 from __future__ import annotations
 
 import hashlib
+from collections import OrderedDict
 import os
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -106,7 +107,9 @@ class _Screen:
         self.spectrum = np.fft.rfft2(pixels, s=self.fft_shape)
         # 積分画像（先頭に 0 の行・列を足す）。
         self.sum1 = _integral(pixels)
-        self.sum2 = _integral(pixels * pixels)
+        squared = pixels * pixels
+        self.sum2 = _integral(squared)
+        del squared
 
     def window_sums(self, sat: np.ndarray, th: int, tw: int) -> np.ndarray:
         """各位置の th×tw 窓の合計（積分画像から、縦・横の差を 1 回ずつ）。"""
@@ -117,9 +120,11 @@ class _Screen:
 
 
 def _integral(values: np.ndarray) -> np.ndarray:
+    # 行方向（連続したメモリ）を先に足すと、列方向を先に足すより約 2 倍速い。
+    # 画素とその 2 乗は整数なので、足す順番を変えても結果は同じ（2^53 未満で丸めが無い）。
     sat = np.zeros((values.shape[0] + 1, values.shape[1] + 1), dtype=np.float64)
-    np.cumsum(values, axis=0, out=sat[1:, 1:])
-    np.cumsum(sat[1:, 1:], axis=1, out=sat[1:, 1:])
+    np.cumsum(values, axis=1, out=sat[1:, 1:])
+    np.cumsum(sat[1:, 1:], axis=0, out=sat[1:, 1:])
     return sat
 
 
@@ -143,9 +148,14 @@ def match_template_ccoeff_normed(
     # 横方向の変換はその th 行だけで済ませる。
     fft_h, fft_w = screen.fft_shape
     spectrum = np.fft.fft(np.fft.rfft(centered, n=fft_w, axis=1), n=fft_h, axis=0)
+    del centered
     if abort_check is not None:
         abort_check()
-    numerator = np.fft.irfft2(screen.spectrum * np.conj(spectrum), s=screen.fft_shape)
+    # 画面と同じ大きさの複素配列を増やさないよう、共役と掛け算はその場で行う。
+    np.conjugate(spectrum, out=spectrum)
+    spectrum *= screen.spectrum
+    numerator = np.fft.irfft2(spectrum, s=screen.fft_shape)
+    del spectrum
     numerator = numerator[:rows, :cols]
     if abort_check is not None:
         abort_check()
@@ -155,12 +165,18 @@ def match_template_ccoeff_normed(
     s1 *= s1
     s1 /= area
     window_var -= s1
+    del s1
     np.maximum(window_var, 0.0, out=window_var)
     denom = np.sqrt(window_var, out=window_var)
     denom *= templ_norm
-    result = numerator / np.maximum(denom, _EPSILON)
-    # |分子| ≥ 分母（平らな窓・丸め誤差）の位置だけ OpenCV と同じ扱いにする。まれなので個別に直す。
-    suspect = np.abs(result) >= 1.0
+    # |分子| ≥ 分母（平らな窓・丸め誤差）の位置は、割る前の値で OpenCV と同じ扱いにする。
+    # まれなので、その位置の値だけ取り出しておく（割り算は分子の配列の上でその場で行う）。
+    # 割った値の絶対値が 1 以上 ⇔ |分子| ≥ max(分母, ε)。
+    magnitude_all = np.abs(numerator)
+    suspect = magnitude_all >= denom
+    suspect &= magnitude_all >= _EPSILON
+    del magnitude_all
+    fixed: np.ndarray | None = None
     if suspect.any():
         num = numerator[suspect]
         den = denom[suspect]
@@ -171,6 +187,10 @@ def match_template_ccoeff_normed(
                 num / np.where(den > 0, den, 1.0),
                 np.where(magnitude < den * 1.125, np.sign(num), 0.0),
             )
+    np.maximum(denom, _EPSILON, out=denom)
+    result = np.divide(numerator, denom, out=numerator)
+    del denom
+    if fixed is not None:
         result[suspect] = fixed
     return result
 
@@ -180,10 +200,16 @@ class ImageMatchEngine:
 
     _SCALES = MATCH_SCALES
 
+    # 拡大縮小済みテンプレートを覚えておく画像の数。シナリオは数枚の画像を交互に探すことが多い。
+    # 1 枚あたり 16 倍率で、元画像の数十倍程度（小さなボタン画像なら数 MB 未満）。
+    _PREPARED_CACHE_SIZE = 8
+
     def __init__(self) -> None:
         self._prepared_image: Image.Image | None = None
-        self._prepared_key: tuple[tuple[int, int], bytes] | None = None
-        self._prepared: list[tuple[float, np.ndarray]] = []
+        self._prepared_cache: OrderedDict[
+            tuple[tuple[int, int], bytes],
+            list[tuple[float, np.ndarray]],
+        ] = OrderedDict()
 
     def _template_variants(
         self,
@@ -200,10 +226,12 @@ class ImageMatchEngine:
         # RGB 変換後の画素で識別し、P モード等のパレット差も正しく反映する。
         fingerprint = hashlib.blake2b(gray.tobytes(), digest_size=16).digest()
         cache_key = (gray.size, fingerprint)
-        if self._prepared_key == cache_key and self._prepared:
+        cached = self._prepared_cache.get(cache_key)
+        if cached:
+            self._prepared_cache.move_to_end(cache_key)
             gray.close()
             self._prepared_image = template
-            return self._prepared
+            return cached
         prepared: list[tuple[float, np.ndarray]] = []
         for scale in self._SCALES:
             if abort_check is not None:
@@ -214,8 +242,9 @@ class ImageMatchEngine:
         if abort_check is not None:
             abort_check()
         self._prepared_image = template
-        self._prepared_key = cache_key
-        self._prepared = prepared
+        self._prepared_cache[cache_key] = prepared
+        while len(self._prepared_cache) > self._PREPARED_CACHE_SIZE:
+            self._prepared_cache.popitem(last=False)
         return prepared
 
     def locate(
@@ -331,11 +360,11 @@ def _estimate_worker_memory_bytes(height: int, width: int) -> int:
     fft_h, fft_w = _fast_len(height), _fast_len(width)
     fft_spectrum = fft_h * (fft_w // 2 + 1) * np.dtype(np.complex128).itemsize
     fft_result = fft_h * fft_w * np.dtype(np.float64).itemsize
-    # numerator/result/window sums と NumPy の式評価時の一時領域を見込む。
-    window_arrays = height * width * np.dtype(np.float64).itemsize * 5
-    # Include FFT implementation workspaces, expression temporaries and allocator
-    # overhead. This remains a conservative planning estimate, not an RSS limit.
-    return int((fft_spectrum + fft_result + window_arrays) * 1.5)
+    # 相関（分子）の上で割り算までその場で行うので、同時に要る窓統計の配列は 2 枚
+    # （窓の合計・分散）と、絶対値の一時配列が入れ替わりで 1 枚。4K の実測は約 250 MB。
+    window_arrays = height * width * np.dtype(np.float64).itemsize * 2
+    # FFT の作業領域・アロケータの断片化の分として 25% 上乗せする（RSS の上限ではない）。
+    return int((fft_spectrum + fft_result + window_arrays) * 1.25)
 
 
 def _worker_count(

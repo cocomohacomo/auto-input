@@ -9,7 +9,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from src.controller.host import ControllerHost
-from src.domain.models import DATA_VIEW_SHEET, DATA_VIEW_TABLE, SheetGrid
+from collections.abc import Sequence
+
+from src.domain.models import DATA_VIEW_SHEET, DATA_VIEW_TABLE, ExcelData, SheetGrid
 from src.domain.scope import flow_requires_cell_data, flow_requires_column_data
 from src.infra import fs_safe
 from src.infra.setting_schema import normalize_data_file_path
@@ -21,7 +23,6 @@ from src.messages import (
     DATA_NO_SHEET,
     NO_HEADER,
 )
-from src.services.data_reader import read_data, sheet_grid_from_table
 
 
 # 行ごとの結果（A5）の表示名
@@ -271,3 +272,19 @@ class DataSessionMixin(ControllerHost):
         if grid is not None:
             self._sheet_grid_cache[sheet] = grid
         return grid
+
+
+# data_reader は openpyxl（と numpy）を読み込むので、データを開くときまで読み込まない（起動を速くする）。
+# テストが差し替えられるよう、名前はこのモジュールに置く。
+def read_data(path: str | Path) -> ExcelData:
+    """データファイルを読む（src.services.data_reader.read_data）。"""
+    from src.services.data_reader import read_data as _read_data
+
+    return _read_data(path)
+
+
+def sheet_grid_from_table(headers: list[str], rows: Sequence[list[str]], *, name: str = "CSV") -> SheetGrid:
+    """表データからシート表示を作る（src.services.data_reader.sheet_grid_from_table）。"""
+    from src.services.data_reader import sheet_grid_from_table as _sheet_grid_from_table
+
+    return _sheet_grid_from_table(headers, rows, name=name)

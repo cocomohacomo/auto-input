@@ -431,14 +431,22 @@ def nav_line_error(line: str) -> NavValidationResult | None:
 
     誤りかどうかは文字列だけで決まるので、同じ文字列の結果は覚えておく
     （画面を更新するたびに全フローを調べるため）。画像コマンドは登録済みの画像のラベルで
-    解釈が変わるので、毎回調べる。
+    解釈が変わるので、ラベルの世代番号（providers.image_label_generation）も鍵に入れる。
     """
     text = line.strip()
     if not text:
         return None
     if "image" in text.casefold():
-        return _line_error(text)
+        from src.domain.nav_parse.providers import image_label_generation
+
+        return _image_line_error_cached(text, image_label_generation())
     return _line_error_cached(text)
+
+
+@lru_cache(maxsize=1024)
+def _image_line_error_cached(text: str, _label_generation: int) -> NavValidationResult | None:
+    """画像コマンドの行。ラベルの世代番号が変わったら調べ直す。"""
+    return _line_error(text)
 
 
 @lru_cache(maxsize=4096)

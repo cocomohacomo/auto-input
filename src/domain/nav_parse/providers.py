@@ -6,6 +6,9 @@ from collections.abc import Callable
 
 _data_name_provider: Callable[[int], str | None] = lambda _data_id: None
 _image_label_provider: Callable[[str], str | None] = lambda _template_id: None
+# 画像のラベルが変わるたびに増やす番号。画像コマンドの解析結果はラベルで変わりうるので、
+# 解析結果を覚えるときはこの番号も鍵に入れる（ラベルが変わったら覚え直す）。
+_image_label_generation = 0
 
 
 def set_nav_label_providers(
@@ -19,6 +22,7 @@ def set_nav_label_providers(
         _data_name_provider = data_name
     if image_label is not None:
         _image_label_provider = image_label
+        notify_image_labels_changed()
 
 
 def reset_nav_label_providers() -> None:
@@ -26,6 +30,18 @@ def reset_nav_label_providers() -> None:
     global _data_name_provider, _image_label_provider
     _data_name_provider = lambda _data_id: None
     _image_label_provider = lambda _template_id: None
+    notify_image_labels_changed()
+
+
+def notify_image_labels_changed() -> None:
+    """画像テンプレート（ラベル）を変えたときに呼ぶ。画像コマンドの解析結果を覚え直させる。"""
+    global _image_label_generation
+    _image_label_generation += 1
+
+
+def image_label_generation() -> int:
+    """画像のラベルの世代番号（変わるたびに増える）。"""
+    return _image_label_generation
 
 
 def lookup_data_name(data_id: int) -> str | None:

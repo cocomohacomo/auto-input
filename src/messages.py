@@ -189,3 +189,4 @@ SCENARIO_EXPORT_BLOCKED_RUNNING = "実行中はシナリオを書き出せませ
 SCENARIO_EXPORTING = "シナリオを書き出しています"
 SCENARIO_EXPORTED = "シナリオを書き出しました"
 SCENARIO_EXPORT_WRITE_FAILED = "ファイルを保存できません。"
+XLSX_CHANGED_AFTER_LOAD = "Excelファイルが読み込み後に変更されました。読み込み直してください。"

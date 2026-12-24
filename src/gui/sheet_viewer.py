@@ -5,7 +5,7 @@ from __future__ import annotations
 import tkinter as tk
 from collections.abc import Callable
 
-from openpyxl.utils import get_column_letter
+from src.domain.cell_value import column_letter as get_column_letter
 from tksheet import Sheet
 
 from src.domain.models import SheetGrid
