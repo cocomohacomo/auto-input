@@ -807,14 +807,22 @@ def _parse_caret_stream(text: str) -> list[str]:
 
 def parse_nav_commands(line: str) -> list["Command"]:
     """1 行分を型付きCommandへ解析する。文字列token APIの内部正規形。"""
-    from src.domain.nav_parse.command import to_commands
-
     text = line.strip()
     if not text:
         return []
     if "image" in text.casefold():
-        return to_commands(_parse_text(text))
+        # 画像コマンドは登録済みの画像のラベルで解釈が変わるので、ラベルの世代番号も鍵にする。
+        from src.domain.nav_parse.providers import image_label_generation
+
+        return list(_parse_image_commands_cached(text, image_label_generation()))
     return list(_parse_commands_cached(text))
+
+
+@lru_cache(maxsize=1024)
+def _parse_image_commands_cached(text: str, _label_generation: int) -> tuple["Command", ...]:
+    from src.domain.nav_parse.command import to_commands
+
+    return tuple(to_commands(_parse_text(text)))
 
 
 @lru_cache(maxsize=4096)

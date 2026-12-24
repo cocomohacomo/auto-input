@@ -12,7 +12,7 @@ from src.controller import nav_lists
 from src.domain.image_template import ImageTemplate, MAX_IMAGE_TEMPLATES
 from src.domain.flow_control import FlowControl, format_flow_control_summary
 from src.domain.loop_control import is_loop_marker_command
-from src.domain.nav_parse import nav_line_error, normalize_nav_line
+from src.domain.nav_parse import nav_line_error, normalize_nav_line, notify_image_labels_changed
 from src.domain.scope import header_name_to_data_id, is_blank_command
 from src.messages import NAV_PARSE_WARNING
 
@@ -321,6 +321,8 @@ class FlowEditingMixin(ControllerHost):
         if self.state.is_inputting:
             return
         self.state.image_templates = templates[:MAX_IMAGE_TEMPLATES]
+        # 画像のラベルで画像コマンドの解析結果が変わりうるので、覚えた結果を使わせない。
+        notify_image_labels_changed()
         self._autosave()
         self.notify_change()
 

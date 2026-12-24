@@ -6,11 +6,24 @@ from dataclasses import dataclass
 from datetime import date, datetime, time
 from typing import Final
 
-from openpyxl.utils.datetime import (
-    CALENDAR_WINDOWS_1900,
-    from_excel,
-    to_excel,
-)
+# Excel の 1900 年方式の起点（openpyxl.utils.datetime.CALENDAR_WINDOWS_1900 と同じ値）。
+# openpyxl は読み込みに時間とメモリがかかる（numpy も連れてくる）ので、
+# シリアル値の変換が要るときにだけ読み込む（起動を速くする）。
+CALENDAR_WINDOWS_1900: Final = datetime(1899, 12, 30)
+
+
+def to_excel(value: object, epoch: datetime = CALENDAR_WINDOWS_1900) -> float:
+    """日時 → Excel のシリアル値（openpyxl の変換をそのまま使う）。"""
+    from openpyxl.utils.datetime import to_excel as _to_excel
+
+    return _to_excel(value, epoch=epoch)
+
+
+def from_excel(value: float, epoch: datetime = CALENDAR_WINDOWS_1900) -> object:
+    """Excel のシリアル値 → 日時（openpyxl の変換をそのまま使う）。"""
+    from openpyxl.utils.datetime import from_excel as _from_excel
+
+    return _from_excel(value, epoch=epoch)
 
 VALUE_KIND_DISPLAY: Final = "display"
 VALUE_KINDS: Final = frozenset({
@@ -33,9 +46,13 @@ _DATE_STRING_FORMATS: Final = (
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CellRaw:
-    """セルの生値と Excel 表示書式。"""
+    """セルの生値と Excel 表示書式。
+
+    表のセルの数だけ作る（2 万行 × 25 列なら 50 万個）ので、__dict__ を持たない slots にして
+    1 個あたりのメモリを抑える。
+    """
 
     value: object = None
     number_format: str = ""
@@ -220,3 +237,14 @@ def _serial_text(value: float) -> str:
         return str(int(round(value)))
     text = f"{value:.10f}".rstrip("0").rstrip(".")
     return text
+
+
+def column_letter(index: int) -> str:
+    """1 始まりの列番号 → Excel の列記号（1 → A、27 → AA。openpyxl の get_column_letter と同じ）。"""
+    if not 1 <= index <= 18278:
+        raise ValueError(f"Invalid column index {index}")
+    letters = ""
+    while index:
+        index, remainder = divmod(index - 1, 26)
+        letters = chr(65 + remainder) + letters
+    return letters

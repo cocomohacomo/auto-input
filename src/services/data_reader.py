@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import csv
+import re
+import threading
 import zipfile
 from bisect import bisect_right
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
-import xml.etree.ElementTree as ET
 from typing import Any
 
-from openpyxl import Workbook, load_workbook
+from openpyxl import Workbook
 from openpyxl.utils import range_boundaries
 from openpyxl.utils.cell import coordinate_to_tuple
 from openpyxl.utils.datetime import (
@@ -34,7 +35,7 @@ from src.domain.models import (
     ExcelData,
     SheetGrid,
 )
-from src.messages import XLS_XLRD_REQUIRED
+from src.messages import XLS_XLRD_REQUIRED, XLSX_CHANGED_AFTER_LOAD
 
 try:
     import xlrd
@@ -459,8 +460,21 @@ MAX_XLS_SHEETS = 128
 MAX_XLS_CELLS = 10_000_000
 
 
+_XLSX_CELL_TAG = re.compile(rb"<(?:[A-Za-z_][\w.-]*:)?c[\s>/]")
+_XLSX_DIMENSION_TAG = re.compile(
+    rb"<(?:[A-Za-z_][\w.-]*:)?dimension\b[^>]*?\bref\s*=\s*[\"']([^\"']*)[\"']",
+)
+_XLSX_SCAN_CHUNK = 1024 * 1024
+# 1 つのタグが読み取り単位の境目をまたいでも数え落とさないよう、前の単位の末尾を残す長さ。
+_XLSX_SCAN_OVERLAP = 256
+
+
 def _validate_xlsx_complexity(path: Path) -> None:
-    """展開前に XLSX ZIP のサイズ・要素数・シート複雑度を制限する。"""
+    """展開前に XLSX ZIP のサイズ・要素数・シート複雑度を制限する。
+
+    セル数は XML を解析せず、展開したバイト列からセルの開始タグ（<c …>）を数えて調べる
+    （以前は XML を 1 回まるごと解析していて、大きなファイルでは読み込み時間の 1〜2 割を占めた）。
+    """
     if path.stat().st_size > MAX_XLSX_FILE_BYTES:
         raise ValueError("XLSXファイルが大き過ぎます（最大 128 MiB）")
     try:
@@ -488,82 +502,227 @@ def _validate_xlsx_complexity(path: Path) -> None:
                 raise ValueError(f"XLSXのシート数が上限を超えています（最大 {MAX_XLSX_SHEETS}）")
             total_cells = 0
             for sheet_info in sheets:
-                count = 0
                 with archive.open(sheet_info) as stream:
-                    for _event, element in ET.iterparse(stream, events=("end",)):
-                        local_name = element.tag.rsplit("}", 1)[-1]
-                        if local_name == "dimension":
-                            reference = element.attrib.get("ref", "")
-                            if reference:
-                                _min_col, _min_row, max_col, max_row = range_boundaries(reference)
-                                if max_row and max_row > MAX_XLSX_ROWS:
-                                    raise ValueError(f"XLSXの行数が上限を超えています（最大 {MAX_XLSX_ROWS:,} 行）")
-                                if max_col and max_col > MAX_XLSX_COLUMNS:
-                                    raise ValueError(f"XLSXの列数が上限を超えています（最大 {MAX_XLSX_COLUMNS:,} 列）")
-                        elif local_name == "c":
-                            count += 1
-                            if count + total_cells > MAX_XLSX_CELLS:
-                                raise ValueError(f"XLSXのセル数が上限を超えています（最大 {MAX_XLSX_CELLS:,} セル）")
-                        element.clear()
-                total_cells += count
+                    total_cells = _scan_xlsx_sheet(stream, total_cells)
     except zipfile.BadZipFile as exc:
         raise ValueError("XLSXファイルのZIP構造が壊れています") from exc
 
+
+def _check_xlsx_dimension(reference: bytes) -> None:
+    try:
+        _min_col, _min_row, max_col, max_row = range_boundaries(reference.decode("ascii", "replace"))
+    except (TypeError, ValueError):
+        return
+    if max_row and max_row > MAX_XLSX_ROWS:
+        raise ValueError(f"XLSXの行数が上限を超えています（最大 {MAX_XLSX_ROWS:,} 行）")
+    if max_col and max_col > MAX_XLSX_COLUMNS:
+        raise ValueError(f"XLSXの列数が上限を超えています（最大 {MAX_XLSX_COLUMNS:,} 列）")
+
+
+def _scan_xlsx_sheet(stream: Any, counted_before: int) -> int:
+    """1 シートの XML を読み流し、範囲（dimension）を確かめてセル数を足した合計を返す。
+
+    読み取り単位の末尾 _XLSX_SCAN_OVERLAP バイトで始まるタグは、その回は数えずに次の単位の
+    先頭へ持ち越す（タグが境目で切れても数え落とさず、二重にも数えない）。
+    """
+    total = counted_before
+    carry = b""
+    dimension_checked = False
+    while True:
+        chunk = stream.read(_XLSX_SCAN_CHUNK)
+        data = carry + chunk
+        last = not chunk
+        limit = len(data) if last else max(0, len(data) - _XLSX_SCAN_OVERLAP)
+        if not dimension_checked:
+            match = _XLSX_DIMENSION_TAG.search(data)
+            if match:
+                _check_xlsx_dimension(match.group(1))
+                dimension_checked = True
+            elif b"sheetData" in data:
+                # 範囲の要素はセル（sheetData）より前にしか置けない。
+                dimension_checked = True
+        for match in _XLSX_CELL_TAG.finditer(data, 0, len(data)):
+            if match.start() >= limit:
+                break
+            total += 1
+        if total > MAX_XLSX_CELLS:
+            raise ValueError(f"XLSXのセル数が上限を超えています（最大 {MAX_XLSX_CELLS:,} セル）")
+        if last:
+            return total
+        carry = data[limit:]
+
+
+def _file_identity(path: Path) -> tuple[int, int]:
+    """読み込み後に変わったかを見るための (大きさ, 更新時刻)。"""
+    stat = path.stat()
+    return stat.st_size, stat.st_mtime_ns
+
+
+def _read_xlsx_table(sheet: Any) -> tuple[list[str], list[list[str]], list[list[CellRaw]]]:
+    """読み取り専用モードのシートから、見出し・表示用の行・生値の行を 1 回で作る。
+
+    ファイル内の範囲情報（dimension）は作るソフトによって不正確なことがあるので使わず、
+    実際のセルから列数を決める（通常モードの max_column と同じ）。行の前後の空白は除き、
+    すべて空の行は飛ばす。
+    """
+    sheet.reset_dimensions()
+    rows_iter = sheet.iter_rows()
+    header_cells = next(rows_iter, None)
+    if header_cells is None:
+        return [], [], []
+    headers = [_format_cell(cell.value, cell.number_format) for cell in header_cells]
+    width = len(headers)
+    display_rows: list[list[str]] = []
+    raw_rows: list[list[CellRaw]] = []
+    for row in rows_iter:
+        if not row:
+            continue
+        # 書式だけのセル（値は空）も、通常モードと同じく列数に数える。
+        width = max(width, len(row))
+        values = [_format_cell(cell.value, cell.number_format).strip() for cell in row]
+        if not any(values):
+            continue
+        display_rows.append(values)
+        raw_rows.append([_cell_raw(cell.value, cell.number_format) for cell in row])
+    if len(headers) < width:
+        headers.extend([""] * (width - len(headers)))
+    for values, raw in zip(display_rows, raw_rows):
+        if len(values) < width:
+            missing = width - len(values)
+            values.extend([""] * missing)
+            # 通常モードでは、表の範囲内の空のセルは書式 "General" の空セルとして読める。
+            raw.extend([_GENERAL_EMPTY_RAW] * missing)
+    return headers, display_rows, raw_rows
+
+
+_GENERAL_EMPTY_RAW = CellRaw(None, "General")
+
+
+def _cell_raw(value: object, number_format: object) -> CellRaw:
+    """生値。空のセル（大半を占める）は同じオブジェクトを使い回してメモリを抑える。
+
+    読み取り専用モードは、ファイルに無い空のセルの書式を "" で返す。通常モードと同じ
+    "General" にそろえる（書式の無いセルの既定）。
+    """
+    text_format = str(number_format or "") or "General"
+    if value is None and text_format == "General":
+        return _GENERAL_EMPTY_RAW
+    return CellRaw(value, text_format)
+
+
+def _lazy_xlsx_cell_workbook(
+    path: Path,
+    sheet_names: list[str],
+    epoch: datetime | None,
+    identity: tuple[int, int],
+) -> CellWorkbook:
+    """[Data] のセル参照・シート表示用のブック。全体は使うときに初めて読み込む。
+
+    表（[Table]）だけを使うシナリオでは全体を読まないので、読み込みが速く、メモリも少ない。
+    読み込んだ後にファイルが変わっていたら、表と食い違わないよう読まずにエラーにする。
+    """
+    sheet_name_map = {name.casefold(): name for name in sheet_names}
+    state: dict[str, Any] = {"book": None, "merges": {}}
+    lock = threading.Lock()
+
+    def ensure_unchanged() -> None:
+        try:
+            current = _file_identity(path)
+        except OSError as exc:
+            raise RuntimeError(XLSX_CHANGED_AFTER_LOAD) from exc
+        if current != identity:
+            raise RuntimeError(XLSX_CHANGED_AFTER_LOAD)
+
+    def full_book() -> tuple[Any, dict[str, _MergeOriginIndex]]:
+        with lock:
+            if state["book"] is None:
+                ensure_unchanged()
+                from openpyxl import load_workbook
+
+                book = load_workbook(path, read_only=False, data_only=True)
+                state["merges"] = {
+                    str(sheet.title).casefold(): _merge_origin_map(sheet)
+                    for sheet in book.worksheets
+                }
+                state["book"] = book
+            return state["book"], state["merges"]
+
+    def read_cell(sheet_key: str, coord: str) -> CellRaw:
+        title = sheet_name_map.get(sheet_key)
+        if title is None:
+            return CellRaw("")
+        try:
+            row, column = coordinate_to_tuple(coord)
+        except ValueError:
+            return CellRaw("")
+        book, merges = full_book()
+        return _cell_raw_value(book[title], row, column, merges.get(sheet_key, {}))
+
+    def read_grid(sheet_name: str) -> SheetGrid | None:
+        key = sheet_name.casefold()
+        title = sheet_name_map.get(key)
+        if title is None:
+            return None
+        book, merges = full_book()
+        return build_worksheet_grid(book[title], merges.get(key, {}))
+
+    def validate() -> None:
+        # 全体を読み込んだ後はメモリ上の内容を使うので、ファイルの変更は関係ない。
+        if state["book"] is None:
+            ensure_unchanged()
+
+    def close_source() -> None:
+        with lock:
+            book = state["book"]
+            state["book"] = None
+            state["merges"] = {}
+        if book is not None:
+            book.close()
+
+    return CellWorkbook(
+        sheet_names=list(sheet_names),
+        sheet_name_map=sheet_name_map,
+        cells={},
+        epoch=epoch,
+        _read_cell=read_cell,
+        _read_grid=read_grid,
+        _close_source=close_source,
+        _validate_source=validate,
+    )
+
+
 def read_excel(path: str | Path) -> ExcelData:
-    """xlsx を読込む。"""
+    """xlsx を読込む。
+
+    表（アクティブなシート）は読み取り専用モードで 1 回読み流す（全セルのオブジェクトを
+    メモリに持たない）。[Data] のセル参照・シート表示に要るブック全体は、使うときに読む。
+    """
     file_path = Path(path)
     if not file_path.exists():
         raise FileNotFoundError(f"Excelファイルが見つかりません: {file_path}")
     _validate_xlsx_complexity(file_path)
+    identity = _file_identity(file_path)
 
-    wb = load_workbook(file_path, read_only=False, data_only=True)
+    from openpyxl import load_workbook
+
+    wb = load_workbook(file_path, read_only=True, data_only=True)
     try:
-        cell_book = extract_cell_workbook(wb)
-    except Exception:
-        wb.close()
-        raise
-    try:
+        sheet_names = [str(name) for name in wb.sheetnames]
+        epoch = getattr(wb, "epoch", None)
         sheet = wb.active
         if sheet is None:
             raise ValueError("アクティブなシートがありません")
-
-        rows_iter = sheet.iter_rows()
-        header_cells = next(rows_iter, None)
-        if header_cells is None:
-            return ExcelData(
-                headers=[],
-                rows=[],
-                workbook=cell_book,
-            )
-
-        headers = [_format_cell(c.value, c.number_format) for c in header_cells]
-        col_count = len(headers)
-        display_rows: list[list[str]] = []
-        raw_rows: list[list[CellRaw]] = []
-        for row in rows_iter:
-            values = [
-                _format_cell(c.value, c.number_format) for c in row[:col_count]
-            ]
-            raw_values = [
-                CellRaw(c.value, str(c.number_format or ""))
-                for c in row[:col_count]
-            ]
-            if len(values) < col_count:
-                values.extend([""] * (col_count - len(values)))
-                raw_values.extend(
-                    [CellRaw("")] * (col_count - len(raw_values))
-                )
-            display_rows.append(values)
-            raw_rows.append(raw_values)
-        return _normalize_rows(
-            headers,
-            display_rows,
-            workbook=cell_book,
-            raw_rows=raw_rows,
-        )
-    except Exception:
-        cell_book.close()
-        raise
+        headers, display_rows, raw_rows = _read_xlsx_table(sheet)
+    finally:
+        wb.close()
+    if _file_identity(file_path) != identity:
+        raise RuntimeError(XLSX_CHANGED_AFTER_LOAD)
+    return ExcelData(
+        headers=headers,
+        rows=display_rows,
+        workbook=_lazy_xlsx_cell_workbook(file_path, sheet_names, epoch, identity),
+        raw_rows=raw_rows,
+    )
 
 
 def cell_workbook_from_table_data(

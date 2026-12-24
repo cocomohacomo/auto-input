@@ -30,7 +30,9 @@ from src.domain.nav_parse.constants import (
 )
 from src.domain.nav_parse.providers import (
     lookup_data_name,
+    image_label_generation,
     lookup_image_label,
+    notify_image_labels_changed,
     set_nav_label_providers,
 )
 
@@ -199,7 +201,9 @@ __all__ = [
     "key_token_base",
     "key_token_repeat",
     "lookup_data_name",
+    "image_label_generation",
     "lookup_image_label",
+    "notify_image_labels_changed",
     "loop_token_count",
     "loop_token_label",
     "normalize_cell_address",

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from src.controller.host import ControllerHost
 from src.controller import nav_lists
+from src.domain.nav_parse import notify_image_labels_changed
 from src.domain.flow_control import normalize_max_skip_count
 from src.domain.scope import invalid_command_orders
 from src.domain.trigger_parse import DEFAULT_HOTKEY, hotkey_error
@@ -35,6 +36,7 @@ class SettingsMixin(ControllerHost):
         self.state.flow_controls = list(settings.flow_controls)
         self.state.migration_fields = list(settings.migration_fields)
         self.state.image_templates = list(settings.image_templates)
+        notify_image_labels_changed()
         self.state.image_default_confidence = max(
             0.1,
             min(1.0, float(settings.image_default_confidence)),

@@ -4,6 +4,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from src.services.data_reader import read_csv
 
@@ -71,6 +72,8 @@ class TestCsvRowStore(unittest.TestCase):
                 if data.workbook is not None:
                     data.workbook.close()
 
+    # 覚えている値を返すときの確認の使い回しを止めて、変更をすぐ見つけることを確かめる。
+    @patch("src.domain.csv_row_store.VALIDATION_REUSE_SECONDS", 0.0)
     def test_source_change_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "change.csv"
@@ -111,6 +114,8 @@ class TestCsvRowStore(unittest.TestCase):
                 if data.workbook is not None:
                     data.workbook.close()
 
+    # 覚えている値を返すときの確認の使い回しを止めて、変更をすぐ見つけることを確かめる。
+    @patch("src.domain.csv_row_store.VALIDATION_REUSE_SECONDS", 0.0)
     def test_atomic_file_replacement_is_detected(self) -> None:
         import os
 
@@ -274,6 +279,8 @@ class TestCsvRowStore(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _ = store[0]
 
+    # 覚えている値を返すときの確認の使い回しを止めて、変更をすぐ見つけることを確かめる。
+    @patch("src.domain.csv_row_store.VALIDATION_REUSE_SECONDS", 0.0)
     def test_cached_cell_lookup_still_validates_source(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "cached-cell.csv"
@@ -285,6 +292,45 @@ class TestCsvRowStore(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 data.workbook.resolve("cached-cell", "B2")
             data.workbook.close()
+
+    def test_recent_validation_is_reused_only_for_cached_rows(self) -> None:
+        """画面の更新のたびにファイルを何十回も確かめない。ファイルから読むときは毎回確かめる。"""
+        import os
+        import time as time_module
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "reuse.csv"
+            path.write_text("a,b\n" + "".join(f"{i},v{i}\n" for i in range(600)), encoding="utf-8")
+            data = read_csv(path)
+            store = data.rows
+            try:
+                self.assertEqual(store[0], ["0", "v0"])
+                calls: list[int] = []
+                real = store._stat_fingerprint
+
+                def counting() -> tuple[int, int, int, int, int, bytes]:
+                    calls.append(1)
+                    return real()
+
+                with patch.object(store, "_stat_fingerprint", side_effect=counting):
+                    for _ in range(50):
+                        len(store)
+                        _ = store[0]
+                self.assertLessEqual(len(calls), 1, "覚えている行を返すだけなら、直前の確認を使い回す")
+
+                stat = path.stat()
+                path.write_text("a,b\n" + "".join(f"{i},x{i}\n" for i in range(600)), encoding="utf-8")
+                os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+                # 覚えていない行はファイルから読むので、すぐに変更を見つける。
+                with self.assertRaises(RuntimeError):
+                    _ = store[599]
+                # 覚えている行も、使い回しの期限が過ぎれば見つける。
+                time_module.sleep(0.6)
+                with self.assertRaises(RuntimeError):
+                    _ = store[0]
+            finally:
+                if data.workbook is not None:
+                    data.workbook.close()
 
     def test_sequence_reverse_and_slice_step(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

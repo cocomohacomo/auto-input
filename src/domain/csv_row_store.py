@@ -11,6 +11,7 @@ import hashlib
 import os
 import sys
 import threading
+import time
 from contextlib import contextmanager
 from collections import OrderedDict
 from collections.abc import Iterator, Sequence
@@ -38,6 +39,8 @@ def _bounded_csv_field_size():
 
 CHECKPOINT_INTERVAL = 256
 CACHE_MAX_ROWS = 512
+# 覚えている行を返すとき、この秒数以内の確認結果は使い回す（_ensure_valid 参照）。
+VALIDATION_REUSE_SECONDS = 0.5
 CACHE_MAX_BYTES = 8 * 1024 * 1024
 _VALIDATION_INTERVAL = 256
 _SAMPLE_BYTES = 4096
@@ -94,6 +97,7 @@ class CsvRowStore(Sequence[list[str]]):
         self._cache_bytes = 0
         self._closed = False
         self._fingerprint = self._stat_fingerprint()
+        self._validated_at = time.monotonic()
         self._length = self._build_index()
 
     def _sample_fingerprint(self) -> bytes:
@@ -122,14 +126,26 @@ class CsvRowStore(Sequence[list[str]]):
             raise RuntimeError("CSVファイルの状態が確認中に変更されました。再読込してください。")
         return (*after_key, sample)
 
-    def _ensure_valid(self) -> None:
+    def _ensure_valid(self, *, force: bool = False) -> None:
+        """読み込んだ後にファイルが変わっていないか確かめる。
+
+        確認は stat 2 回と標本の読み取り 3 回で、共有フォルダではそのたびに通信が要る。
+        画面を 1 回更新するだけで何十回も呼ばれるので、覚えている行を返すだけのとき
+        （force=False）は、直前 VALIDATION_REUSE_SECONDS 秒以内の確認結果を使い回す。
+        覚えている行は確認済みの内容なので、古い内容と新しい内容が混ざることはない。
+        ファイルから実際に読むとき（_open）は、毎回 force=True で確かめる。
+        """
         if self._closed:
             raise ValueError("CSV row store is closed")
+        now = time.monotonic()
+        if not force and now - self._validated_at < VALIDATION_REUSE_SECONDS:
+            return
         if self._stat_fingerprint() != self._fingerprint:
             raise RuntimeError("CSVファイルが読み込み後に変更されました。再読込してください。")
+        self._validated_at = now
 
     def _open(self) -> TextIO:
-        self._ensure_valid()
+        self._ensure_valid(force=True)
         stream = self.path.open("r", encoding=self.encoding, errors="strict", newline="")
         try:
             stat = os.fstat(stream.fileno())
@@ -178,7 +194,7 @@ class CsvRowStore(Sequence[list[str]]):
                 count += 1
                 if count > MAX_CSV_ROWS:
                     raise ValueError(f"CSVの行数が上限を超えています（最大 {MAX_CSV_ROWS:,} 行）")
-        self._ensure_valid()
+        self._ensure_valid(force=True)
         return count
 
     def __eq__(self, other: object) -> bool:
@@ -188,7 +204,10 @@ class CsvRowStore(Sequence[list[str]]):
         return False
 
     def validate(self) -> None:
-        """Validate the source even when a caller can satisfy a read from cache."""
+        """Validate the source even when a caller can satisfy a read from cache.
+
+        覚えている値を返す前の確認なので、直前の確認結果を使い回せる（_ensure_valid 参照）。
+        """
         with self._lock:
             self._ensure_valid()
 
@@ -288,8 +307,9 @@ class CsvRowStore(Sequence[list[str]]):
                 if normalized is None:
                     continue
                 if yielded % _VALIDATION_INTERVAL == 0:
+                    # ファイルから読んでいる最中なので、確認結果は使い回さない。
                     with self._lock:
-                        self._ensure_valid()
+                        self._ensure_valid(force=True)
                 with self._lock:
                     if self._closed:
                         raise ValueError("CSV row store is closed")
@@ -297,7 +317,7 @@ class CsvRowStore(Sequence[list[str]]):
                 yielded += 1
                 yield list(normalized)
         with self._lock:
-            self._ensure_valid()
+            self._ensure_valid(force=True)
 
     @property
     def cached_row_count(self) -> int:
