@@ -19,6 +19,7 @@ from src.gui.grid_editor import DataGridEditor
 from src.gui.image_template_manager import ImageTemplateManager
 from src.gui.main_thread import MainThreadDispatcher
 from src.gui.tree_column_fit import ColumnSpec
+from src.gui.busy_overlay import BusyOverlay
 from src.gui.status_bar import StatusBar
 from src.gui.tree_highlight import (
     configure_placeholder_tag,
@@ -92,6 +93,7 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
         self.tree.bind("<Delete>", self._on_grid_delete_key, add="+")
         self.root.bind("<Control-n>", lambda _e: self._shortcut(self._add_flow))
         self.root.bind("<Control-N>", lambda _e: self._shortcut(self._add_flow))
+        self._busy_overlay = BusyOverlay(self.root)
         self.controller.set_main_thread_runner(self._call_on_main)
         self.controller.set_confirm_dialog(self._ask_run_confirm)
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -211,8 +213,19 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
             self._resize_sync_after_id = None
         self._run_pane_column_sync()
 
+    def _load_data_from_panel(self, path: str) -> str | None:
+        """「ファイル選択」から: 裏で読み、失敗したら読み終えたときに知らせる。"""
+
+        def finished(error: str | None) -> None:
+            if error and self._ui_alive():
+                messagebox.showerror("エラー", error, parent=self.root)
+
+        self.controller.load_data_async(path, finished)
+        return None
+
     def _grid_edit_blocked(self) -> bool:
-        return self.controller.state.is_inputting
+        state = self.controller.state
+        return state.is_inputting or bool(state.busy_message)
 
     def _can_edit_grid_column(self, column: str) -> bool:
         return column in (
@@ -328,7 +341,7 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
         self.data_panel = DataPanel(
             right_wrap,
             data_folder=self.controller.state.data_folder,
-            on_load=self.controller.load_data,
+            on_load=self._load_data_from_panel,
             on_clear=self.controller.clear_data,
             on_prev=self.controller.prev_row,
             on_next=self.controller.next_row,
@@ -415,7 +428,8 @@ class AutoInputApp(FlowGridViewMixin, FlowActionsMixin, AppDialogsMixin, AppMenu
         self._sync_toolbar()
         self._sync_menu()
 
-        busy = st.is_inputting
+        self._busy_overlay.sync(st.busy_message)
+        busy = st.is_inputting or bool(st.busy_message)
         self.data_panel.set_data_folder(st.data_folder)
         self.data_panel.refresh(busy=busy)
 

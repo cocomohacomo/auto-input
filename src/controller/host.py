@@ -35,6 +35,9 @@ class ControllerHost:
         _autosave_error_shown: str | None
         _closing: bool
         _sheet_grid_cache: dict[str, SheetGrid]
+        _busy_token: int
+        _data_load_token: int
+        _data_load_waiters: list[Callable[[str | None], None]]
         _hotkey_listener: HotkeyListener
         _stale_hotkey_listeners: list[HotkeyListener]
         _recorder: InputRecorder | None
@@ -62,7 +65,7 @@ class ControllerHost:
         # DataSessionMixin
         def data_row_label_text(self) -> str: ...
         def _release_excel(self) -> None: ...
-        def _restore_data_file(self) -> bool: ...
+        def _restore_data_file(self, on_done: Callable[[str | None], None] | None = None) -> bool: ...
 
         # RunControlMixin
         def _build_execution_context(self) -> ExecutionContext: ...

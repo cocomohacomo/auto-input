@@ -87,7 +87,7 @@ class SettingsDialog(tk.Toplevel):
         *,
         form: SettingsForm,
         on_apply: Callable[..., str | None],
-        on_import: Callable[[tk.Misc], SettingsForm | None],
+        on_import: Callable[[tk.Misc, Callable[[SettingsForm], None]], None],
         on_export: Callable[[tk.Misc, str], None],
     ) -> None:
         super().__init__(parent)
@@ -690,9 +690,14 @@ class SettingsDialog(tk.Toplevel):
             self.destroy()
 
     def _import_scenario(self) -> None:
-        """シナリオを読み込み、成功したら表示中の値を置き換える。"""
-        form = self._on_import(self)
-        if form is None:
+        """シナリオを読み込み、成功したら表示中の値を置き換える（読み込みは裏で行う）。"""
+        self._on_import(self, self._show_loaded_form)
+
+    def _show_loaded_form(self, form: SettingsForm) -> None:
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
             return
         self._show_form(form)
 

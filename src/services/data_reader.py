@@ -35,6 +35,7 @@ from src.domain.models import (
     ExcelData,
     SheetGrid,
 )
+from src.infra.cooperative import gc_paused, yield_to_other_threads
 from src.messages import XLS_XLRD_REQUIRED, XLSX_CHANGED_AFTER_LOAD
 
 try:
@@ -575,6 +576,8 @@ def _read_xlsx_table(sheet: Any) -> tuple[list[str], list[list[str]], list[list[
     display_rows: list[list[str]] = []
     raw_rows: list[list[CellRaw]] = []
     for row in rows_iter:
+        # 裏スレッドで読むとき、XML の解析の間も画面が動けるよう 1 行ごとに順番を譲る。
+        yield_to_other_threads()
         if not row:
             continue
         # 書式だけのセル（値は空）も、通常モードと同じく列数に数える。
@@ -1051,14 +1054,18 @@ def read_xls(path: str | Path) -> ExcelData:
 
 
 def read_data(path: str | Path) -> ExcelData:
-    """拡張子に応じて Excel / CSV を読込む。"""
+    """拡張子に応じて Excel / CSV を読込む。
+
+    読む間はごみ集めを止める（たくさんのセルを作る間に何度も走り、そのたびに画面も止まるため）。
+    """
     suffix = Path(path).suffix.lower()
-    if suffix in (".csv", ".tsv"):
-        return read_csv(path)
-    if suffix == ".xlsx":
-        return read_excel(path)
-    if suffix == ".xls":
-        return read_xls(path)
+    with gc_paused():
+        if suffix in (".csv", ".tsv"):
+            return read_csv(path)
+        if suffix == ".xlsx":
+            return read_excel(path)
+        if suffix == ".xls":
+            return read_xls(path)
     raise ValueError(f"対応していない形式です: {suffix}")
 
 

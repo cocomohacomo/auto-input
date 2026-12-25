@@ -191,6 +191,8 @@ class CsvRowStore(Sequence[list[str]]):
                     continue
                 if count % CHECKPOINT_INTERVAL == 0:
                     self._checkpoints.append((count, cookie))
+                    # 裏スレッドで読むとき、画面スレッドに順番を譲る（GIL を手放す）。
+                    time.sleep(0)
                 count += 1
                 if count > MAX_CSV_ROWS:
                     raise ValueError(f"CSVの行数が上限を超えています（最大 {MAX_CSV_ROWS:,} 行）")

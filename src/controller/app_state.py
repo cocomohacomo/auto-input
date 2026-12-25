@@ -69,6 +69,8 @@ class AppState:
     row_results: dict[int, tuple[str, str]] = field(default_factory=dict)
     hardware_key_step_delay_ms: int = DEFAULT_STEP_DELAY_MS
     is_inputting: bool = False
+    # 裏で読み込み・保存している間の表示（保存しない）。空でなければ編集・開始を止める。
+    busy_message: str = ""
     processing_flow_order: int = 0
     is_trigger_armed: bool = False
     status_message: str = STATUS_WAITING

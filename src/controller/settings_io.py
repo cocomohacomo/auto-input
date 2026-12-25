@@ -6,6 +6,9 @@ AppController（src/app_controller.py）が継承する。状態は AppControlle
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
 from src.controller.host import ControllerHost
 from src.controller import nav_lists
 from src.domain.nav_parse import notify_image_labels_changed
@@ -14,6 +17,9 @@ from src.domain.scope import invalid_command_orders
 from src.domain.trigger_parse import DEFAULT_HOTKEY, hotkey_error
 from src.infra import fs_safe, setting_store
 from src.infra.setting_schema import OPTION_FIELDS
+
+if TYPE_CHECKING:
+    from src.infra.setting_schema import SettingFile
 from src.messages import (
     CONFIG_SAVE_ERROR,
     SCENARIO_EXPORT_BLOCKED_RUNNING,
@@ -152,16 +158,41 @@ class SettingsMixin(ControllerHost):
             return []
         return launch_commands(settings.commands)
 
+    def inspect_scenario_text(
+        self, text: str
+    ) -> tuple[SettingFile | None, str | None, list[tuple[int, str]]]:
+        """読み込む前の検証: (設定, エラー, [Run]・[Window] の一覧)。
+
+        画面の状態には触らないので、裏スレッドから呼べる。
+        """
+        from src.domain.scenario_review import launch_commands
+
+        settings, error = setting_store.validate_scenario_text(text)
+        if error or settings is None:
+            return None, error or SCENARIO_NOT_A_SCENARIO_FILE, []
+        return settings, None, launch_commands(settings.commands)
+
     def import_scenario_text(
         self,
         text: str,
         *,
         source_path: str | None = None,
+        validated: SettingFile | None = None,
+        on_data_ready: Callable[[str | None], None] | None = None,
     ) -> str | None:
-        """検証後に config.json を上書きし、画面状態へ反映する。"""
+        """検証後に config.json を上書きし、画面状態へ反映する。
+
+        validated: 裏スレッドで検証済みの設定（あれば検証を省く）。
+        on_data_ready: シナリオのデータファイルを読み終えたら（無ければすぐ）呼ぶ。
+        引数はデータファイルの読み込みエラー（無ければ None）。画面があるときデータファイルは裏で読む。
+        """
         if self.state.is_inputting:
             return SCENARIO_IMPORT_BLOCKED_RUNNING
-        settings, error = setting_store.validate_scenario_text(text)
+        if validated is not None:
+            settings: SettingFile | None = validated
+            error: str | None = None
+        else:
+            settings, error = setting_store.validate_scenario_text(text)
         if error or settings is None:
             return error or SCENARIO_NOT_A_SCENARIO_FILE
         if source_path and settings.data_file.strip():
@@ -189,11 +220,11 @@ class SettingsMixin(ControllerHost):
         self._recalc_scope()
         self._sync_nav_suggestions()
         self._note_hotkey_error(self._restart_hotkey_listener())
-        if self.state.excel_path.strip():
-            self._restore_data_file()
-        else:
+        if not self._restore_data_file(on_data_ready):
             self.state.status_message = SCENARIO_IMPORTED
             self.notify_change()
+            if on_data_ready is not None:
+                on_data_ready(None)
         return None
 
     def remember_scenario(self, path: str) -> None:

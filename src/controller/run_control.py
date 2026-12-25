@@ -53,6 +53,7 @@ from src.messages import (
     NO_EXECUTION_TARGET,
     NO_FOREGROUND_TARGET,
     NO_INPUT_DESKTOP,
+    RUN_BLOCKED_LOADING,
     RUN_BLOCKED_RECORDING,
     STATUS_RUNNING,
     STATUS_STOPPED,
@@ -338,6 +339,8 @@ class RunControlMixin(ControllerHost):
         """開始できない理由。開始できるときは None。"""
         if self.state.is_inputting:
             return NOT_INPUT_READY
+        if self.state.busy_message:
+            return RUN_BLOCKED_LOADING
         if self.state.is_recording:
             return RUN_BLOCKED_RECORDING
         commands = self._active_commands()
