@@ -114,16 +114,16 @@ class TestScenarioInDeniedFolder(unittest.TestCase):
 
         dialogs.controller = _controller()
         dialogs.controller.state.recent_scenarios = ["C:/secret/s.json"]
+        dialogs._ui_alive = lambda: True  # type: ignore[method-assign]
         root = tk.Tk()
         root.withdraw()
         try:
             with patch("pathlib.Path.read_text", side_effect=_denied), patch(
                 "pathlib.Path.stat", side_effect=_denied
             ), patch("src.gui.app_dialogs.messagebox.showerror") as shown:
-                result = dialogs._open_scenario_path("C:/secret/s.json", root)
+                dialogs._open_scenario_path("C:/secret/s.json", root)
         finally:
             root.destroy()
-        self.assertIsNone(result)
         self.assertIn("アクセス権", shown.call_args.args[1])
         self.assertEqual(dialogs.controller.state.recent_scenarios, ["C:/secret/s.json"])
 

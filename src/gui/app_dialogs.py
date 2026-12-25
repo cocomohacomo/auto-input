@@ -8,13 +8,22 @@ from __future__ import annotations
 
 import threading
 import tkinter as tk
+from collections.abc import Callable
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from src.gui.app_host import AppHost
 from src.infra import fs_safe
 from src.infra.setting_store import atomic_write_text
-from src.messages import SCENARIO_EXPORTED, SCENARIO_EXPORTING, SCENARIO_EXPORT_WRITE_FAILED
+from src.infra.setting_schema import SettingFile
+from src.messages import (
+    BACKGROUND_TASK_FAILED,
+    SCENARIO_EXPORTED,
+    SCENARIO_EXPORTING,
+    SCENARIO_EXPORT_WRITE_FAILED,
+    SCENARIO_LOADING,
+    SCENARIO_NOT_A_SCENARIO_FILE,
+)
 from src.gui.image_template_manager import ImageTemplateManager
 from src.gui.settings_dialog import SettingsDialog, SettingsForm
 
@@ -45,69 +54,141 @@ class AppDialogsMixin(AppHost):
             on_closed=on_closed,
         )
 
-    def _import_scenario(self, parent: tk.Misc) -> SettingsForm | None:
-        """シナリオ JSON を読み込む。成功時は設定欄用の値を返す。"""
-        if self.controller.state.is_inputting:
-            return None
+    def _import_scenario(
+        self,
+        parent: tk.Misc,
+        on_loaded: Callable[[SettingsForm], None] | None = None,
+    ) -> None:
+        """シナリオ JSON を選んで読み込む。読み込めたら on_loaded(設定欄用の値) を呼ぶ。"""
+        if self._scenario_busy():
+            return
         path = filedialog.askopenfilename(
             parent=parent,
             title="シナリオのインポート",
             filetypes=[("JSON", "*.json"), ("すべて", "*.*")],
         )
         if not path:
-            return None
-        return self._open_scenario_path(path, parent)
+            return
+        self._open_scenario_path(path, parent, on_loaded)
 
-    def _open_scenario_path(self, path: str, parent: tk.Misc) -> SettingsForm | None:
-        """シナリオファイルを開く（メニュー・最近使ったシナリオ・設定画面から）。"""
-        if self.controller.state.is_inputting:
-            return None
-        try:
-            text = Path(path).read_text(encoding="utf-8-sig")
-        except OSError as exc:
-            messagebox.showerror(
-                "シナリオのインポート",
-                f"ファイルを読み取れません。{fs_safe.access_error_reason(exc) or ''} ({exc})",
-                parent=parent,
-            )
-            # 消えたときだけ一覧から外す（アクセス権が無いだけなら残す。確認で例外にしない）。
-            if not fs_safe.exists(path) and isinstance(exc, FileNotFoundError):
-                self.controller.forget_scenario(path)
-            return None
-        if not self._confirm_launch_commands(text, path, parent):
-            return None
-        error = self.controller.import_scenario_text(text, source_path=path)
+    def _scenario_busy(self) -> bool:
+        state = self.controller.state
+        return state.is_inputting or bool(state.busy_message)
+
+    def _open_scenario_path(
+        self,
+        path: str,
+        parent: tk.Misc,
+        on_loaded: Callable[[SettingsForm], None] | None = None,
+    ) -> None:
+        """シナリオファイルを開く（メニュー・最近使ったシナリオ・設定画面から）。
+
+        ファイルの読み取り・検証と、シナリオのデータファイルの読み込みは裏で行い、
+        その間は進み具合の窓を出す（共有フォルダや大きな Excel でも画面を止めない）。
+        """
+        if self._scenario_busy():
+            return
+
+        def work() -> tuple[str, SettingFile | None, str | None, list[tuple[int, str]]] | OSError:
+            try:
+                text = Path(path).read_text(encoding="utf-8-sig")
+            except OSError as exc:
+                return exc
+            settings, error, launches = self.controller.inspect_scenario_text(text)
+            return text, settings, error, launches
+
+        def done(result: object, exc: BaseException | None) -> None:
+            if not self._ui_alive():
+                return
+            owner = parent if _exists(parent) else self.root
+            if exc is not None:
+                messagebox.showerror(
+                    "シナリオのインポート",
+                    BACKGROUND_TASK_FAILED.format(name=type(exc).__name__),
+                    parent=owner,
+                )
+                return
+            if isinstance(result, OSError):
+                self._report_unreadable_scenario(path, result, owner)
+                return
+            assert isinstance(result, tuple)
+            text, settings, error, launches = result
+            if error or settings is None:
+                messagebox.showerror("シナリオのインポート", error or SCENARIO_NOT_A_SCENARIO_FILE, parent=owner)
+                return
+            if not self._confirm_launch_commands(launches, path, owner):
+                return
+            self._import_checked_scenario(path, text, settings, owner, on_loaded)
+
+        self.controller.run_busy_task(f"{SCENARIO_LOADING}: {Path(path).name}", work, done, name="scenario-load")
+
+    def _report_unreadable_scenario(self, path: str, exc: OSError, owner: tk.Misc) -> None:
+        messagebox.showerror(
+            "シナリオのインポート",
+            f"ファイルを読み取れません。{fs_safe.access_error_reason(exc) or ''} ({exc})",
+            parent=owner,
+        )
+        # 消えたときだけ一覧から外す（アクセス権が無いだけなら残す。確認で例外にしない）。
+        if isinstance(exc, FileNotFoundError) and not fs_safe.exists(path):
+            self.controller.forget_scenario(path)
+
+    def _import_checked_scenario(
+        self,
+        path: str,
+        text: str,
+        settings: SettingFile,
+        owner: tk.Misc,
+        on_loaded: Callable[[SettingsForm], None] | None,
+    ) -> None:
+        """検証済みのシナリオを反映する。データファイルを読み終えたら結果を知らせる。"""
+        progress: dict[str, object] = {"applied": False, "ready": False, "data_error": None}
+
+        def report() -> None:
+            if not self._ui_alive():
+                return
+            parent = owner if _exists(owner) else self.root
+            data_error = progress["data_error"]
+            if data_error:
+                messagebox.showwarning(
+                    "シナリオのインポート",
+                    f"シナリオを読み込みました。\n{path}\n\nデータファイルは読み込めませんでした。\n{data_error}",
+                    parent=parent,
+                )
+            else:
+                messagebox.showinfo("シナリオのインポート", f"シナリオを読み込みました。\n{path}", parent=parent)
+            if on_loaded is not None and _exists(owner):
+                on_loaded(self._settings_form())
+
+        def on_data_ready(data_error: str | None) -> None:
+            progress["ready"] = True
+            progress["data_error"] = data_error
+            if progress["applied"]:
+                report()
+
+        error = self.controller.import_scenario_text(
+            text, source_path=path, validated=settings, on_data_ready=on_data_ready
+        )
         if error:
-            messagebox.showerror(
-                "シナリオのインポート",
-                error,
-                parent=parent,
-            )
-            return None
+            messagebox.showerror("シナリオのインポート", error, parent=owner)
+            return
         if self._image_manager is not None:
             self._image_manager.abandon()
             self._image_manager = None
         self._apply_imported_view()
         self.controller.remember_scenario(path)
-        messagebox.showinfo(
-            "シナリオのインポート",
-            f"シナリオを読み込みました。\n{path}",
-            parent=parent,
-        )
-        return self._settings_form()
+        progress["applied"] = True
+        if progress["ready"]:
+            report()
 
-    def _confirm_launch_commands(self, text: str, path: str, parent: tk.Misc) -> bool:
+    def _confirm_launch_commands(self, found: list[tuple[int, str]], path: str, parent: tk.Misc) -> bool:
         """アプリの起動・ウィンドウ切り替えを含むシナリオは、読み込む前に確認する。
 
         一度読み込んだシナリオ（最近使ったシナリオにあるもの）は、毎回は聞かない。
         """
-        if path in self.controller.state.recent_scenarios:
+        if not found or path in self.controller.state.recent_scenarios:
             return True
         from src.domain.scenario_review import launch_confirmation_text
 
-        found = self.controller.scenario_launch_commands(text)
-        if not found:
-            return True
         return bool(
             messagebox.askyesno(
                 "シナリオのインポート", launch_confirmation_text(found), icon=messagebox.WARNING, parent=parent
@@ -191,7 +272,7 @@ class AppDialogsMixin(AppHost):
 
     def _export_scenario(self, parent: tk.Misc, scenario_name: str) -> None:
         """表示中のシナリオ名をファイル名にして JSON を書き出す。"""
-        if self.controller.state.is_inputting:
+        if self._scenario_busy():
             return
         path = filedialog.asksaveasfilename(
             parent=parent,

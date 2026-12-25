@@ -68,6 +68,16 @@ class _AppCase(unittest.TestCase):
             time.sleep(0.01)
         self.assertIn(str(path), self.controller.state.recent_scenarios, "書き出しが終わらない")
 
+    def wait_until_idle(self, timeout: float = 10) -> None:
+        """裏の読み込み（シナリオ・データファイル）が終わり、結果のダイアログが出るまで画面を回す。"""
+        deadline = time.monotonic() + timeout
+        self.pump(2)
+        while self.controller.state.busy_message and time.monotonic() < deadline:
+            self.root.update()
+            time.sleep(0.01)
+        self.pump()
+        self.assertEqual(self.controller.state.busy_message, "", "読み込みが終わらない")
+
     def commands(self) -> list[str]:
         return list(self.controller.state.commands)
 
@@ -285,9 +295,10 @@ class TestScenarioFiles(_AppCase):
         self.controller.set_command(0, "[Esc]")
         with patch("src.gui.app_dialogs.filedialog.askopenfilename", return_value=str(path)), patch(
             "src.gui.app_dialogs.messagebox.showinfo"
-        ):
+        ) as shown:
             self.app._import_scenario(self.root)
-        self.pump()
+            self.wait_until_idle()
+        shown.assert_called_once()
         self.assertEqual(self.commands()[0], "[Tab],[Table:1,date,type]")
         self.assertIn(str(path), self.controller.state.recent_scenarios)
 
@@ -317,7 +328,8 @@ class TestScenarioFiles(_AppCase):
         with patch("src.gui.app_dialogs.filedialog.askopenfilename", return_value=str(path)), patch(
             "src.gui.app_dialogs.messagebox.showerror"
         ) as error:
-            self.assertIsNone(self.app._import_scenario(self.root))
+            self.app._import_scenario(self.root)
+            self.wait_until_idle()
         error.assert_called_once()
 
     def _export_with_run(self) -> pathlib.Path:
@@ -333,18 +345,21 @@ class TestScenarioFiles(_AppCase):
     def test_scenario_that_launches_apps_asks_first(self) -> None:
         path = self._export_with_run()
         with patch("src.gui.app_dialogs.messagebox.askyesno", return_value=False) as ask:
-            self.assertIsNone(self.app._open_scenario_path(str(path), self.root))
+            self.app._open_scenario_path(str(path), self.root)
+            self.wait_until_idle()
         self.assertIn('[Run:"notepad.exe"]', ask.call_args.args[1])
         self.assertEqual(self.commands()[0], "[Esc]", "断ったら読み込まない")
         with patch("src.gui.app_dialogs.messagebox.askyesno", return_value=True), patch(
             "src.gui.app_dialogs.messagebox.showinfo"
         ):
             self.app._open_scenario_path(str(path), self.root)
+            self.wait_until_idle()
         self.assertTrue(self.commands()[0].startswith("[Run:"))
         with patch("src.gui.app_dialogs.messagebox.askyesno") as again, patch(
             "src.gui.app_dialogs.messagebox.showinfo"
         ):
             self.app._open_scenario_path(str(path), self.root)
+            self.wait_until_idle()
         again.assert_not_called()
 
 

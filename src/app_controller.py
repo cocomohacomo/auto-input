@@ -57,6 +57,10 @@ class AppController(
         self._autosave_error_shown: str | None = None
         self._closing = False
         self._sheet_grid_cache: dict[str, SheetGrid] = {}
+        # 裏の処理（run_busy_task）・データの読み込みの通し番号。古い結果を捨てるのに使う。
+        self._busy_token = 0
+        self._data_load_token = 0
+        self._data_load_waiters: list[Callable[[str | None], None]] = []
         # 停止を要求したが終わらなかったホットキー監視（Q-19）。
         self._stale_hotkey_listeners: list[HotkeyListener] = []
         # 完了時にカレント行を自動で次へ進めるか（実行開始時に決める）。

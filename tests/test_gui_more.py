@@ -404,7 +404,7 @@ class TestSettingsDialogValidation(unittest.TestCase):
             self.root,
             form=self.form,
             on_apply=lambda *args, **kwargs: self.applied.append((args, kwargs)) or None,
-            on_import=lambda _parent: self.imported,
+            on_import=lambda _parent, loaded: loaded(self.imported) if self.imported is not None else None,
             on_export=lambda _parent, name: self.exported.append(name),
         )
         self.root.update()
